@@ -26,19 +26,29 @@ A VPS tem vários outros sites atrás do mesmo Caddy. Ao mexer nele, faça sempr
 2. validar com `docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`;
 3. recarregar com `docker exec caddy caddy reload ...`. Nunca use `restart`, que derruba todos os sites.
 
-## Atualizar depois de um push
+## Atualização automática
 
-Da máquina com a chave (Windows):
+A VPS confere o GitHub **a cada minuto** e baixa a versão nova sozinha. Depois de um `git push` na `main`,
+basta esperar cerca de 1 minuto. Não há chave guardada no GitHub: é a VPS que busca, e o repositório é público.
 
-```powershell
-ssh -i $env:USERPROFILE\.ssh\oracle_vps.key ubuntu@IP_DA_VPS /opt/apps/parte3d/atualizar.sh
+- `atualizar.sh`: faz `git fetch` e só atualiza se houver commit novo (fast-forward; se alguém editar
+  arquivos dentro de `site/` na VPS, a atualização falha em vez de apagar a edição).
+- `/etc/systemd/system/parte3d-atualizar.service` roda o script como `ubuntu`.
+- `/etc/systemd/system/parte3d-atualizar.timer` dispara a cada 1 min (e 2 min após o boot).
+
+Ver o histórico de atualizações (na VPS):
+
+```sh
+journalctl -u parte3d-atualizar --since today | grep atualizado
 ```
 
-Ou com o apelido `parte3d-vps` configurado em `~/.ssh/config`:
+Forçar agora, da máquina com a chave (Windows):
 
 ```powershell
-ssh parte3d-vps /opt/apps/parte3d/atualizar.sh
+ssh -i $env:USERPROFILE.sshoracle_vps.key ubuntu@IP_DA_VPS /opt/apps/parte3d/atualizar.sh
 ```
+
+Pausar a atualização automática: `sudo systemctl disable --now parte3d-atualizar.timer` (religar com `enable --now`).
 
 Depois, confira em <https://parte3d.geniusnexx.duckdns.org/tests/> (o resultado fica em `window.__results`).
 
@@ -56,6 +66,7 @@ No Mac: `chmod 600 ~/.ssh/oracle_vps.key`.
 ## Remover
 
 ```sh
+sudo systemctl disable --now parte3d-atualizar.timer
 cd /opt/apps/parte3d && sudo docker compose down
 # apagar o bloco parte3d do Caddyfile, validar e recarregar o Caddy
 ```
