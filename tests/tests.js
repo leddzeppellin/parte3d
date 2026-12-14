@@ -392,6 +392,29 @@ test('pintura feita no app divide por cor no worker', async () => {
   assert(r.parts.length === 2, 'peças ' + r.parts.length);
 });
 
+test('dividir só a região clicada: 2 manchas da mesma cor, sai 1 peça nova', async () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([5, 5, 20], 3, 2);   // mancha A no topo
+  ed.brush([15, 15, 20], 3, 2); // mancha B no topo, separada de A
+  ed.coarsen();
+  const region = ed.regionOf(ed.nearest([5, 5, 20]));
+  let areaA = 0;
+  for (const i of region) areaA += ed.area(i);
+  const areaAll = areaOf(ed.toPaint())(2);
+  assert(areaA > 20 && areaA < areaAll * 0.6, `região ${areaA} de ${areaAll}`);
+  assert(ed.outline(region).length > 0, 'contorno vazio');
+  const r = await run('colorsplit', { part: { ...c, paint: ed.toPaint() }, depth: 1, region });
+  assert(r.parts.length === 2, 'peças ' + r.parts.length);
+  const [rest, piece] = r.parts;
+  assert(piece.filament === 2 && !piece.paint, 'a peça nova tem a cor 2');
+  // O resto continua com a mancha B pintada (para dividir depois)
+  assert(near(areaOf(rest.paint)(2), areaAll - areaA, 1e-3), 'pintura do resto ' + areaOf(rest.paint)(2));
+  const [vr, vp] = await Promise.all(r.parts.map((x) => run('validate', { mesh: x }).then((v) => v.volume)));
+  assert(near(vr + vp, 8000, 0.5), `soma dos volumes ${vr + vp}`);
+  assert(near(vp, areaA * 1, areaA * 0.15), `volume da peça ${vp} ≈ área × profundidade ${areaA}`);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

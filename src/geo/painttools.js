@@ -366,6 +366,47 @@ export class PaintEditor {
     return changed;
   }
 
+  /** Região conectada da mesma cor a partir de `seed` (vizinhos por vértice). Devolve os índices. */
+  regionOf(seed) {
+    if (seed < 0 || seed >= this.n) return new Uint32Array(0);
+    const { byVert, keys } = this.adjacency();
+    const f = this.fil[seed];
+    const seen = new Uint8Array(this.n);
+    const out = [];
+    const queue = [seed];
+    seen[seed] = 1;
+    while (queue.length) {
+      const i = queue.pop();
+      out.push(i);
+      for (let k = 0; k < 3; k++) {
+        for (const j of byVert.get(keys[i * 3 + k])) {
+          if (!seen[j] && this.fil[j] === f) { seen[j] = 1; queue.push(j); }
+        }
+      }
+    }
+    return Uint32Array.from(out).sort();
+  }
+
+  /** Contorno de um conjunto de triângulos (arestas usadas uma vez só), como pares de pontos. */
+  outline(indices) {
+    const { keys } = this.adjacency();
+    const count = new Map();
+    for (const i of indices) {
+      for (let k = 0; k < 3; k++) {
+        const a = keys[i * 3 + k], b = keys[i * 3 + ((k + 1) % 3)];
+        const e = a < b ? `${a}|${b}` : `${b}|${a}`;
+        const c = count.get(e);
+        if (c) c.n++; else count.set(e, { n: 1, i, k });
+      }
+    }
+    const seg = [];
+    for (const { n, i, k } of count.values()) {
+      if (n !== 1) continue;
+      seg.push(...this.vert(i, k), ...this.vert(i, (k + 1) % 3));
+    }
+    return new Float32Array(seg);
+  }
+
   /** Área por filamento (para conferir e para testes). */
   areas() {
     const m = new Map();

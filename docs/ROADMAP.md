@@ -31,7 +31,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Remover pedaços soltos pequenos | ✅ | v0.3 |
 | Simplificar (% de triângulos) | ✅ | v0.3 |
 | Dividir por cor (automático, todas as cores) | ✅ | v0.1 |
-| Dividir por cor clicando na região (e tecla Espaço) | 🔜 | B |
+| Dividir por cor clicando na região (e tecla Espaço) | ✅ | v0.4 |
 | Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
 | Encaixe entre peças de cor (área %, profundidade, folga) | 🔜 | B |
 | Conectores automáticos entre peças de cor | 🔜 | B |
@@ -63,7 +63,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 
 ### v0.4 🔜 Fase B: cores
 1. ✅ Pincel de pintura (esfera com tamanho em mm), preenchimento por ângulo de borda e faixa de altura, apagar.
-2. Dividir por cor clicando na região.
+2. ✅ Dividir por cor clicando na região.
 3. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
 4. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
 5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).

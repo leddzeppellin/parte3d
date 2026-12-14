@@ -562,9 +562,10 @@ const OPS = {
     return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed };
   },
 
-  colorsplit({ part, depth, minColorArea }, progress) {
+  colorsplit({ part, depth, minColorArea, region }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
+    if (region?.length) return splitRegion(part, depth, region);
     const areas = paintAreas(paint);
     // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
     // são absorvidas pelo corpo. Limite: 1 mm² ou 0,1% da área total, o que for maior.
@@ -582,28 +583,13 @@ const OPS = {
     const order = kept.sort((a, b) => b[1] - a[1]).map(([f]) => f);
     const base = order[0];
     const others = order.slice(1);
-    const eps = 0.05;
-    const t = paint.tris;
     let claimed = null;
     const results = [];
     let step = 0;
     for (const f of others) {
-      const hulls = [];
-      for (let i = 0; i < paint.fil.length; i++) {
-        if (paint.fil[i] !== f) continue;
-        const o = i * 9;
-        const a = [t[o], t[o + 1], t[o + 2]];
-        const bb = [t[o + 3], t[o + 4], t[o + 5]];
-        const c = [t[o + 6], t[o + 7], t[o + 8]];
-        const cr = cross([bb[0] - a[0], bb[1] - a[1], bb[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-        if (Math.hypot(...cr) < 1e-9) continue;
-        const n = norm(cr);
-        const out = (p) => [p[0] + n[0] * eps, p[1] + n[1] * eps, p[2] + n[2] * eps];
-        const inn = (p) => [p[0] - n[0] * depth, p[1] - n[1] * depth, p[2] - n[2] * depth];
-        const h = M.Manifold.hull([out(a), out(bb), out(c), inn(a), inn(bb), inn(c)]);
-        track(h);
-        if (!h.isEmpty()) hulls.push(h);
-      }
+      const idx = [];
+      for (let i = 0; i < paint.fil.length; i++) if (paint.fil[i] === f) idx.push(i);
+      const hulls = prismHulls(paint, idx, depth);
       step++;
       progress(step / (others.length + 1), `Cor ${step} de ${others.length + 1}`);
       if (!hulls.length) continue;
@@ -665,6 +651,61 @@ const OPS = {
     return { ...mesh, paint: { tris: flat, fil }, bbox: bbox(mesh.positions) };
   },
 };
+
+/**
+ * Um prisma (fecho convexo) por triângulo de pintura: de 0,05 mm para fora até `depth` para dentro.
+ * A união dos prismas, intersectada com o modelo, é a "casca" daquela cor.
+ */
+function prismHulls(paint, indices, depth) {
+  const eps = 0.05;
+  const t = paint.tris;
+  const hulls = [];
+  for (const i of indices) {
+    const o = i * 9;
+    const a = [t[o], t[o + 1], t[o + 2]];
+    const b = [t[o + 3], t[o + 4], t[o + 5]];
+    const c = [t[o + 6], t[o + 7], t[o + 8]];
+    const cr = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+    if (Math.hypot(...cr) < 1e-9) continue;
+    const n = norm(cr);
+    const out = (p) => [p[0] + n[0] * eps, p[1] + n[1] * eps, p[2] + n[2] * eps];
+    const inn = (p) => [p[0] - n[0] * depth, p[1] - n[1] * depth, p[2] - n[2] * depth];
+    const h = track(M.Manifold.hull([out(a), out(b), out(c), inn(a), inn(b), inn(c)]));
+    if (!h.isEmpty()) hulls.push(h);
+  }
+  return hulls;
+}
+
+/**
+ * Dividir por cor só numa região (índices de triângulos da pintura, todos da mesma cor):
+ * devolve o resto da peça (com a pintura das outras regiões, para dividir depois) e a peça da região.
+ */
+function splitRegion(part, depth, region) {
+  const paint = part.paint;
+  const f = paint.fil[region[0]];
+  const hulls = prismHulls(paint, region, depth);
+  if (!hulls.length) throw new Error('A região escolhida não tem área.');
+  const model = toManifold(part);
+  const shell = batchUnion(hulls);
+  const solid = track(model.intersect(shell));
+  if (solid.isEmpty()) throw new Error('A região escolhida não forma uma peça (pintura fora da superfície?).');
+  const rest = track(model.subtract(shell));
+  const drop = new Uint8Array(paint.fil.length);
+  for (const i of region) drop[i] = 1;
+  const keepIdx = [];
+  for (let i = 0; i < paint.fil.length; i++) if (!drop[i]) keepIdx.push(i);
+  let restPaint = null;
+  if (keepIdx.length) {
+    const tris = new Float32Array(keepIdx.length * 9);
+    const fil = new Uint8Array(keepIdx.length);
+    keepIdx.forEach((i, k) => { tris.set(paint.tris.subarray(i * 9, i * 9 + 9), k * 9); fil[k] = paint.fil[i]; });
+    restPaint = { tris, fil };
+  }
+  const parts = [];
+  if (!rest.isEmpty()) parts.push({ ...fromManifold(rest), paint: restPaint, suffix: 'resto' });
+  parts.push({ ...fromManifold(solid), filament: f, paint: null, suffix: `região cor ${f}` });
+  return { parts, ignored: [] };
+}
 
 function batchUnion(list) {
   let level = list;

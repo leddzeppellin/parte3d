@@ -698,7 +698,10 @@ const PAINT_HINTS = {
 
 function updatePaintMode() {
   const on = $('paint-on').checked;
-  viewer.setPaintMode(on ? onPaint : null, paintTool === 'brush' ? brushRadius() : 0);
+  // O mouse sobre a peça serve a um modo por vez: pintar ou escolher região para dividir
+  const handler = on ? onPaint : $('region-on').checked ? onRegion : null;
+  viewer.setPaintMode(handler, on && paintTool === 'brush' ? brushRadius() : 0);
+  if (!$('region-on').checked) clearRegion();
   document.querySelectorAll('#paint-panel [data-for]').forEach((el) => { el.hidden = el.dataset.for !== paintTool; });
   document.querySelectorAll('#paint-tool button').forEach((b) => b.classList.toggle('active', b.dataset.tool === paintTool));
   $('paint-hint').textContent = PAINT_HINTS[paintTool];
@@ -708,7 +711,17 @@ document.querySelectorAll('#paint-tool button').forEach((b) => b.addEventListene
   paintTool = b.dataset.tool;
   updatePaintMode();
 }));
-$('paint-on').addEventListener('change', updatePaintMode);
+$('paint-on').addEventListener('change', () => {
+  if ($('paint-on').checked) $('region-on').checked = false;
+  $('paint-on').blur();
+  updatePaintMode();
+});
+$('region-on').addEventListener('change', () => {
+  if ($('region-on').checked) $('paint-on').checked = false;
+  $('region-on').blur(); // senão o Espaço marcaria/desmarcaria a caixa em vez de confirmar
+  updatePaintMode();
+  if ($('region-on').checked) status('Clique numa mancha de cor da peça. Espaço confirma, Esc cancela.');
+});
 $('paint-size').addEventListener('input', () => viewer.setBrushRadius(brushRadius()));
 // Fechar o painel desliga o pincel (para não pintar sem querer)
 $('paint-panel').querySelector('h2').addEventListener('click', () => {
@@ -793,6 +806,49 @@ $('btn-paint-height').addEventListener('click', () => {
   status(`Faixa de Z ${Math.min(z1, z2)} a ${Math.max(z1, z2)} mm pintada.`);
 });
 
+// --- Dividir por cor: só a região clicada ------------------------------------------
+
+let regionPick = null; // { part, region: Uint32Array, fil }
+
+function clearRegion() {
+  if (!regionPick) return;
+  regionPick = null;
+  viewer.showEdges(null);
+}
+
+function onRegion(phase, hit) {
+  if (phase !== 'start') return;
+  const part = state.parts.find((p) => p.id === hit.partId);
+  if (!part) return;
+  if (!part.paint) return status('Esta peça não tem pintura. Pinte no painel "Pintar" ou no slicer.', true);
+  const ed = editorFor(part);
+  const region = ed.regionOf(ed.nearest(hit.point));
+  if (!region.length) return;
+  const fil = ed.fil[region[0]];
+  let area = 0;
+  for (const i of region) area += ed.area(i);
+  if (region.length === ed.n) {
+    clearRegion();
+    return status('A peça inteira tem essa cor: não há região para separar.', true);
+  }
+  regionPick = { part, region, fil };
+  viewer.showEdges(ed.outline(region));
+  status(`Região escolhida: ${area.toFixed(1)} mm² na cor ${fil} (${region.length.toLocaleString('pt-BR')} triângulos). Espaço confirma, Esc cancela, outro clique troca.`);
+}
+
+function confirmRegion() {
+  const pick = regionPick;
+  if (!pick) return;
+  if (!state.parts.includes(pick.part)) { clearRegion(); return status('A peça mudou; clique na região de novo.', true); }
+  clearRegion();
+  busy('Separando a região', async () => {
+    const depth = Math.max(0.2, +$('color-depth').value || 1.5);
+    const r = await run('colorsplit', { part: geom(pick.part), depth, region: pick.region });
+    replaceParts([pick.part], r.parts.map((x) => toPart(x, pick.part)));
+    status(`Região separada: ${r.parts.length} peça(s). Clique em outra região para continuar (Esc sai).`);
+  });
+}
+
 // --- Filamentos -------------------------------------------------------------------
 
 function renderFilaments() {
@@ -848,12 +904,21 @@ $('btn-frame').addEventListener('click', frameSelection);
 $('btn-undo').addEventListener('click', () => undo());
 $('btn-redo').addEventListener('click', () => redo());
 window.addEventListener('keydown', (e) => {
+  if (regionPick && e.key === ' ' && !e.target.matches('input[type=number], input[type=text], select, textarea')) {
+    e.preventDefault();
+    confirmRegion();
+    return;
+  }
   if (e.target.matches('input, select, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (e.key === 'Delete') $('btn-delete').click();
-  else if (e.key === 'Escape' && $('paint-on').checked) { $('paint-on').checked = false; updatePaintMode(); }
+  else if (e.key === 'Escape' && ($('paint-on').checked || $('region-on').checked)) {
+    $('paint-on').checked = false;
+    $('region-on').checked = false;
+    updatePaintMode();
+  }
   else if ((e.key === '[' || e.key === ']') && $('paint-on').checked) {
     const v = +$('paint-size').value || 4;
     $('paint-size').value = Math.max(0.2, +(e.key === ']' ? v * 1.25 : v / 1.25).toFixed(1));
