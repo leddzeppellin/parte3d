@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Painel "Montar e soldar": montar de volta as peças cortadas ou divididas (mesmo depois de deitar e organizar), encostar duas faces clicando nelas e soldar as peças num modelo multicor.
 - Painel "Texto, formas e bordas": texto 3D, cubo, cilindro, cone e esfera aplicados clicando na peça, em alto relevo, baixo relevo/furo ou como peça separada para outra cor; arredondar ou chanfrar as bordas externas (raio em mm).
 - Corte por curva (painel Corte manual): desenhe na tela com cliques ou à mão livre e a peça é cortada pela curva na direção em que você está olhando. Curva aberta divide em dois lados (as pontas se prolongam em linha reta); curva fechada recorta o que está dentro.
 - Corte manual: alças na tela para mover (seta laranja) e inclinar (bolinhas azul e verde) o plano, e "Escolher onde ficam os pinos": a seção do corte aparece em amarelo, clique põe ou tira um pino e a roda do mouse sobre ele muda a largura.

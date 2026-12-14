@@ -17,6 +17,8 @@ export function makePart(data) {
     indices: data.indices,
     filament: data.filament || 1,
     paint: data.paint || null,
+    // Posições dos vértices no lugar de montagem (ver src/geo/assemble.js); some se a malha mudar
+    home: data.home && data.positions && data.home.length === data.positions.length ? data.home : null,
     hidden: false,
   };
 }

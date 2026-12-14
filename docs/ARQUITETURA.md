@@ -57,7 +57,7 @@ As peças são **imutáveis**: operações criam peças novas e chamam `commit()
 | `roundEdges` | peça, raio, round/chamfer | peça com bordas arredondadas/chanfradas |
 | `fit` | peça, mesa, margem, girar?, conectores | blocos + pinos, contagem por eixo |
 | `colorsplit` | peça pintada, profundidade | 1 peça por filamento |
-| `union` | peças | 1 peça |
+| `union` | peças | 1 peça (pintura pela cor de cada peça), `pieces` = partes soltas |
 | `decompose` | peça | partes soltas |
 | `example` | (nada) | peça de demonstração pintada |
 
@@ -86,6 +86,14 @@ projetada no plano tangente, v = n × u, então o texto fica de pé para quem ol
 unido; furo: de −h a +0,5 e subtraído; peça separada: ferramenta − peça (encaixa na superfície). A pintura é refeita
 com `unionPaint` (fica o que continua sobre a malha nova). Bordas: abertura morfológica (M ⊖ S) ⊕ S, com S = esfera
 (arredondar) ou octaedro (chanfrar). Custo proporcional aos triângulos da peça × vértices de S.
+
+### Montar e soldar (`src/geo/assemble.js`)
+`part.home` = posições dos vértices no lugar de montagem (mesma ordem). Peças novas herdam por `homeFor(base, pos)`
+em `src/main.js` (leva as posições novas pelo movimento base → home). Movimentos rígidos só transformam vértices, então
+`rigidFit(atual, home)` recupera o movimento com 3 vértices bem espalhados e confere em ~64 outros (falha = forma mudou).
+`planarPatch` cresce a face clicada pelos vizinhos coplanares (normal a < 1°). `faceMatch`: gira a normal da face móvel
+para o oposto da fixa, junta os centros (por área) e escolhe o giro em torno da normal que minimiza a distância média
+entre os vértices das duas faces (nos dois sentidos), por busca em 5° e refino por bisseção.
 
 ### Dividir por cor
 Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de

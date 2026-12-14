@@ -6,6 +6,8 @@ import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
+import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
+import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
@@ -760,6 +762,65 @@ test('worker: arredondar e chanfrar bordas de um cubo', async () => {
   const ch = await run('roundEdges', { part: cube(a), radius: r, kind: 'chamfer' });
   // Chanfro de 45°: cada uma das 12 arestas perde um prisma de seção r²/2
   assert(ch.after < a ** 3 - 12 * (r * r / 2) * (a - 2 * r) && ch.after > a ** 3 - 12 * (r * r / 2) * a, 'chanfro ' + ch.after);
+});
+
+// --- Montar e soldar ---------------------------------------------------------------
+
+const turn = (axis, deg, t) => {
+  // Giro em torno de um eixo qualquer (unitário) + translação, coluna-maior
+  const [x, y, z] = axis, a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), C = 1 - c;
+  return [c + x * x * C, y * x * C + z * s, z * x * C - y * s, 0, x * y * C - z * s, c + y * y * C, z * y * C + x * s, 0,
+    x * z * C + y * s, y * z * C - x * s, c + z * z * C, 0, t[0], t[1], t[2], 1];
+};
+const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+
+test('montar: movimento rígido de volta é achado; peça que mudou de forma não', () => {
+  const home = cube(10).positions;
+  const ax = [0.36, 0.48, 0.8];
+  const moved = transformPoints(home, turn(ax, 73, [120, -40, 7]));
+  const m = rigidFit(moved, home);
+  assert(m && maxDiff(transformPoints(moved, m), home) < 1e-4, 'volta');
+  const scaled = home.map((v) => v * 1.1);
+  assert(rigidFit(scaled, home) === null, 'escala não é movimento rígido');
+});
+
+test('encostar faces: metade de um corte girada e afastada volta ao lugar', async () => {
+  // Cubo com um ressalto fora do centro: a seção não é simétrica
+  const base = await run('stamp', { part: cube(40), tool: { kind: 'box', width: 10, depth: 6, height: 8 }, mode: 'add', point: [20, 30, 40], normal: [0, 0, 1], right: [1, 0, 0] });
+  const { parts } = await run('cut', { part: base.parts[0], normal: [1, 0, 0], offset: 20, conn: { enabled: false } });
+  const [A, B] = parts;
+  const faceTri = (p, nx) => {
+    for (let t = 0; t < p.indices.length / 3; t++) {
+      const v = [0, 1, 2].map((k) => p.indices[t * 3 + k]);
+      if (v.every((i) => Math.abs(p.positions[i * 3] - 20) < 1e-4)) {
+        const pp = planarPatch(p.positions, p.indices, t);
+        if (pp && Math.abs(pp.normal[0] - nx) < 1e-6) return pp;
+      }
+    }
+    return null;
+  };
+  const fa = faceTri(A, -1);
+  assert(fa && near(fa.area, 40 * 40 + 6 * 8, 1e-2), 'face A ' + fa?.area);
+  const T = turn([0.6, 0, 0.8], 131, [80, 55, -30]);
+  const Bm = { positions: transformPoints(B.positions, T), indices: B.indices };
+  // Face de B depois de movida: acha pelo triângulo correspondente
+  const fbHome = faceTri(B, 1);
+  const tri = (() => { for (let t = 0; t < B.indices.length / 3; t++) { const pp = planarPatch(B.positions, B.indices, t); if (pp && Math.abs(pp.normal[0] - 1) < 1e-6 && Math.abs(pp.centroid[0] - 20) < 1e-4) return t; } return -1; })();
+  const fb = planarPatch(Bm.positions, Bm.indices, tri);
+  assert(fbHome && fb && near(fb.area, fbHome.area, 1e-2), 'face B');
+  const { matrix, mismatch } = faceMatch(fa, fb);
+  const back = transformPoints(Bm.positions, matrix);
+  assert(maxDiff(back, B.positions) < 0.02 && mismatch < 0.05, `erro ${maxDiff(back, B.positions)} contorno ${mismatch}`);
+});
+
+test('worker: soldar duas metades encostadas dá uma peça só com as duas cores', async () => {
+  const { parts } = await run('cut', { part: cube(40), normal: [1, 0, 0], offset: 20, conn: { enabled: false } });
+  const u = await run('union', { parts: parts.map((p, i) => ({ ...p, filament: i + 1 })) });
+  assert(u.pieces === 1 && near(u.volume, 64000, 1e-2), `peças ${u.pieces}, volume ${u.volume}`);
+  const areas = areasOf(u.paint);
+  assert(near(areas[1] || 0, 4800, 0.5) && near(areas[2] || 0, 4800, 0.5), 'áreas ' + JSON.stringify(areas));
+  const apart = await run('union', { parts: [parts[0], { ...parts[1], positions: parts[1].positions.map((v, i) => (i % 3 === 0 ? v + 50 : v)) }] });
+  assert(apart.pieces === 2, 'separadas deveriam dar 2 partes: ' + apart.pieces);
 });
 
 // --- Execução ----------------------------------------------------------------------

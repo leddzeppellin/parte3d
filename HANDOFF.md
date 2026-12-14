@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.4.0)
 
-**Funciona e está testado** (51 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (54 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -46,6 +46,15 @@
   com `unionPaint`). **Bordas:** arredondar (esfera) ou chanfrar (octaedro, 45°) as bordas externas por abertura
   morfológica com soma de Minkowski (op `roundEdges`). Conferido: cubo de 20 mm com raio 2 dentro de 1% da fórmula;
   no exemplo, texto "ABC" de 12 mm na face da frente (31 × 12 mm, pintura mantida).
+- **Montar e soldar (C4)**, painel novo. Cada peça criada por corte, ajuste, divisão por cor, corte por curva,
+  texto/forma ou bordas guarda `home` (posições dos vértices no lugar de montagem; `makePart` descarta se o número de
+  vértices mudar; escala zera). "Montar de volta" acha o movimento rígido atual → home (`rigidFit`, 3 vértices + conferência)
+  e põe a peça lá. "Encostar faces clicando": 1º clique numa face plana da peça parada (contorno vermelho), 2º na face da
+  que se move; `faceMatch` vira a normal, junta os centros e procura o giro (72 ângulos + refino) que alinha os contornos.
+  "Soldar num modelo multicor" monta (se der) e une sem os pinos soltos (op `union`, que agora diz quantas partes
+  soltas sobraram). Conferido no exemplo: dividir por cor (deita e espalha nas mesas) → montar → soldar volta com o
+  mesmo volume (504 320 mm³) e as mesmas áreas por cor; metade de um corte com pinos girada em X e Z volta pela face
+  com erro de 0,02 mm.
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
   Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
   não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
@@ -124,12 +133,15 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
   1 110 triângulos: 6,5 s; com 16 lados, 19 s). Por isso usa 16 lados só até 300 triângulos e recusa peças com mais de
   20 mil (sugere Simplificar). Arredonda todas as bordas externas (não escolhe aresta) e some com detalhes menores que o
   raio. Não há pré-visualização da forma antes do clique (Ctrl+Z desfaz). Texto só com a fonte embutida.
+- C4: a posição de montagem só existe para peças feitas no app (um 3MF de peças separadas já chega montado ou não).
+  Simplificar, reparar e remover pedaços perdem a posição guardada. Encostar faces só serve para faces planas; em seção
+  simétrica (ex.: retângulo sem pinos) o giro pode sair 180° trocado. Soldar não põe os pinos soltos de volta: os furos
+  viram vazios internos (pino fixo fica, porque faz parte da peça).
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1, C2 e C3 feitos):
-1. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
-2. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor (e arredondar peças grandes).
+Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1 a C4 feitos):
+1. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor (e arredondar peças grandes).
 Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -155,6 +167,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C4: montar de volta (posição `home` por peça, `rigidFit`), encostar faces clicando (`planarPatch`, `faceMatch`) e soldar num modelo multicor. 54 testes. C3 conferido na VPS (51/51).
 - 2026-12-14 · PC Usuario-PC (Windows) · C3: texto 3D e formas aplicados clicando na peça (relevo, furo ou peça separada; op `stamp`), arredondar/chanfrar bordas (Minkowski, op `roundEdges`, limite de 20 mil triângulos). 51 testes. C2 conferido na VPS (48/48).
 - 2026-12-14 · PC Usuario-PC (Windows) · C2: corte por curva desenhada na tela (aberta divide em dois lados, fechada recorta; suavizar; op `curvecut`, `curvecut.js`). 48 testes. C1 conferido na VPS (46/46).
 - 2026-12-14 · PC Usuario-PC (Windows) · C1: alças do plano de corte na tela (seta move, bolinhas inclinam; `cutplane.js`) e pinos "onde eu clicar" na seção (op `section`, largura pela roda, `conn.points` no corte). 46 testes. v0.4.0 conferida na VPS (44/44).

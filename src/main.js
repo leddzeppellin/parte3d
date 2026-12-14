@@ -9,6 +9,7 @@ import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.j
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
+import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.4.0';
@@ -381,7 +382,8 @@ $('btn-size').addEventListener('click', () => {
     const scaled = { ...moved, positions: transformPoints(moved.positions, m), paint: moved.paint ? { tris: transformPoints(moved.paint.tris, m), fil: moved.paint.fil } : null };
     // Mantém a base onde estava (normalmente na mesa, Z = 0)
     const bottom = b.min[2] - (b.min[2] - c[2]) * f[2];
-    return movePart(scaled, c[0], c[1], bottom);
+    // Peça com outro tamanho não volta mais para o lugar de montagem antigo
+    return { ...movePart(scaled, c[0], c[1], bottom), home: null };
   }, `Escala aplicada: ${f.map((v) => (v * 100).toFixed(1) + '%').join(' × ')}.`);
   $('size-pct').value = 100;
 });
@@ -676,7 +678,18 @@ const toPart = (x, base) => makePart({
   ...x,
   name: `${base.name}.${x.suffix}`,
   filament: x.filament ?? base.filament,
+  home: x.pin ? null : homeFor(base, x.positions),
 });
+
+/**
+ * Posição de montagem de uma peça nova feita a partir de `base`: se a base já saiu do lugar de
+ * montagem (foi deitada, organizada...), leva as posições novas para lá pelo mesmo movimento.
+ */
+function homeFor(base, positions) {
+  if (!base.home) return positions;
+  const m = rigidFit(base.positions, base.home);
+  return m ? transformPoints(positions, m) : null;
+}
 
 $('btn-cut').addEventListener('click', () => {
   const info = cutInfo();
@@ -857,14 +870,14 @@ function applyStamp(hit) {
     if (mode === 'separate') {
       // Peça nova na cor seguinte à da peça clicada
       const fil = (part.filament % Math.max(state.filaments.length, 2)) + 1;
-      const np = makePart({ ...x, name: `${part.name}.${x.suffix}`, filament: fil });
+      const np = makePart({ ...x, name: `${part.name}.${x.suffix}`, filament: fil, home: homeFor(part, x.positions) });
       state.selected.clear();
       state.selected.add(np.id);
       commit({ parts: [...state.parts, np], filaments: ensureFilaments(fil) });
       status(`Peça separada criada (filamento ${fil}). Para um modelo só pintado, use "Juntar peças num modelo pintado".`);
       return;
     }
-    const np = makePart({ ...part, ...x, name: part.name, filament: part.filament });
+    const np = makePart({ ...part, ...x, name: part.name, filament: part.filament, home: homeFor(part, x.positions) });
     replaceParts([part], [np]);
     const what = tool.kind === 'text' ? `Texto "${tool.text.trim()}"` : 'Forma';
     status(`${what} aplicado${tool.kind === 'text' ? '' : 'a'}: volume ${r.volumeChange > 0 ? '+' : ''}${(r.volumeChange / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³.`);
@@ -894,10 +907,125 @@ $('btn-edges').addEventListener('click', () => {
     for (const p of parts) {
       const r = await run('roundEdges', { part: { ...geom(p), filament: p.filament }, radius, kind }, onProgress);
       removed += r.before - r.after;
-      news.push(makePart({ ...p, ...r.parts[0], name: p.name, filament: p.filament }));
+      news.push(makePart({ ...p, ...r.parts[0], name: p.name, filament: p.filament, home: homeFor(p, r.parts[0].positions) }));
     }
     replaceParts(parts, news);
     status(`${kind === 'chamfer' ? 'Chanfro' : 'Arredondamento'} de ${radius.toLocaleString('pt-BR')} mm em ${parts.length} peça(s): ${(removed / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³ a menos.`);
+  });
+});
+
+// --- Montar e soldar ----------------------------------------------------------------
+
+const isLoosePin = (p) => / pino \d+$|\.pino \d+$/.test(p.name);
+
+/** Peças de volta ao lugar de montagem. Devolve { parts (novas ou iguais), moved, missing }. */
+function assembled(parts) {
+  let moved = 0, missing = 0;
+  const out = parts.map((p) => {
+    if (!p.home) { if (!isLoosePin(p)) missing++; return p; }
+    const m = rigidFit(p.positions, p.home);
+    if (!m) { missing++; return p; }
+    const at = movePart(p, 0, 0, 0);
+    let still = true;
+    for (let i = 0; i < p.home.length && still; i++) if (Math.abs(p.home[i] - p.positions[i]) > 1e-4) still = false;
+    if (still) return p;
+    moved++;
+    return makePart({
+      ...p,
+      positions: p.home,
+      paint: at.paint ? { tris: transformPoints(at.paint.tris, m), fil: at.paint.fil } : null,
+    });
+  });
+  return { parts: out, moved, missing };
+}
+
+const assembleTargets = () => {
+  const sel = selectedParts();
+  return sel.length ? sel : state.parts.filter((p) => !p.hidden);
+};
+
+$('btn-assemble').addEventListener('click', () => {
+  const parts = assembleTargets();
+  if (!parts.length) return status('Nenhuma peça.', true);
+  const r = assembled(parts);
+  if (!r.moved) {
+    return status(r.missing ? 'Estas peças não têm posição de montagem guardada (só peças cortadas ou divididas no app têm).' : 'As peças já estão montadas.', !!r.missing);
+  }
+  const map = new Map(parts.map((p, i) => [p.id, r.parts[i]]));
+  state.selected.clear();
+  r.parts.forEach((p) => state.selected.add(p.id));
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  frameSelection();
+  status(`${r.moved} peça(s) montada(s) de volta.` + (r.missing ? ` ${r.missing} sem posição guardada ficaram onde estavam.` : ''));
+});
+
+// Encostar faces: 1º clique = face da peça parada; 2º = face da peça que se move
+let faceFixed = null; // { partId, patch }
+
+function updateFaceMode() {
+  const on = $('face-on').checked && $('assemble-panel').hasAttribute('data-open');
+  if (on) {
+    if ($('stamp-on').checked) $('stamp-on').checked = false;
+    if ($('paint-on').checked || $('region-on').checked) {
+      $('paint-on').checked = false;
+      $('region-on').checked = false;
+      updatePaintMode();
+    }
+  }
+  faceFixed = null;
+  viewer.showEdges(null);
+  viewer.onSurfaceClick(on ? onFaceClick : null);
+  if (!on) updateStampMode();
+}
+
+function onFaceClick(hit) {
+  const part = state.parts.find((p) => p.id === hit.partId);
+  if (!part || hit.tri == null) return;
+  const patch = planarPatch(part.positions, part.indices, hit.tri);
+  if (!patch) return status('Não achei uma face plana aí.', true);
+  if (!faceFixed || faceFixed.partId === part.id) {
+    faceFixed = { partId: part.id, patch };
+    viewer.showEdges(patch.edges);
+    status(`Face de ${part.name} escolhida (${patch.area.toFixed(0)} mm²). Agora clique na face da peça que vai encostar nela.`);
+    return;
+  }
+  const fixed = state.parts.find((p) => p.id === faceFixed.partId);
+  if (!fixed) { faceFixed = null; return status('A peça parada mudou; clique de novo.', true); }
+  const { matrix, mismatch } = faceMatch(faceFixed.patch, patch);
+  const np = makePart({
+    ...part,
+    positions: transformPoints(part.positions, matrix),
+    paint: part.paint ? { tris: transformPoints(part.paint.tris, matrix), fil: part.paint.fil } : null,
+  });
+  faceFixed = null;
+  viewer.showEdges(null);
+  state.selected.clear();
+  state.selected.add(fixed.id);
+  state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => (p.id === part.id ? np : p)) });
+  status(`${part.name} encostada em ${fixed.name}.` + (mismatch > 1 ? ` Os contornos diferem em média ${mismatch.toFixed(1)} mm: confira se eram as faces certas.` : ''));
+}
+
+$('face-on').addEventListener('input', updateFaceMode);
+$('assemble-panel').querySelector('h2').addEventListener('click', updateFaceMode);
+$('stamp-on').addEventListener('input', () => { if ($('stamp-on').checked && $('face-on').checked) { $('face-on').checked = false; updateFaceMode(); } });
+
+$('btn-weld').addEventListener('click', () => {
+  const sel = selectedParts();
+  const all = (sel.length >= 2 ? sel : state.parts.filter((p) => !p.hidden)).filter((p) => !isLoosePin(p));
+  if (all.length < 2) return status('Precisa de pelo menos 2 peças para soldar.', true);
+  const r = assembled(all);
+  // Monta antes (no estado, para o desfazer voltar tudo de uma vez junto com a solda)
+  const base = all[0].name.replace(/(\.(A|B|cor \d+|região cor \d+|resto))+$/, '') || all[0].name;
+  busy('Soldando as peças', async () => {
+    const u = await run('union', { parts: r.parts.map((p) => ({ ...geom(p), filament: p.filament })) });
+    const colors = u.paint ? new Set(u.paint.fil).size : 1;
+    const welded = makePart({ ...u, name: base });
+    replaceParts(all, [welded]);
+    const pieces = u.pieces || 1;
+    status(`${all.length} peças soldadas num modelo` + (colors > 1 ? ` com ${colors} cores (pintura)` : '')
+      + (r.moved ? `, ${r.moved} montada(s) antes` : '')
+      + (pieces > 1 ? `. Atenção: o modelo ficou com ${pieces} partes soltas (peças que não se encostam).` : '.'), pieces > 1);
   });
 });
 

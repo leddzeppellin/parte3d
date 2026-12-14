@@ -784,10 +784,12 @@ const OPS = {
     let u = track(M.Manifold.union(mans));
     // Faces que coincidiam entre as peças às vezes sobram como folhas soltas de volume zero: descarta
     const comps = u.decompose().map(track);
+    let pieces = comps.length;
     if (comps.length > 1) {
       const total = Math.abs(u.volume());
       const keep = comps.filter((c) => Math.abs(c.volume()) > Math.max(1e-3, total * 1e-9));
       if (keep.length && keep.length < comps.length) u = keep.length === 1 ? keep[0] : track(M.Manifold.union(keep));
+      pieces = keep.length || comps.length;
     }
     const mesh = u.getMesh();
     const out = fromManifold(u);
@@ -803,7 +805,7 @@ const OPS = {
       let best = -1;
       for (const [f, a] of paintAreas(paint)) if (a > best) { best = a; filament = f; }
     }
-    return { ...out, paint, filament };
+    return { ...out, paint, filament, pieces, volume: u.volume() };
   },
 
   decompose({ part }) {

@@ -41,7 +41,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | v0.4 |
 | Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | v0.4 |
 | Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela ainda não | v0.4 |
-| Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
+| Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | ✅ montar de volta, encostar faces clicando, soldar | v0.5 |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
 | Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |
 | Corte por curva desenhada / por esboço | ✅ curva desenhada (aberta ou fechada, na direção do olhar); esboço no C5 | v0.5 |
@@ -73,7 +73,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 1. ✅ Planos de corte arrastáveis na tela e conector "onde eu clicar".
 2. ✅ Corte por curva desenhada.
 3. ✅ Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
-4. Montar peças (juntar faces de corte) e soldar em um modelo multicor.
+4. ✅ Montar peças (juntar faces de corte) e soldar em um modelo multicor.
 5. Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
 
 ### Infraestrutura 💡

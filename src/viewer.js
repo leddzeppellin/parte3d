@@ -269,7 +269,7 @@ export class Viewer {
     const entry = this.cache.get(hit.object.userData.partId);
     const local = entry.group.worldToLocal(hit.point.clone());
     const n = hit.face?.normal;
-    return { partId: hit.object.userData.partId, point: [local.x, local.y, local.z], world: hit.point, normal: n ? [n.x, n.y, n.z] : null };
+    return { partId: hit.object.userData.partId, point: [local.x, local.y, local.z], world: hit.point, normal: n ? [n.x, n.y, n.z] : null, tri: hit.faceIndex };
   }
 
   showBrush(world) {
