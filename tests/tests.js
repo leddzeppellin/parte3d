@@ -1,6 +1,7 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
-import { load3MF } from '../src/io/threemf.js';
+import { load3MF, parseMeshBody } from '../src/io/threemf.js';
+import { repairTopology } from '../src/geo/mesh.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, toSTL } from '../src/io/export.js';
 import { zipSync, strToU8 } from 'fflate';
@@ -99,6 +100,7 @@ test('3MF Bambu: componentes em outro arquivo, pintura e cores dos filamentos', 
   assert(r.colors.join() === '#ff0000,#00ff00,#0000ff', 'cores ' + r.colors);
   assert(p.paint, 'tem pintura');
   assert([...p.paint.fil].sort().join() === '1,2,3,3', 'filamentos ' + [...p.paint.fil]);
+  assert(p.filament === 3, 'filamento principal = cor de maior área: ' + p.filament);
   assert(near(p.positions[0], 105), 'transformação aplicada: x=' + p.positions[0]);
 });
 
@@ -142,7 +144,7 @@ test('worker: cubo é malha fechada', async () => {
 });
 
 test('worker: corte em Z gera duas metades', async () => {
-  const r = await run('cut', { part: cube(10), normal: [0, 0, 1], offset: 4, conn: { enabled: false } });
+  const { parts: r } = await run('cut', { part: cube(10), normal: [0, 0, 1], offset: 4, conn: { enabled: false } });
   assert(r.length === 2, 'peças ' + r.length);
 });
 
@@ -154,16 +156,30 @@ test('worker: ajustar 100 mm numa mesa de 40 mm gera 3×3×3 blocos', async () =
 
 test('worker: pinos soltos geram furos e peças de pino', async () => {
   const conn = { enabled: true, mode: 'separate', diameter: 5, length: 10, tolerance: 0.2, wall: 2 };
-  const r = await run('cut', { part: cube(40), normal: [1, 0, 0], offset: 20, conn });
+  const { parts: r } = await run('cut', { part: cube(40), normal: [1, 0, 0], offset: 20, conn });
   const pins = r.filter((x) => x.pin);
   assert(pins.length >= 1, 'sem pinos');
   const vol = await run('validate', { mesh: r[0] });
   assert(vol.volume < 20 * 40 * 40 - 50, 'furo não foi feito: ' + vol.volume);
 });
 
+test('worker: furos dos pinos ficam inteiros dentro do material (não vazam)', async () => {
+  // Peça de exemplo cortada em X no meio: cada furo deve remover o volume completo do cilindro
+  const ex = await run('example');
+  const conn = { enabled: true, mode: 'separate', diameter: 5, length: 12, tolerance: 0.2, wall: 2 };
+  const { parts, pins } = await run('cut', { part: ex, normal: [1, 0, 0], offset: 10, conn });
+  assert(pins >= 1, 'nenhum pino');
+  const orig = (await run('validate', { mesh: ex })).volume;
+  let sum = 0;
+  for (const h of parts.filter((x) => !x.pin)) sum += (await run('validate', { mesh: h })).volume;
+  const expected = pins * Math.PI * 2.7 * 2.7 * 12.8;
+  const removed = orig - sum;
+  assert(Math.abs(removed - expected) < expected * 0.03, `removido ${removed.toFixed(0)} != esperado ${expected.toFixed(0)}`);
+});
+
 test('worker: corte inclinado usa a normal certa', async () => {
   const n = [1, 0, 1].map((v) => v / Math.SQRT2);
-  const r = await run('cut', { part: cube(10), normal: n, offset: 10 / Math.SQRT2, conn: { enabled: false } });
+  const { parts: r } = await run('cut', { part: cube(10), normal: n, offset: 10 / Math.SQRT2, conn: { enabled: false } });
   assert(r.length === 2);
   const v0 = (await run('validate', { mesh: r[0] })).volume;
   assert(near(v0, 500, 1e-2), 'metade do volume: ' + v0);
@@ -171,12 +187,43 @@ test('worker: corte inclinado usa a normal certa', async () => {
 
 test('worker: dividir por cor', async () => {
   const ex = await run('example');
-  const r = await run('colorsplit', { part: ex, depth: 1.5 });
+  const { parts: r } = await run('colorsplit', { part: ex, depth: 1.5 });
   assert(r.length === 3, 'cores ' + r.length);
   const vols = await Promise.all(r.map((x) => run('validate', { mesh: x }).then((v) => v.volume)));
   const total = (await run('validate', { mesh: ex })).volume;
   const sum = vols.reduce((a, b) => a + b, 0);
   assert(near(sum, total, total * 1e-3), `soma dos volumes ${sum} != ${total}`);
+});
+
+test('dividir por cor ignora manchas desprezíveis (triângulos que ficaram sem pintar)', async () => {
+  // Cubo de 20 mm todo na cor 2, menos um triângulo minúsculo na cor 1
+  const c = cube(20);
+  const flat = [];
+  for (let i = 0; i < c.indices.length; i++) flat.push(...c.positions.subarray(c.indices[i] * 3, c.indices[i] * 3 + 3));
+  flat.push(0, 0, 20, 0.5, 0, 20, 0, 0.5, 20); // 0,125 mm² no topo
+  const fil = new Uint8Array(13).fill(2);
+  fil[12] = 1;
+  const ok = await run('colorsplit', { part: { ...c, paint: { tris: new Float32Array(flat), fil } }, depth: 1 }).then(() => false, (e) => e.message);
+  assert(ok && ok.includes('uma cor só'), 'deveria recusar: ' + ok);
+});
+
+test('reparo de topologia: aresta com 3 triângulos e furo', () => {
+  const c = cube(10);
+  // tira um triângulo (abre um furo) e duplica outro com orientação invertida (aresta usada 3x)
+  const idx = Array.from(c.indices);
+  idx.splice(0, 3);
+  idx.push(idx[3], idx[5], idx[4]);
+  const r = repairTopology({ positions: c.positions, indices: new Uint32Array(idx) });
+  assert(r.ok, 'não consertou');
+  assert(r.filled > 0, 'não fechou buraco');
+});
+
+test('leitor rápido de malha 3MF: atributos em qualquer ordem', () => {
+  const r = parseMeshBody(`<vertices><vertex z="3" x="1" y="2"/><vertex x="4" y="5" z="6"/><vertex x="7" y="8" z="9"/></vertices>
+    <triangles><triangle paint_color="4" v3="2" v1="0" v2="1"/><triangle v1="2" v2="1" v3="0" pid="7" p1="1"/></triangles>`);
+  assert(Array.from(r.pos).join() === '1,2,3,4,5,6,7,8,9', 'vértices ' + Array.from(r.pos));
+  assert(Array.from(r.idx).join() === '0,1,2,2,1,0', 'triângulos');
+  assert(r.paint[0] === '4' && r.hasPaint && r.pid[1] === '7' && r.p1[1] === '1', 'atributos');
 });
 
 test('exportar 3MF e reabrir: peças, cores e posição na mesa', async () => {

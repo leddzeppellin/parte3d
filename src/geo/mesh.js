@@ -41,6 +41,111 @@ export function cleanTriangles(mesh) {
   return { positions: mesh.positions, indices: new Uint32Array(keep) };
 }
 
+/**
+ * Conserta defeitos pequenos de topologia, comuns em modelos baixados (ex.: MakerWorld):
+ * arestas usadas por 1, 3 ou mais triângulos, ou com orientação trocada.
+ * Remove os triângulos em volta dessas arestas e fecha os buracos resultantes.
+ * Devolve { mesh, removed, filled, ok } (ok = nenhuma aresta defeituosa restante).
+ */
+export function repairTopology(mesh, maxRounds = 6) {
+  let tris = Array.from(mesh.indices);
+  let removed = 0, filled = 0;
+  const ekey = (u, v) => (u < v ? u * 4294967296 + v : v * 4294967296 + u);
+  for (let round = 0; round < maxRounds; round++) {
+    // 1. Contagem de uso e orientação de cada aresta
+    const edges = new Map();
+    for (let t = 0; t < tris.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const u = tris[t + k], v = tris[t + ((k + 1) % 3)];
+        const key = ekey(u, v);
+        const e = edges.get(key) || { n: 0, dir: 0 };
+        e.n++;
+        e.dir += u < v ? 1 : -1;
+        edges.set(key, e);
+      }
+    }
+    const bad = (e) => e.n > 2 || (e.n === 2 && e.dir !== 0);
+    let anyBad = false, anyOpen = false;
+    for (const e of edges.values()) {
+      if (bad(e)) anyBad = true;
+      else if (e.n === 1) anyOpen = true;
+    }
+    if (!anyBad && !anyOpen) return { mesh: { positions: mesh.positions, indices: new Uint32Array(tris) }, removed, filled, ok: true };
+
+    // 2. Remove triângulos que tocam arestas ruins
+    if (anyBad) {
+      const keep = [];
+      for (let t = 0; t < tris.length; t += 3) {
+        const a = tris[t], b = tris[t + 1], c = tris[t + 2];
+        if (bad(edges.get(ekey(a, b))) || bad(edges.get(ekey(b, c))) || bad(edges.get(ekey(c, a)))) { removed++; continue; }
+        keep.push(a, b, c);
+      }
+      tris = keep;
+      continue; // recalcula as arestas antes de fechar buracos
+    }
+
+    // 3. Fecha buracos: liga as arestas de borda em laços e preenche em leque
+    const next = new Map(); // vértice -> [vértices seguintes] na borda (sentido do preenchimento)
+    for (let t = 0; t < tris.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const u = tris[t + k], v = tris[t + ((k + 1) % 3)];
+        if (edges.get(ekey(u, v)).n !== 1) continue;
+        // O triângulo usa u→v; o preenchimento precisa de v→u
+        if (!next.has(v)) next.set(v, []);
+        next.get(v).push(u);
+      }
+    }
+    // Preenche em leque a partir de um vértice cujas diagonais ainda não existam na malha
+    // (diagonal repetida = aresta usada 3 vezes = malha inválida de novo).
+    const added = new Set();
+    const fan = (loop) => {
+      const n = loop.length;
+      if (n < 3) return;
+      let rot = 0;
+      for (let r = 0; r < n; r++) {
+        const c = loop[r];
+        let clash = false;
+        for (let i = 2; i <= n - 2 && !clash; i++) {
+          const k = ekey(c, loop[(r + i) % n]);
+          if (edges.has(k) || added.has(k)) clash = true;
+        }
+        if (!clash) { rot = r; break; }
+      }
+      const L = loop.slice(rot).concat(loop.slice(0, rot));
+      for (let i = 2; i <= n - 2; i++) added.add(ekey(L[0], L[i]));
+      for (let i = 1; i < n - 1; i++) { tris.push(L[0], L[i], L[i + 1]); filled++; }
+    };
+    for (const start of [...next.keys()]) {
+      while (next.get(start)?.length) {
+        // Caminha pela borda; se um vértice se repetir (borda "beliscada"), fecha o laço simples
+        // formado entre as duas passagens e continua, para cada buraco ser preenchido sem cruzar a si mesmo.
+        const loop = [start];
+        const where = new Map([[start, 0]]);
+        let cur = next.get(start).pop();
+        let guard = 0;
+        while (guard++ < 1000000) {
+          if (where.has(cur)) {
+            const k = where.get(cur);
+            const sub = loop.splice(k);
+            sub.forEach((v) => where.delete(v));
+            fan(sub);
+            if (cur === start && k === 0) break;
+            loop.push(cur);
+            where.set(cur, loop.length - 1);
+          } else {
+            loop.push(cur);
+            where.set(cur, loop.length - 1);
+          }
+          const list = next.get(cur);
+          if (!list?.length) break;
+          cur = list.pop();
+        }
+      }
+    }
+  }
+  return { mesh: { positions: mesh.positions, indices: new Uint32Array(tris) }, removed, filled, ok: false };
+}
+
 /** Expande a malha indexada para uma lista plana de triângulos (9 números cada). */
 export function toFlat(mesh) {
   const { positions: p, indices: ix } = mesh;

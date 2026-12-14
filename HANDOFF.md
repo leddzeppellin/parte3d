@@ -9,36 +9,55 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.1.0)
+## Estado atual (v0.2.0)
 
-**Funciona e está testado** (16 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (20 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
 - Partes modificadoras/negativas dos slicers são ignoradas.
-- Validação de malha fechada ao abrir, com botão ⚕ "Reparar" por peça.
+- Projeto com várias mesas (Bambu/Orca): o nome da peça mostra a mesa de origem ("Mesa 3 · ...").
+- Leitura rápida de 3MF grande: as malhas são lidas por varredura de texto, sem DOM (24 MB: de 9,6 s para 2 s).
+- Validação de malha fechada ao abrir, com **conserto automático** de defeitos pequenos (arestas usadas por
+  1, 3 ou 4 triângulos, buracos) e botão ⚕ "Reparar" por peça.
+- Peça pintada usa como filamento principal a cor de **maior área** (antes usava o padrão do objeto).
 - Perfis de impressora (Bambu, Creality, Flashforge, Prusa e outras, mais personalizada), salvos no navegador.
 - Ajustar à impressora (grade de cortes, testa girar 90°), corte manual com inclinação e pré-visualização.
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
+  Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
+  não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
 - Dividir por cor (cada cor vira uma casca sólida com a profundidade escolhida; a cor de maior área vira o corpo).
-- Unir, separar partes soltas, vista explodida, desfazer/refazer, filamentos editáveis.
+  Manchas de cor desprezíveis (< 1 mm² ou 0,1% da área) são absorvidas pelo corpo, em vez de virar peça-lixo.
+- Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
 - Exportar 3MF (peças distribuídas em mesas, cores via basematerials) e STLs em .zip.
+- Console do navegador: `window.__parte3d` dá acesso a `state`, `viewer`, `printer` e `run` (depuração).
 
-**Verificado no navegador** (Chromium, Windows): exemplo embutido → ajustar para A1 mini com pinos, corte inclinado com
-pino fixo, dividir por cor. **Ainda não testado com arquivos reais** de cada slicer (Bambu/Orca/Creality/Flashforge/Prusa).
+**Verificado no navegador** (Chromium, Windows):
+- Exemplo embutido: ajustar para A1 mini com pinos, corte inclinado com pino fixo, dividir por cor.
+- **Arquivo real** do MakerWorld/Bambu Studio 2.8 (urso de tricô de Natal, 3 mesas, 6 partes, 250 mil triângulos,
+  chapéu pintado): abre em ~3,5 s, chapéu consertado automaticamente, cortes no urso em X/Y/Z com pinos (99% dos furos
+  dentro do material, ~2 s cada), exportar 3MF e reabrir com as cores certas.
+- **Ainda não testado:** 3MF do Creality Print e do Orca-Flashforge, e um modelo com pintura multicor de verdade
+  (no urso, o chapéu é praticamente todo vermelho).
+
+Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
+Nesta máquina: `modelos/urso.3mf`. Em outra máquina, copie o arquivo para lá antes de testar.
 
 **Limitações conhecidas:**
 - Ao exportar uma peça ainda pintada (sem dividir por cor), a pintura não vai junto: só a cor do filamento principal.
 - Em cortes sucessivos, um pino de um corte anterior pode ser atravessado por um corte novo, se estiverem perto.
 - Dividir por cor em modelos com muitos triângulos pintados (100 mil ou mais) pode demorar vários segundos.
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
+- Peças de um projeto com várias mesas chegam nas posições das mesas do Bambu (espalhadas); use "Enquadrar" (F).
+- Peças com paredes finas (ex.: o braço do urso) podem não receber pino nenhum; a tela avisa.
 
 ## Próximos passos (em ordem)
-1. Testar com arquivos reais da empresa (Bambu, Creality, Flashforge) e corrigir o que aparecer.
-2. Numerar as faces de corte (texto em baixo relevo) para facilitar a montagem.
-3. Ferramenta de pintura (pincel) dentro do app, para STL que não tem cor.
-4. Exportar 3MF no formato do Bambu/Orca, com uma mesa por cor e a pintura preservada.
-5. Encaixe (folga) entre as peças de cor, para montagem por encaixe.
+1. Testar com 3MF do Creality Print e do Orca-Flashforge, e com um modelo realmente multicor pintado.
+2. Opção de abrir só uma mesa do projeto (ou organizar as mesas lado a lado na tela).
+3. Numerar as faces de corte (texto em baixo relevo) para facilitar a montagem.
+4. Ferramenta de pintura (pincel) dentro do app, para STL que não tem cor.
+5. Exportar 3MF no formato do Bambu/Orca, com uma mesa por cor e a pintura preservada.
+6. Encaixe (folga) entre as peças de cor, para montagem por encaixe.
 Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Como está organizado (resumo)
@@ -60,5 +79,6 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · v0.2.0: primeiro teste com arquivo real (urso do MakerWorld, Bambu Studio 2.8). Leitura de 3MF 5x mais rápida, conserto automático de malha, mesa de origem no nome, enquadrar seleção, pinos conferidos em 3D (não vazam), manchas de cor desprezíveis ignoradas, cor principal da peça pintada corrigida. 20 testes.
 - 2026-12-14 · PC do serviço (Windows) · Repositório público criado no GitHub, GitHub Pages ligado, links registrados aqui e no README.
 - 2026-12-14 · PC do serviço (Windows) · Projeto criado: v0.1.0 com abrir/cortar/ajustar/conectores/dividir por cor/exportar, testes, documentação e fluxo Git entre máquinas.

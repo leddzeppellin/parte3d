@@ -4,6 +4,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.2.0] - 2026-12-14
+### Adicionado
+- Conserto automático de malha ao abrir (arestas com 1, 3 ou 4 triângulos e buracos).
+- Nome da peça mostra a mesa de origem em projetos com várias mesas.
+- Botão "Enquadrar" (tecla F) para centralizar a câmera na seleção.
+- Aviso quando nenhum pino cabe numa seção de corte.
+### Corrigido
+- Leitura de 3MF grande cerca de 5 vezes mais rápida.
+- Pinos conferidos em 3D: o furo não vaza mais pela lateral em superfícies curvas.
+- Dividir por cor ignora manchas desprezíveis em vez de criar peça-lixo.
+- Lista de filamentos vem das cores do arquivo (sem filamento extra).
+- Peça pintada usa como cor principal a de maior área.
+
 ## [0.1.0] - 2026-12-14
 ### Adicionado
 - Abrir STL, OBJ e 3MF (Bambu Studio, OrcaSlicer, Creality Print, Orca-Flashforge, PrusaSlicer, 3MF padrão), com leitura da pintura multicor.

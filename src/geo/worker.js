@@ -2,7 +2,7 @@
 // por cor) rodam aqui, fora da tela, usando a biblioteca manifold-3d (WASM).
 // Observação: import maps não valem dentro de workers, por isso as URLs completas.
 import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
-import { filterPaint, concatPaint, paintAreas, weld, toFlat, bbox } from './mesh.js';
+import { filterPaint, concatPaint, paintAreas, weld, toFlat, bbox, repairTopology } from './mesh.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 const ready = (async () => {
@@ -50,7 +50,11 @@ function friendly(err) {
 
 // --- Conversões ---------------------------------------------------------------
 
-function toManifold(mesh) {
+/**
+ * Converte para Manifold. Se a malha tiver defeitos, tenta (1) soldar vértices próximos e
+ * (2) consertar a topologia. `info.repair` recebe o que foi feito.
+ */
+function toManifold(mesh, info = {}) {
   const attempt = (m) => {
     const mm = new M.Mesh({
       numProp: 3,
@@ -64,9 +68,18 @@ function toManifold(mesh) {
     return attempt(mesh);
   } catch (err) {
     // Segunda tentativa: solda vértices próximos e remove triângulos ruins.
-    const repaired = weld(toFlat(mesh), 1e-3);
+    const welded = weld(toFlat(mesh), 1e-3);
     try {
-      return attempt(repaired);
+      const man = attempt(welded);
+      info.repair = { welded: true, removed: 0, filled: 0 };
+      return man;
+    } catch { /* continua */ }
+    // Terceira: conserta arestas defeituosas e fecha buracos.
+    const fixed = repairTopology(welded);
+    try {
+      const man = attempt(fixed.mesh);
+      info.repair = { welded: true, removed: fixed.removed, filled: fixed.filled };
+      return man;
     } catch {
       throw err;
     }
@@ -137,65 +150,79 @@ function pointInPolys(x, y, polys) {
 /**
  * Escolhe onde colocar pinos na seção de corte: em cada "ilha" da seção, recuada
  * (raio + parede), um pino perto do centro; ilhas grandes recebem dois pinos.
+ * Cada posição é conferida em 3D: o furo (mais uma parede mínima) precisa ficar todo
+ * dentro do material dos dois lados do corte. Em superfícies curvas, um furo que está
+ * dentro da seção ainda pode "vazar" pela lateral acima ou abaixo do corte.
  */
 function connectorPoints(man, fr, offset, conn) {
+  const r = conn.diameter / 2 + conn.tolerance;
+  const skin = Math.min(conn.wall, 1);
+  const testR = r + skin;
+  const testLen = conn.length + conn.tolerance * 4 + skin * 2;
+  const to3D = ([x, y]) => [
+    fr.u[0] * x + fr.v[0] * y + fr.n[0] * offset,
+    fr.u[1] * x + fr.v[1] * y + fr.n[1] * offset,
+    fr.u[2] * x + fr.v[2] * y + fr.n[2] * offset,
+  ];
+  const embedded = (p) => {
+    const test = cylinderAlong(fr, p, testR, testLen);
+    const inside = track(test.intersect(man));
+    return inside.volume() >= test.volume() * 0.985;
+  };
+  const pts = [];
+  const all2d = [];
+  for (const island of sectionIslands(man, fr, offset, r + conn.wall)) {
+    const { cands, cx, cy, w, h, bigEnough } = island;
+    cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
+    const want = bigEnough ? 2 : 1;
+    const minSep = bigEnough ? Math.max(Math.max(w, h) * 0.45, conn.diameter * 3) : 0;
+    const accepted = [];
+    let attempts = 0;
+    // Distância mínima entre quaisquer dois pinos (de qualquer ilha): furos não podem se encostar
+    const globalSep = 2 * testR + conn.wall;
+    for (const c of cands) {
+      if (attempts >= 30 || accepted.length >= want || all2d.length >= 12) break;
+      if (accepted.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < minSep)) continue;
+      if (all2d.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < globalSep)) continue;
+      attempts++;
+      if (embedded(to3D(c))) { accepted.push(c); all2d.push(c); }
+    }
+    pts.push(...accepted.map(to3D));
+  }
+  return pts;
+}
+
+/** Ilhas da seção de corte já recuadas, com pontos candidatos para pinos. */
+function sectionIslands(man, fr, offset, inset) {
   const local = track(man.transform(toFrameMatrix(fr)));
   const section = track(local.slice(offset));
-  const r = conn.diameter / 2 + conn.tolerance;
-  const inset = track(section.offset(-(r + conn.wall), 'Round'));
-  if (inset.isEmpty()) return [];
-  const pts = [];
-  for (const island of inset.decompose()) {
+  const shrunk = track(section.offset(-inset, 'Round'));
+  if (shrunk.isEmpty()) return [];
+  const out = [];
+  for (const island of shrunk.decompose()) {
     track(island);
     const polys = island.toPolygons();
     const bb = island.bounds();
-    const area = island.area();
     const w = bb.max[0] - bb.min[0];
     const h = bb.max[1] - bb.min[1];
     const step = Math.max(Math.min(w, h) / 12, 0.5);
     const cands = [];
-    for (let x = bb.min[0]; x <= bb.max[0]; x += step) {
-      for (let y = bb.min[1]; y <= bb.max[1]; y += step) {
+    for (let x = bb.min[0] + step / 2; x <= bb.max[0]; x += step) {
+      for (let y = bb.min[1] + step / 2; y <= bb.max[1]; y += step) {
         if (pointInPolys(x, y, polys)) cands.push([x, y]);
       }
     }
-    if (!cands.length) {
-      if (polys[0]?.length) cands.push(polys[0][0]);
-      else continue;
-    }
-    const cx = (bb.min[0] + bb.max[0]) / 2;
-    const cy = (bb.min[1] + bb.max[1]) / 2;
-    const bigEnough = area > Math.pow(conn.diameter * 6, 2) && Math.max(w, h) > conn.diameter * 8;
-    let chosen;
-    if (bigEnough && cands.length > 1) {
-      // Dois pinos o mais longe possível um do outro (evita giro da peça)
-      let best = -1;
-      const sample = cands.length > 400 ? cands.filter((_, i) => i % Math.ceil(cands.length / 400) === 0) : cands;
-      for (let i = 0; i < sample.length; i++) {
-        for (let j = i + 1; j < sample.length; j++) {
-          const d = (sample[i][0] - sample[j][0]) ** 2 + (sample[i][1] - sample[j][1]) ** 2;
-          if (d > best) { best = d; chosen = [sample[i], sample[j]]; }
-        }
-      }
-      // Puxa os dois um pouco para dentro (25%) para não ficarem colados na parede
-      const mx = (chosen[0][0] + chosen[1][0]) / 2, my = (chosen[0][1] + chosen[1][1]) / 2;
-      chosen = chosen.map(([x, y]) => {
-        const nx = x + (mx - x) * 0.25, ny = y + (my - y) * 0.25;
-        return pointInPolys(nx, ny, polys) ? [nx, ny] : [x, y];
-      });
-    } else {
-      cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
-      chosen = [cands[0]];
-    }
-    for (const [x, y] of chosen) {
-      pts.push([
-        fr.u[0] * x + fr.v[0] * y + fr.n[0] * offset,
-        fr.u[1] * x + fr.v[1] * y + fr.n[1] * offset,
-        fr.u[2] * x + fr.v[2] * y + fr.n[2] * offset,
-      ]);
-    }
+    if (!cands.length && polys[0]?.length) cands.push(polys[0][0]);
+    if (!cands.length) continue;
+    const area = island.area();
+    out.push({
+      cands, w, h,
+      cx: (bb.min[0] + bb.max[0]) / 2,
+      cy: (bb.min[1] + bb.max[1]) / 2,
+      bigEnough: area > 900 && Math.max(w, h) > 40,
+    });
   }
-  return pts;
+  return out;
 }
 
 /**
@@ -207,9 +234,11 @@ function splitPlane(man, normal, offset, conn) {
   let [pos, neg] = man.splitByPlane(n, offset);
   track(pos); track(neg);
   const pins = [];
+  let placed = 0;
   if (conn?.enabled && !pos.isEmpty() && !neg.isEmpty()) {
     const fr = basis(n);
     const pts = connectorPoints(man, fr, offset, conn);
+    placed = pts.length;
     const r = conn.diameter / 2;
     const tol = conn.tolerance;
     for (const p of pts) {
@@ -229,7 +258,7 @@ function splitPlane(man, normal, offset, conn) {
       }
     }
   }
-  return { pos, neg, pins };
+  return { pos, neg, pins, placed };
 }
 
 /** Enfileira os pinos soltos na frente do modelo (em vez de ficarem dentro dele). */
@@ -246,20 +275,21 @@ const sideFilter =(n, offset, positive) => (x, y, z) => (dot([x, y, z], n) >= of
 
 const OPS = {
   validate({ mesh }) {
-    const man = toManifold(mesh);
-    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri() };
+    const info = {};
+    const man = toManifold(mesh, info);
+    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null };
   },
 
   cut({ part, normal, offset, conn }) {
     const man = toManifold(part);
     const n = norm(normal);
-    const { pos, neg, pins } = splitPlane(man, n, offset, conn);
+    const { pos, neg, pins, placed } = splitPlane(man, n, offset, conn);
     const out = [];
     if (!pos.isEmpty()) out.push({ ...fromManifold(pos), paint: filterPaint(part.paint, sideFilter(n, offset, true)), suffix: 'A' });
     if (!neg.isEmpty()) out.push({ ...fromManifold(neg), paint: filterPaint(part.paint, sideFilter(n, offset, false)), suffix: 'B' });
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
-    return out;
+    return { parts: out, pins: placed };
   },
 
   fit({ part, bed, margin, allowRotate, conn }, progress) {
@@ -276,6 +306,7 @@ const OPS = {
     if (n[0] * n[1] * n[2] === 1) return { parts: [], counts: n };
     let pieces = [{ man, paint: part.paint }];
     const pins = [];
+    let placed = 0, cutsWithoutPins = 0;
     const totalCuts = (n[0] - 1) + (n[1] - 1) + (n[2] - 1);
     let done = 0;
     for (let axis = 0; axis < 3; axis++) {
@@ -291,6 +322,8 @@ const OPS = {
             if (!r.pos.isEmpty()) next.push({ man: r.pos, paint: filterPaint(pc.paint, sideFilter(normal, at, true)) });
             if (!r.neg.isEmpty()) next.push({ man: r.neg, paint: filterPaint(pc.paint, sideFilter(normal, at, false)) });
             pins.push(...r.pins);
+            placed += r.placed;
+            if (conn?.enabled && !r.placed) cutsWithoutPins++;
           } else next.push(pc);
         }
         pieces = next;
@@ -302,17 +335,27 @@ const OPS = {
     withPos.sort((a, c) => (a.c[2] - c.c[2]) || (a.c[1] - c.c[1]) || (a.c[0] - c.c[0]));
     const parts = withPos.map(({ pc }, i) => ({ ...fromManifold(pc.man), paint: pc.paint, suffix: String(i + 1) }));
     parts.push(...pinParts(pins, b));
-    return { parts, counts: n };
+    return { parts, counts: n, pins: placed, cutsWithoutPins };
   },
 
-  colorsplit({ part, depth }, progress) {
+  colorsplit({ part, depth, minColorArea }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
     const areas = paintAreas(paint);
-    if (areas.size < 2) throw new Error('A peça tem uma cor só.');
+    // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
+    // são absorvidas pelo corpo. Limite: 1 mm² ou 0,1% da área total, o que for maior.
+    const total = [...areas.values()].reduce((s, a) => s + a, 0);
+    const minArea = Math.max(minColorArea ?? 1, total * 0.001);
+    const ignored = [...areas.entries()].filter(([, a]) => a < minArea).map(([fil, area]) => ({ fil, area }));
+    const kept = [...areas.entries()].filter(([, a]) => a >= minArea);
+    if (kept.length < 2) {
+      throw new Error(ignored.length
+        ? `A peça tem uma cor só (há só manchas de outra cor menores que ${minArea.toFixed(1)} mm², que foram ignoradas).`
+        : 'A peça tem uma cor só.');
+    }
     const model = toManifold(part);
     // O filamento com maior área vira o "corpo"; os outros viram cascas com a profundidade escolhida.
-    const order = [...areas.entries()].sort((a, b) => b[1] - a[1]).map(([f]) => f);
+    const order = kept.sort((a, b) => b[1] - a[1]).map(([f]) => f);
     const base = order[0];
     const others = order.slice(1);
     const eps = 0.05;
@@ -344,11 +387,12 @@ const OPS = {
       let solid = track(model.intersect(region));
       if (claimed) solid = track(solid.subtract(claimed));
       claimed = claimed ? track(M.Manifold.union(claimed, region)) : region;
+      // (as cores ignoradas não entram aqui: ficam no corpo)
       if (!solid.isEmpty()) results.push({ ...fromManifold(solid), filament: f, paint: null, suffix: `cor ${f}` });
     }
     const body = claimed ? track(model.subtract(claimed)) : model;
     if (!body.isEmpty()) results.unshift({ ...fromManifold(body), filament: base, paint: null, suffix: `cor ${base}` });
-    return results;
+    return { parts: results, ignored };
   },
 
   union({ parts }) {
@@ -370,9 +414,10 @@ const OPS = {
   },
 
   repair({ part }) {
-    const repaired = weld(toFlat(part), 0.01);
-    const man = toManifold(repaired);
-    return { ...fromManifold(man), paint: part.paint };
+    const welded = weld(toFlat(part), 0.01);
+    const fixed = repairTopology(welded);
+    const man = toManifold(fixed.mesh);
+    return { ...fromManifold(man), paint: part.paint, removed: fixed.removed, filled: fixed.filled };
   },
 
   example() {

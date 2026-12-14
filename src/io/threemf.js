@@ -9,7 +9,7 @@
 // Partes do tipo modificador/negativo/bloqueador são ignoradas (não são geometria).
 import { unzipSync, strFromU8 } from 'fflate';
 import { decodePaint } from './paint.js';
-import { transformPoints, isMirror, flipIndices, flipTris } from '../geo/mesh.js';
+import { transformPoints, isMirror, flipIndices, flipTris, paintAreas } from '../geo/mesh.js';
 
 const UNIT_SCALE = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -39,10 +39,17 @@ export function load3MF(buffer, baseName) {
     if (models.has(key)) return models.get(key);
     const txt = readText(path);
     if (!txt) throw new Error(`3MF sem o arquivo ${path}`);
-    const doc = parseXml(txt);
+    // As malhas são a maior parte do arquivo (dezenas de MB). Transformar tudo em DOM é lento,
+    // então elas são recortadas do texto e lidas depois por varredura direta (parseMeshBody).
+    const meshes = [];
+    const light = txt.replace(/<((?:\w+:)?mesh)\b[^>]*>([\s\S]*?)<\/\1\s*>/g, (_, tag, body) => {
+      meshes.push(body);
+      return `<mesh data-ref="${meshes.length - 1}"/>`;
+    });
+    const doc = parseXml(light);
     const objects = new Map();
     for (const o of doc.getElementsByTagNameNS('*', 'object')) objects.set(o.getAttribute('id'), o);
-    const m = { doc, objects, materials: readMaterials(doc) };
+    const m = { doc, objects, meshes, materials: readMaterials(doc) };
     models.set(key, m);
     return m;
   };
@@ -93,7 +100,7 @@ export function load3MF(buffer, baseName) {
         const name = cfg.partName.get(key) || obj.getAttribute('name') || objName;
         const prusaVolumes = depth === 0 ? cfg.prusaVolumes.get(topId) : null;
         for (const p of readMesh(model, obj, meshEl, matrix, fil, filamentForColor, prusaVolumes)) {
-          parts.push({ ...p, name: p.name || name });
+          parts.push({ ...p, name: p.name || name, plate: cfg.objectPlate.get(topId) || null });
         }
         return;
       }
@@ -118,34 +125,21 @@ export function load3MF(buffer, baseName) {
 // ---------------------------------------------------------------------------
 
 function readMesh(model, obj, meshEl, matrix, defaultFil, filamentForColor, prusaVolumes) {
-  const vEls = meshEl.getElementsByTagNameNS('*', 'vertex');
-  const pos = new Float32Array(vEls.length * 3);
-  for (let i = 0; i < vEls.length; i++) {
-    const v = vEls[i];
-    pos[i * 3] = parseFloat(v.getAttribute('x'));
-    pos[i * 3 + 1] = parseFloat(v.getAttribute('y'));
-    pos[i * 3 + 2] = parseFloat(v.getAttribute('z'));
-  }
-  const tEls = meshEl.getElementsByTagNameNS('*', 'triangle');
-  const nTri = tEls.length;
-  const idx = new Uint32Array(nTri * 3);
+  const raw = parseMeshBody(model.meshes[+meshEl.getAttribute('data-ref')] || '');
+  const { pos, idx } = raw;
+  const nTri = idx.length / 3;
 
   // Filamento por triângulo (antes da pintura) e strings de pintura
   const objPid = obj.getAttribute('pid');
   const objPindex = obj.getAttribute('pindex');
   const triFil = new Uint8Array(nTri).fill(defaultFil);
-  const paintStr = new Array(nTri);
-  let hasPaint = false;
-  for (let t = 0; t < nTri; t++) {
-    const el = tEls[t];
-    idx[t * 3] = +el.getAttribute('v1');
-    idx[t * 3 + 1] = +el.getAttribute('v2');
-    idx[t * 3 + 2] = +el.getAttribute('v3');
-    const p = el.getAttribute('paint_color') || el.getAttribute('slic3rpe:mmu_segmentation');
-    if (p) { paintStr[t] = p; hasPaint = true; }
-    const pid = el.getAttribute('pid') || objPid;
-    if (pid) {
-      const pi = el.getAttribute('p1') ?? objPindex ?? '0';
+  const paintStr = raw.paint;
+  const hasPaint = raw.hasPaint;
+  if (objPid || raw.hasPid) {
+    for (let t = 0; t < nTri; t++) {
+      const pid = raw.pid[t] || objPid;
+      if (!pid) continue;
+      const pi = raw.p1[t] ?? objPindex ?? '0';
       const col = model.materials.get(pid)?.[+pi];
       const f = col ? filamentForColor(col) : null;
       if (f) triFil[t] = f;
@@ -207,11 +201,60 @@ function readMesh(model, obj, meshEl, matrix, defaultFil, filamentForColor, prus
       name: r.name,
       positions: new Float32Array(localPos),
       indices,
-      filament: r.extruder ?? (distinct.size === 1 ? fil[0] : defaultFil),
+      // Peça pintada: o filamento principal é o de maior área (não o padrão do objeto)
+      filament: distinct.size > 1 ? dominantFilament(paint) : (fil[0] ?? r.extruder ?? defaultFil),
       paint,
     });
   }
   return out;
+}
+
+/**
+ * Lê o conteúdo de um <mesh> (texto) sem DOM: vértices e triângulos com os
+ * atributos que interessam (pintura e cor do 3MF padrão).
+ */
+export function parseMeshBody(body) {
+  const pos = [];
+  const reV = /<(?:\w+:)?vertex\b([^>]*)>/g;
+  const rx = /(?:^|\s)x\s*=\s*"([^"]*)"/, ry = /(?:^|\s)y\s*=\s*"([^"]*)"/, rz = /(?:^|\s)z\s*=\s*"([^"]*)"/;
+  const num = (attrs, re) => {
+    const r = re.exec(attrs);
+    return r ? parseFloat(r[1]) : 0;
+  };
+  let m;
+  while ((m = reV.exec(body))) {
+    const a = m[1];
+    pos.push(num(a, rx), num(a, ry), num(a, rz));
+  }
+  const idx = [];
+  const paint = [];
+  const pid = [];
+  const p1 = [];
+  let hasPaint = false, hasPid = false;
+  const reT = /<(?:\w+:)?triangle\b([^>]*)>/g;
+  const reA = /([\w:.-]+)\s*=\s*"([^"]*)"/g;
+  while ((m = reT.exec(body))) {
+    const t = idx.length / 3;
+    let v1 = 0, v2 = 0, v3 = 0;
+    reA.lastIndex = 0;
+    let a;
+    while ((a = reA.exec(m[1]))) {
+      switch (a[1]) {
+        case 'v1': v1 = +a[2]; break;
+        case 'v2': v2 = +a[2]; break;
+        case 'v3': v3 = +a[2]; break;
+        case 'paint_color':
+        case 'slic3rpe:mmu_segmentation':
+          if (a[2]) { paint[t] = a[2]; hasPaint = true; }
+          break;
+        case 'pid': pid[t] = a[2]; hasPid = true; break;
+        case 'p1': p1[t] = a[2]; break;
+        default: break;
+      }
+    }
+    idx.push(v1, v2, v3);
+  }
+  return { pos: new Float32Array(pos), idx: new Uint32Array(idx), paint, pid, p1, hasPaint, hasPid };
 }
 
 function readMaterials(doc) {
@@ -230,6 +273,7 @@ function readSlicerConfig(readText, parseXml) {
     colors: null,
     objectExtruder: new Map(),
     objectName: new Map(),
+    objectPlate: new Map(), // Bambu/Orca: id do objeto -> número da mesa (plate)
     partExtruder: new Map(),
     partSubtype: new Map(),
     partName: new Map(),
@@ -252,6 +296,17 @@ function readSlicerConfig(readText, parseXml) {
       const md = meta(o);
       if (md.extruder) cfg.objectExtruder.set(id, +md.extruder);
       if (md.name) cfg.objectName.set(id, md.name);
+    }
+    for (const plate of doc.getElementsByTagName('plate')) {
+      const pm = meta(plate);
+      const num = +pm.plater_id || null;
+      for (const inst of plate.getElementsByTagName('model_instance')) {
+        const im = meta(inst);
+        if (num && im.object_id) cfg.objectPlate.set(im.object_id, num);
+      }
+    }
+    for (const o of doc.getElementsByTagName('object')) {
+      const id = o.getAttribute('id');
       for (const p of o.getElementsByTagName('part')) {
         const key = `${id}:${p.getAttribute('id')}`;
         const pm = meta(p);
@@ -343,4 +398,10 @@ function mul(a, b) {
     }
   }
   return o;
+}
+
+function dominantFilament(paint) {
+  let best = 1, max = -1;
+  for (const [f, a] of paintAreas(paint)) if (a > max) { max = a; best = f; }
+  return best;
 }

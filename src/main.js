@@ -7,7 +7,7 @@ import { export3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints } from './geo/mesh.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -116,19 +116,25 @@ async function openFiles(files) {
   for (const file of files) {
     await busy(`Abrindo ${file.name}`, async () => {
       const loaded = await loadFile(file);
+      // Projeto com várias mesas (Bambu/Orca): mostra a mesa de origem no nome da peça
+      const plates = new Set(loaded.parts.map((p) => p.plate).filter(Boolean));
+      if (plates.size > 1) loaded.parts.forEach((p) => { if (p.plate) p.name = `Mesa ${p.plate} · ${p.name}`; });
       const maxFil = Math.max(...loaded.parts.map((p) => Math.max(p.filament, ...(p.paint ? p.paint.fil : [1]))));
       let filaments = ensureFilaments(maxFil);
       if (loaded.colors) {
-        filaments = filaments.map((f, i) => ({ color: loaded.colors[i] || f.color }));
-        while (filaments.length < loaded.colors.length) filaments.push({ color: loaded.colors[filaments.length] });
+        // Usa exatamente as cores do arquivo (e completa se alguma peça usar um filamento além delas)
+        filaments = loaded.colors.map((color) => ({ color }));
+        while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length] });
       }
-      // Valida cada peça no worker (malha fechada) e usa a malha limpa devolvida
+      // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
       const parts = [];
       const problems = [];
+      const repaired = [];
       for (const p of placeOnBed(loaded.parts)) {
         try {
           const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices } });
           parts.push(makePart({ ...p, ...v.mesh }));
+          if (v.repair && (v.repair.removed || v.repair.filled)) repaired.push(`${p.name} (${v.repair.removed} triângulos defeituosos refeitos)`);
         } catch (err) {
           problems.push(p.name);
           parts.push(makePart(p));
@@ -141,7 +147,8 @@ async function openFiles(files) {
       const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
       status(problems.length
         ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
-        : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`, problems.length > 0);
+        : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`
+          + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : ''), problems.length > 0);
     });
   }
 }
@@ -287,7 +294,7 @@ function repairPart(part) {
   busy('Reparando malha', async () => {
     const r = await run('repair', { part: geom(part) });
     replaceParts([part], [makePart({ ...r, name: part.name, filament: part.filament })]);
-    status('Malha reparada: agora é uma malha fechada.');
+    status(`Malha reparada: ${r.removed} triângulos defeituosos removidos e ${r.filled} criados para fechar buracos.`);
   });
 }
 
@@ -359,9 +366,12 @@ $('btn-cut').addEventListener('click', () => {
   const info = cutInfo();
   if (!info) return status('Selecione uma peça para cortar.', true);
   busy('Cortando', async () => {
-    const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn: connSettings() });
-    replaceParts([info.part], r.map((x) => toPart(x, info.part)));
-    status(`Corte feito: ${r.length} peça(s).`);
+    const conn = connSettings();
+    const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn });
+    replaceParts([info.part], r.parts.map((x) => toPart(x, info.part)));
+    status(`Corte feito: ${r.parts.length} peça(s)`
+      + (conn.enabled ? (r.pins ? `, ${r.pins} pino(s).` : '. Nenhum pino coube nesta seção (parede fina ou curva): tente um diâmetro menor ou outro ponto de corte.') : '.'),
+      conn.enabled && !r.pins);
     updateCutPreview();
   });
 });
@@ -373,18 +383,21 @@ $('btn-fit').addEventListener('click', () => {
   if (!parts) return;
   busy('Ajustando à impressora', async (onProgress) => {
     const news = [];
-    let changed = 0;
+    let changed = 0, noPins = 0;
+    const conn = connSettings();
     for (const part of parts) {
       const r = await run('fit', {
-        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn: connSettings(),
+        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn,
       }, onProgress);
       if (!r.parts.length) { news.push(part); continue; }
       changed++;
+      noPins += r.cutsWithoutPins || 0;
       news.push(...r.parts.map((x) => toPart(x, part)));
     }
     if (!changed) return status('As peças selecionadas já cabem na mesa.');
     replaceParts(parts, news);
-    status(`Pronto: ${news.length} peça(s). Use "Vista explodida" para conferir os cortes.`);
+    status(`Pronto: ${news.length} peça(s). Use "Vista explodida" para conferir os cortes.`
+      + (noPins ? ` Atenção: em ${noPins} corte(s) nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
   });
 });
 
@@ -397,13 +410,16 @@ $('btn-colorsplit').addEventListener('click', () => {
   if (!painted.length) return status('As peças selecionadas não têm pintura. Pinte no slicer e salve o projeto 3MF.', true);
   busy('Dividindo por cor', async (onProgress) => {
     const news = [];
+    let ignored = 0;
     for (const part of parts) {
       if (!part.paint) { news.push(part); continue; }
       const r = await run('colorsplit', { part: geom(part), depth: Math.max(0.2, +$('color-depth').value || 1.5) }, onProgress);
-      news.push(...r.map((x) => toPart(x, part)));
+      news.push(...r.parts.map((x) => toPart(x, part)));
+      ignored += r.ignored.length;
     }
     replaceParts(parts, news);
-    status(`Dividido em ${news.length} peça(s), uma por cor.`);
+    status(`Dividido em ${news.length} peça(s), uma por cor.`
+      + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : ''));
   });
 });
 
@@ -454,6 +470,11 @@ $('btn-export-stl').addEventListener('click', () => {
 
 // --- Desfazer / refazer ---------------------------------------------------------
 
+function frameSelection() {
+  const sel = state.parts.filter((p) => state.selected.has(p.id) && !p.hidden);
+  viewer.frame(sel.length ? sel : state.parts.filter((p) => !p.hidden));
+}
+$('btn-frame').addEventListener('click', frameSelection);
 $('btn-undo').addEventListener('click', () => undo());
 $('btn-redo').addEventListener('click', () => redo());
 window.addEventListener('keydown', (e) => {
@@ -462,6 +483,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (e.key === 'Delete') $('btn-delete').click();
+  else if (!mod && e.key.toLowerCase() === 'f') frameSelection();
 });
 
 // --- Atualização geral ------------------------------------------------------------
@@ -478,6 +500,9 @@ onChange(() => {
     ? `${info[0].name}\n${bbox(info[0].positions).size.map((v) => v.toFixed(1)).join(' × ')} mm`
     : info.length > 1 ? `${info.length} peças selecionadas` : '';
 });
+
+// Acesso pelo console do navegador, para depuração e testes manuais
+window.__parte3d = { state, viewer, printer, run };
 
 showPrinter();
 touch();
