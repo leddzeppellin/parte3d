@@ -6,6 +6,7 @@ import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
+import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
 
 const tests = [];
@@ -623,6 +624,54 @@ test('juntar: exemplo dividido e juntado volta com a mesma pintura, sem folhas s
   assert((await run('decompose', { part: u })).length === 0, 'a união é uma peça só');
   const a0 = areasOf(ex.paint), a1 = areasOf(u.paint);
   for (const f of [1, 2, 3]) assert(near(a1[f], a0[f], 0.5), `F${f}: ${a1[f]} vs ${a0[f]}`);
+});
+
+// --- Corte manual: alças e pinos escolhidos ----------------------------------------
+
+test('plano de corte: alças de inclinação e seta devolvem os mesmos valores', () => {
+  const box = { min: [-10, -20, 0], max: [30, 20, 50] };
+  for (const axis of [0, 1, 2]) {
+    for (const [ta, tb] of [[0, 0], [25, -40], [-55, 12]]) {
+      const pl = planeFrom(box, axis, 17, ta, tb);
+      // O ponto do plano está no plano e a normal tem tamanho 1
+      const d = pl.normal[0] * pl.point[0] + pl.normal[1] * pl.point[1] + pl.normal[2] * pl.point[2];
+      assert(near(d, pl.offset, 1e-9) && near(Math.hypot(...pl.normal), 1, 1e-12), 'plano');
+      const hp = handlePoints(pl, axis, ta, tb);
+      for (const [k, t] of [['a', ta], ['b', tb]]) {
+        // A alça fica no plano, e acertar nela devolve a mesma inclinação
+        const h = hp[k];
+        const dh = pl.normal[0] * h[0] + pl.normal[1] * h[1] + pl.normal[2] * h[2];
+        assert(near(dh, pl.offset, 1e-9), `alça ${k} fora do plano (eixo ${axis})`);
+        assert(near(tiltFromHit(axis, k, pl.point, h), t, 1e-9), `inclinação ${k}: ${tiltFromHit(axis, k, pl.point, h)} != ${t}`);
+      }
+      // Empurrar 5 mm ao longo da normal: o novo plano fica 5 mm adiante
+      const moved = planeFrom(box, axis, mmAfterShift(pl, axis, 5), ta, tb);
+      assert(near(moved.offset - pl.offset, 5, 1e-9), `seta: ${moved.offset - pl.offset}`);
+    }
+  }
+  assert(near(tiltFromHit(2, 'a', [0, 0, 0], [10, 0, -100]), 60), 'limite de 60°');
+  const q = projectToPlane([3, 4, 9], [0, 0, 1], 2);
+  assert(q.join() === '3,4,2', 'projeção ' + q);
+});
+
+test('worker: seção do corte e pinos escolhidos (largura de cada um, fora da borda ficam de fora)', async () => {
+  const sec = await run('section', { part: cube(40), normal: [0, 0, 1], offset: 20 });
+  assert(near(sec.area, 1600, 1e-3) && sec.indices.length > 0, 'área da seção ' + sec.area);
+  const conn = { enabled: false, mode: 'separate', shape: 'cyl', diameter: 5, length: 10, tolerance: 0.2, wall: 2,
+    points: [{ p: [12, 12, 25], d: 4 }, { p: [28, 26, 20], d: 8 }, { p: [39, 20, 20], d: 5 }] };
+  const r = await run('cut', { part: cube(40), normal: [0, 0, 1], offset: 20, conn });
+  assert(r.pins === 2 && r.skipped === 1, `pinos ${r.pins}, de fora ${r.skipped}`);
+  const pins = r.parts.filter((x) => x.pin).map((x) => bbox(x.positions).size[0]).sort((a, b) => a - b);
+  assert(pins.length === 2 && near(pins[0], 4, 0.05) && near(pins[1], 8, 0.05), 'larguras ' + pins);
+  // Os furos estão onde foram clicados (o primeiro foi projetado de z = 25 para o plano)
+  const halves = r.parts.filter((x) => !x.pin);
+  const removed = 2 * 40 * 40 * 20 - (await Promise.all(halves.map((h) => run('validate', { mesh: h })))).reduce((s, v) => s + v.volume, 0);
+  const expected = [4, 8].reduce((s, d) => s + Math.PI * (d / 2 + 0.2) ** 2 * (10 + 0.8), 0);
+  assert(Math.abs(removed - expected) < expected * 0.03, `furos ${removed.toFixed(0)} != ${expected.toFixed(0)}`);
+  // Seção da metade de baixo em x = 12, que passa pelo centro do furo de 4 mm (4,4 × 5,4 mm de furo)
+  const low = halves.find((h) => bbox(h.positions).max[2] < 20.01);
+  const s12 = await run('section', { part: low, normal: [1, 0, 0], offset: 12 });
+  assert(near(s12.area, 40 * 20 - 4.4 * 5.4, 0.5), 'furo fora do lugar: área ' + s12.area.toFixed(2));
 });
 
 // --- Execução ----------------------------------------------------------------------

@@ -42,8 +42,8 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | v0.4 |
 | Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela ainda não | v0.4 |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
-| Conector "onde eu clicar" na face, tamanho pela roda do mouse | 🔜 | C |
-| Mover os planos de corte com alças na tela; animação do corte | 🔜 | C |
+| Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
+| Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |
 | Corte por curva desenhada / por esboço | 🔜 | C |
 | Bordas: arredondar / chanfrar (mm) | 🔜 (manifold tem soma de Minkowski) | C |
 | Texto 3D (alto ou baixo relevo, altura e profundidade) | 🔜 (a fonte já existe) | C |
@@ -70,7 +70,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 6. ✅ Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
 
 ### v0.5 🔜 Fase C: edição
-1. Planos de corte arrastáveis na tela e conector "onde eu clicar".
+1. ✅ Planos de corte arrastáveis na tela e conector "onde eu clicar".
 2. Corte por curva desenhada.
 3. Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
 4. Montar peças (juntar faces de corte) e soldar em um modelo multicor.

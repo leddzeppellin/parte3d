@@ -50,7 +50,8 @@ As peças são **imutáveis**: operações criam peças novas e chamam `commit()
 |---|---|---|
 | `validate` | malha | malha limpa, volume |
 | `repair` | peça | malha soldada (tolerância 0,01 mm) |
-| `cut` | peça, normal, offset, conectores | 2 metades + pinos |
+| `cut` | peça, normal, offset, conectores (`conn.points` = pinos escolhidos) | 2 metades + pinos, `skipped` |
+| `section` | peça, normal, offset | lâmina fina da seção (para desenhar e clicar) + área |
 | `fit` | peça, mesa, margem, girar?, conectores | blocos + pinos, contagem por eixo |
 | `colorsplit` | peça pintada, profundidade | 1 peça por filamento |
 | `union` | peças | 1 peça |
@@ -61,6 +62,13 @@ As peças são **imutáveis**: operações criam peças novas e chamam `commit()
 A seção do corte é obtida girando a peça para que a normal do plano vire o eixo Z e usando `slice()`.
 A seção é recuada (`offset` negativo) em *raio + folga + parede*; o que sobra são as regiões onde cabe um pino.
 Em cada ilha: 1 pino perto do centro, ou 2 pinos afastados se a ilha for grande (evita que a peça gire).
+
+### Corte manual na tela (`src/geo/cutplane.js` + `setCutHandles` / `setSection` no viewer)
+O plano é eixo + posição + inclinações A e B: normal = e_eixo + tan(A)·e_o1 + tan(B)·e_o2. A alça A fica no plano na
+direção e_o1 − tan(A)·e_eixo e se move no plano vertical de normal e_o2 (assim só A muda): o ponto acertado pelo
+mouse dá A = atan(−d_eixo / d_o1). A seta usa o ponto da reta da normal mais perto do raio do mouse; empurrar s mm
+muda a posição em s / n_eixo. Pinos escolhidos são guardados em 3D e projetados no plano atual ao desenhar e ao cortar;
+no worker, `pinFits` confere cada um (o mesmo teste dos automáticos).
 
 ### Dividir por cor
 Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de

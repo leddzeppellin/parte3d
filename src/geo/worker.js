@@ -197,17 +197,12 @@ function connectorPoints(man, fr, offset, conn) {
   const r = circumR(conn.shape, conn.diameter / 2 + conn.tolerance);
   const skin = Math.min(conn.wall, 1);
   const testR = r + skin;
-  const testLen = conn.length + conn.tolerance * 4 + skin * 2;
   const to3D = ([x, y]) => [
     fr.u[0] * x + fr.v[0] * y + fr.n[0] * offset,
     fr.u[1] * x + fr.v[1] * y + fr.n[1] * offset,
     fr.u[2] * x + fr.v[2] * y + fr.n[2] * offset,
   ];
-  const embedded = (p) => {
-    const test = cylinderAlong(fr, p, testR, testLen);
-    const inside = track(test.intersect(man));
-    return inside.volume() >= test.volume() * 0.985;
-  };
+  const embedded = (p) => pinFits(man, fr, p, conn);
   const pts = [];
   const all2d = [];
   for (const island of sectionIslands(man, fr, offset, r + conn.wall)) {
@@ -234,6 +229,19 @@ function connectorPoints(man, fr, offset, conn) {
     pts.push(...accepted.map(to3D));
   }
   return pts;
+}
+
+/**
+ * O furo do pino em p (eixo na normal do plano), mais uma parede mínima, fica todo dentro do
+ * material dos dois lados do corte?
+ */
+function pinFits(man, fr, p, conn) {
+  const skin = Math.min(conn.wall, 1);
+  const testR = circumR(conn.shape, conn.diameter / 2 + conn.tolerance) + skin;
+  const testLen = conn.length + conn.tolerance * 4 + skin * 2;
+  const test = cylinderAlong(fr, p, testR, testLen);
+  const inside = track(test.intersect(man));
+  return inside.volume() >= test.volume() * 0.985;
 }
 
 /** Ilhas da seção de corte já recuadas, com pontos candidatos para pinos. */
@@ -341,16 +349,29 @@ function splitPlane(man, normal, offset, conn, label) {
   const both = !pos.isEmpty() && !neg.isEmpty();
   const fr = basis(n);
   let pts = [];
-  if (conn?.enabled && both) {
-    pts = connectorPoints(man, fr, offset, conn);
+  let radii = [];
+  let skipped = 0;
+  if ((conn?.enabled || conn?.points?.length) && both) {
+    if (conn.points?.length) {
+      // Pinos escolhidos com o mouse: projetados no plano; os que não cabem ficam de fora
+      for (const c of conn.points) {
+        const k = dot(c.p, n) - offset;
+        const p = [c.p[0] - n[0] * k, c.p[1] - n[1] * k, c.p[2] - n[2] * k];
+        const d = Math.max(1, c.d || conn.diameter);
+        if (pinFits(man, fr, p, { ...conn, diameter: d })) { pts.push(p); radii.push(d / 2); } else skipped++;
+      }
+    } else {
+      pts = connectorPoints(man, fr, offset, conn);
+      radii = pts.map(() => conn.diameter / 2);
+    }
     placed = pts.length;
-    const r = conn.diameter / 2;
     const tol = conn.tolerance;
     const shape = conn.shape || 'cyl';
     const half = conn.length / 2;
     // A pirâmide dupla solta não imprime em pé sem suporte: com ela, o pino é sempre fixo
     const fixed = conn.mode === 'fixed' || shape === 'pyr';
-    for (const p of pts) {
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], r = radii[i];
       if (fixed) {
         // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
         pos = track(pos.add(halfAlong(fr, p, shape, r, half, -1, 0.4)));
@@ -365,17 +386,22 @@ function splitPlane(man, normal, offset, conn, label) {
   }
   if (conn?.labels && label && both) {
     const st = { pos, neg };
-    const pinR = pts.length ? circumR(conn.shape, conn.diameter / 2 + conn.tolerance) : 0;
+    const pinR = pts.length ? circumR(conn.shape, Math.max(...radii) + conn.tolerance) : 0;
     labeled = engraveJoint(st, man, fr, offset, label, pts, pinR);
     ({ pos, neg } = st);
   }
-  return { pos, neg, pins, placed, labeled };
+  return { pos, neg, pins, placed, labeled, skipped };
 }
 
 /** Enfileira os pinos soltos na frente do modelo (em vez de ficarem dentro dele). */
 function pinParts(pins, box) {
+  let x = box.min[0] + 6;
   return pins.map((p, i) => {
-    const moved = track(p.translate([box.min[0] + 6 + i * 12, box.min[1] - 12, 0]));
+    // Lado a lado, com espaço conforme a largura de cada pino (escolhidos à mão podem variar)
+    const w = p.boundingBox().max[0] * 2;
+    if (i) x += Math.max(12, w + 4) / 2;
+    const moved = track(p.translate([x, box.min[1] - 12, 0]));
+    x += Math.max(12, w + 4) / 2;
     return { ...fromManifold(moved), paint: null, pin: true, suffix: `pino ${i + 1}` };
   });
 }
@@ -394,13 +420,24 @@ const OPS = {
   cut({ part, normal, offset, conn, joint = 1 }) {
     const man = toManifold(part);
     const n = norm(normal);
-    const { pos, neg, pins, placed, labeled } = splitPlane(man, n, offset, conn, String(joint));
+    const { pos, neg, pins, placed, labeled, skipped } = splitPlane(man, n, offset, conn, String(joint));
     const out = [];
     if (!pos.isEmpty()) out.push({ ...fromManifold(pos), paint: filterPaint(part.paint, sideFilter(n, offset, true)), suffix: 'A' });
     if (!neg.isEmpty()) out.push({ ...fromManifold(neg), paint: filterPaint(part.paint, sideFilter(n, offset, false)), suffix: 'B' });
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
-    return { parts: out, pins: placed, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
+    return { parts: out, pins: placed, skipped, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
+  },
+
+  /** Seção do corte (para mostrar na tela e clicar nela): uma lâmina fina no plano, e a área. */
+  section({ part, normal, offset }) {
+    const man = toManifold(part);
+    const fr = basis(norm(normal));
+    const local = track(man.transform(toFrameMatrix(fr)));
+    const cs = track(local.slice(offset));
+    if (cs.isEmpty()) return { positions: new Float32Array(0), indices: new Uint32Array(0), area: 0 };
+    const slab = track(track(track(cs.extrude(0.02)).translate([0, 0, offset - 0.01])).transform(frameMatrix(fr)));
+    return { ...fromManifold(slab), area: cs.area() };
   },
 
   /** Remove pedaços soltos com volume menor que `minVolume` mm³ (sujeira, suportes esquecidos). */

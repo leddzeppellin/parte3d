@@ -8,6 +8,7 @@ import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
+import { planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.4.0';
 
@@ -513,46 +514,123 @@ $('btn-simplify').addEventListener('click', () => {
 // --- Corte manual -----------------------------------------------------------------
 
 let cutAxis = 2;
+let cutT = 0.5; // posição do plano entre o mínimo e o máximo da peça no eixo (0 a 1, sem arredondar)
+const cutTilt = () => [+$('cut-tilt-a').value, +$('cut-tilt-b').value];
 const cutInfo = () => {
   const parts = selectedParts();
   if (!parts.length) return null;
   const b = bbox(parts[0].positions);
-  const a = (+$('cut-tilt-a').value * Math.PI) / 180;
-  const bb = (+$('cut-tilt-b').value * Math.PI) / 180;
-  // normal base no eixo escolhido, inclinada pelos dois ângulos nos outros eixos
-  const n = [0, 0, 0];
-  n[cutAxis] = 1;
-  const o1 = (cutAxis + 1) % 3, o2 = (cutAxis + 2) % 3;
-  n[o1] = Math.tan(a);
-  n[o2] = Math.tan(bb);
-  const len = Math.hypot(...n);
-  const normal = n.map((v) => v / len);
-  const center = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
-  const t = +$('cut-pos').value / 1000;
-  const point = center.slice();
-  point[cutAxis] = b.min[cutAxis] + (b.max[cutAxis] - b.min[cutAxis]) * t;
-  const offset = normal[0] * point[0] + normal[1] * point[1] + normal[2] * point[2];
-  return { normal, offset, center, size: Math.max(...b.size) * 1.3, mm: point[cutAxis], part: parts[0] };
+  const mm = b.min[cutAxis] + (b.max[cutAxis] - b.min[cutAxis]) * cutT;
+  return { ...planeFrom(b, cutAxis, mm, ...cutTilt()), part: parts[0], box: b };
 };
+
+/** Põe o plano em `mm` no eixo escolhido (limitado à peça) e atualiza o controle deslizante. */
+function setCutMm(mm, box) {
+  const t = (mm - box.min[cutAxis]) / (box.max[cutAxis] - box.min[cutAxis] || 1);
+  cutT = Math.min(1, Math.max(0, t));
+  $('cut-pos').value = Math.round(cutT * 1000);
+}
+
+function cutHandles(info) {
+  const [ta, tb] = cutTilt();
+  const hp = handlePoints(info, cutAxis, ta, tb);
+  return [
+    { kind: 'move', pos: hp.move, dir: info.normal, color: 0xf28c28 },
+    { kind: 'a', pos: hp.a, plane: tiltPlaneNormal(cutAxis, 'a'), color: 0x4aa3ff },
+    { kind: 'b', pos: hp.b, plane: tiltPlaneNormal(cutAxis, 'b'), color: 0x52d273 },
+  ];
+}
 
 function updateCutPreview() {
   const info = cutInfo();
   if (info) $('cut-mm').value = info.mm.toFixed(1);
   const show = info && $('cut-preview').checked && $('cut-preview').closest('.panel').hasAttribute('data-open');
   viewer.setCutPlane(show ? info : null);
+  viewer.setCutHandles(show ? cutHandles(info) : null, info ? Math.max(30, info.size / 1.3) : 0);
+  updatePinPick(show ? info : null);
 }
+
+// Alças na tela: a seta empurra o plano, as bolinhas inclinam (A em azul, B em verde)
+let dragStart = null;
+viewer.onHandleDrag((kind, phase, d) => {
+  const info = cutInfo();
+  if (!info) return;
+  if (phase === 'start') dragStart = info;
+  if (phase === 'end') { dragStart = null; updateCutPreview(); return; }
+  if (kind === 'move') {
+    if (phase === 'move') setCutMm(mmAfterShift(dragStart, cutAxis, d.shift), info.box);
+  } else {
+    const deg = tiltFromHit(cutAxis, kind, info.point, d.hit);
+    if (deg != null) $(kind === 'a' ? 'cut-tilt-a' : 'cut-tilt-b').value = Math.round(deg);
+  }
+  updateCutPreview();
+});
+
+// --- Pinos escolhidos com o mouse na seção do corte ---
+let cutPins = []; // { p: [x, y, z], d: largura em mm }
+let cutPinsPart = null;
+let sectionKey = '';
+let sectionTimer = 0;
+const pickPinsOn = () => $('cut-pick-pins').checked;
+
+function updatePinPick(info) {
+  if (!info || !pickPinsOn()) {
+    viewer.setSection(null);
+    viewer.setPinMarkers(null);
+    viewer.onSectionPick(null, null);
+    sectionKey = '';
+    return;
+  }
+  if (cutPinsPart !== info.part.id) { cutPins = []; cutPinsPart = info.part.id; }
+  viewer.onSectionPick(onSectionPick, onPinWheel);
+  viewer.setPinMarkers(cutPins.map((c) => ({ p: projectToPlane(c.p, info.normal, info.offset), d: c.d, normal: info.normal })));
+  const key = `${info.part.id}|${info.normal.map((v) => v.toFixed(5))}|${info.offset.toFixed(4)}`;
+  if (key === sectionKey) return;
+  sectionKey = key;
+  // A seção antiga some enquanto o plano se mexe; a nova é calculada quando ele para
+  viewer.setSection(null);
+  clearTimeout(sectionTimer);
+  sectionTimer = setTimeout(async () => {
+    try {
+      const r = await run('section', { part: { positions: info.part.positions, indices: info.part.indices }, normal: info.normal, offset: info.offset });
+      if (key === sectionKey) viewer.setSection(r);
+    } catch (err) {
+      status(err.message, true);
+    }
+  }, 200);
+}
+
+function onSectionPick(s) {
+  if (s.marker != null) {
+    cutPins.splice(s.marker, 1);
+  } else {
+    cutPins.push({ p: s.point, d: connSettings().diameter });
+  }
+  updateCutPreview();
+  status(cutPins.length
+    ? `${cutPins.length} pino(s) escolhido(s). Clique num pino para tirar; roda do mouse sobre ele muda a largura.`
+    : 'Nenhum pino escolhido: o corte usa a posição automática (se os pinos estiverem ligados).');
+}
+
+function onPinWheel(i, sign) {
+  const c = cutPins[i];
+  if (!c) return;
+  c.d = Math.min(50, Math.max(1, Math.round((c.d + sign * 0.5) * 10) / 10));
+  updateCutPreview();
+  status(`Pino ${i + 1}: largura ${c.d.toLocaleString('pt-BR')} mm.`);
+}
+
 document.querySelectorAll('#cut-axis button').forEach((btn) => btn.addEventListener('click', () => {
   document.querySelectorAll('#cut-axis button').forEach((x) => x.classList.toggle('active', x === btn));
   cutAxis = +btn.dataset.axis;
   updateCutPreview();
 }));
-['cut-pos', 'cut-tilt-a', 'cut-tilt-b', 'cut-preview'].forEach((id) => $(id).addEventListener('input', updateCutPreview));
+$('cut-pos').addEventListener('input', () => { cutT = +$('cut-pos').value / 1000; updateCutPreview(); });
+['cut-tilt-a', 'cut-tilt-b', 'cut-preview', 'cut-pick-pins'].forEach((id) => $(id).addEventListener('input', updateCutPreview));
 $('cut-mm').addEventListener('change', () => {
-  const parts = selectedParts();
-  if (!parts.length) return;
-  const b = bbox(parts[0].positions);
-  const t = (+$('cut-mm').value - b.min[cutAxis]) / (b.max[cutAxis] - b.min[cutAxis] || 1);
-  $('cut-pos').value = Math.round(Math.min(1, Math.max(0, t)) * 1000);
+  const info = cutInfo();
+  if (!info) return;
+  setCutMm(+$('cut-mm').value, info.box);
   updateCutPreview();
 });
 document.querySelectorAll('.panel h2').forEach((h) => h.addEventListener('click', updateCutPreview));
@@ -604,13 +682,21 @@ $('btn-cut').addEventListener('click', () => {
   if (!info) return status('Selecione uma peça para cortar.', true);
   busy('Cortando', async () => {
     const conn = connSettings();
+    // Pinos escolhidos com o mouse valem no lugar dos automáticos (e ligam os pinos)
+    const chosen = pickPinsOn() && cutPinsPart === info.part.id ? cutPins.length : 0;
+    if (chosen) {
+      conn.enabled = true;
+      conn.points = cutPins.map((c) => ({ p: projectToPlane(c.p, info.normal, info.offset), d: c.d }));
+    }
     const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
+    cutPins = [];
     replaceParts([info.part], r.parts.map((x) => toPart(x, info.part)), { nextJoint: state.nextJoint + r.joints });
     const notes = [];
     if (conn.enabled) notes.push(r.pins ? `${r.pins} pino(s)` : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
+    if (r.skipped) notes.push(r.skipped === 1 ? '1 pino escolhido ficou de fora (perto da borda ou parede fina)' : `${r.skipped} pinos escolhidos ficaram de fora (perto da borda ou parede fina)`);
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
-    status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), conn.enabled && !r.pins);
+    status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
     updateCutPreview();
   });
 });

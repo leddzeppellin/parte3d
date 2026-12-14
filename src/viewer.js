@@ -258,12 +258,7 @@ export class Viewer {
 
   /** Raio a partir de um evento do mouse: { partId, point (local da peça), world }. */
   hitAt(e) {
-    const el = this.renderer.domElement;
-    const r = el.getBoundingClientRect();
-    this._ndc ||= new THREE.Vector2();
-    this._ray ||= new THREE.Raycaster();
-    this._ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    this._ray.setFromCamera(this._ndc, this.camera);
+    this.rayFrom(e);
     // Só a malha base: a pele colorida coincide com ela e tem mais triângulos
     const bases = [...this.cache.values()].filter((x) => x.group.visible).map((x) => x.base);
     // A árvore de cada peça é montada na primeira vez que o mouse passa (depois fica guardada)
@@ -384,14 +379,171 @@ export class Viewer {
     this.cache.set(newId, entry);
   }
 
+  /** Raio do mouse a partir de um evento (o mesmo objeto é reaproveitado). */
+  rayFrom(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this._ndc ||= new THREE.Vector2();
+    this._ray ||= new THREE.Raycaster();
+    this._ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this._ray.setFromCamera(this._ndc, this.camera);
+    this._ray.firstHitOnly = false;
+    return this._ray;
+  }
+
+  // --- Alças do plano de corte --------------------------------------------------
+
+  /**
+   * Desenha alças arrastáveis. Cada item: { kind, pos: [x,y,z], color, dir } (seta dupla: arrasta
+   * ao longo de `dir`) ou { kind, pos, color, plane } (bolinha: arrasta no plano de normal `plane`
+   * que passa por `pos`). `size` = tamanho de referência em mm. Lista vazia ou null esconde.
+   */
+  setCutHandles(list, size = 100) {
+    if (!this.handleGroup) {
+      this.handleGroup = new THREE.Group();
+      this.scene.add(this.handleGroup);
+    }
+    for (const c of [...this.handleGroup.children]) {
+      c.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      this.handleGroup.remove(c);
+    }
+    if (!list?.length) return;
+    const L = size * 0.3;
+    const up = new THREE.Vector3(0, 1, 0);
+    const mat = (color) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+    const hidden = () => new THREE.MeshBasicMaterial({ visible: false });
+    for (const h of list) {
+      const g = new THREE.Group();
+      g.position.set(...h.pos);
+      g.userData.handle = h;
+      if (h.dir) {
+        g.quaternion.setFromUnitVectors(up, new THREE.Vector3(...h.dir).normalize());
+        g.add(new THREE.Mesh(new THREE.CylinderGeometry(L * 0.03, L * 0.03, L, 12), mat(h.color)));
+        for (const sgn of [1, -1]) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(L * 0.1, L * 0.22, 20), mat(h.color));
+          cone.position.y = sgn * L * 0.55;
+          if (sgn < 0) cone.rotation.z = Math.PI;
+          g.add(cone);
+        }
+        g.add(new THREE.Mesh(new THREE.CylinderGeometry(L * 0.12, L * 0.12, L * 1.3, 8), hidden()));
+      } else {
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(L * 0.08, 20, 14), mat(h.color)));
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(L * 0.16, 8, 6), hidden()));
+      }
+      g.traverse((o) => { o.renderOrder = 20; });
+      this.handleGroup.add(g);
+    }
+  }
+
+  /** `fn(kind, fase, dados)`: fase 'start' | 'move' | 'end'; dados = { shift } (seta) ou { hit } (bolinha). */
+  onHandleDrag(fn) { this.handleDragFn = fn; }
+
+  handleAt(e) {
+    if (!this.handleGroup?.children.length) return null;
+    const hit = this.rayFrom(e).intersectObjects(this.handleGroup.children, true)[0];
+    let o = hit?.object;
+    while (o && !o.userData.handle) o = o.parent;
+    return o?.userData.handle || null;
+  }
+
+  /** Valor do arrasto: deslocamento ao longo da seta, ou ponto no plano da bolinha. */
+  dragValue(h, e) {
+    const ray = this.rayFrom(e).ray;
+    const p = new THREE.Vector3(...h.pos);
+    if (h.dir) {
+      // Parâmetro do ponto da reta (p, u) mais perto do raio do mouse
+      const u = new THREE.Vector3(...h.dir).normalize();
+      const w0 = ray.origin.clone().sub(p);
+      const b = ray.direction.dot(u), d = ray.direction.dot(w0), ee = u.dot(w0);
+      const den = 1 - b * b;
+      if (den < 1e-6) return null; // olhando de frente para a seta
+      return { shift: (ee - b * d) / den };
+    }
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...h.plane).normalize(), p);
+    const out = new THREE.Vector3();
+    return ray.intersectPlane(plane, out) ? { hit: [out.x, out.y, out.z] } : null;
+  }
+
+  // --- Seção do corte e pinos escolhidos com o mouse -----------------------------
+
+  /** Mostra a seção do corte por cima de tudo ({positions, indices}); null apaga. */
+  setSection(mesh) {
+    if (this.sectionMesh) {
+      this.scene.remove(this.sectionMesh);
+      this.sectionMesh.geometry.dispose();
+      this.sectionMesh.material.dispose();
+      this.sectionMesh = null;
+    }
+    if (!mesh?.indices?.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    this.sectionMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      color: 0xffd34d, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide,
+    }));
+    this.sectionMesh.renderOrder = 8;
+    this.scene.add(this.sectionMesh);
+  }
+
+  /** Discos dos pinos escolhidos: [{ p: [x,y,z], d (mm), normal }]. */
+  setPinMarkers(list) {
+    if (!this.markerGroup) {
+      this.markerGroup = new THREE.Group();
+      this.scene.add(this.markerGroup);
+    }
+    for (const c of [...this.markerGroup.children]) { c.geometry.dispose(); c.material.dispose(); this.markerGroup.remove(c); }
+    const up = new THREE.Vector3(0, 1, 0);
+    (list || []).forEach((m, i) => {
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(m.d / 2, m.d / 2, Math.max(0.6, m.d * 0.15), 32),
+        new THREE.MeshBasicMaterial({ color: 0xe0402a, depthTest: false, transparent: true, opacity: 0.9 }),
+      );
+      disc.position.set(...m.p);
+      disc.quaternion.setFromUnitVectors(up, new THREE.Vector3(...m.normal).normalize());
+      disc.renderOrder = 9;
+      disc.userData.marker = i;
+      this.markerGroup.add(disc);
+    });
+  }
+
+  /**
+   * Cliques na seção: `onClick({ point } | { marker })`; roda do mouse sobre um pino:
+   * `onWheel(índice, +1 | -1)` (no lugar do zoom). null desliga.
+   */
+  onSectionPick(onClick, onWheel) {
+    this.sectionClick = onClick;
+    this.markerWheel = onWheel;
+  }
+
+  sectionHit(e) {
+    const ray = this.rayFrom(e);
+    const m = this.markerGroup?.children.length ? ray.intersectObjects(this.markerGroup.children, false)[0] : null;
+    if (m) return { marker: m.object.userData.marker };
+    const s = this.sectionMesh ? ray.intersectObject(this.sectionMesh, false)[0] : null;
+    return s ? { point: [s.point.x, s.point.y, s.point.z] } : null;
+  }
+
   setupPicking() {
     let down = null;
     let painting = false;
+    let dragging = null; // alça sendo arrastada
     let raf = 0;
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
-      if (!this.paintHandler || e.button !== 0) return;
+      if (e.button !== 0) return;
+      const h = this.handleDragFn && this.handleAt(e);
+      if (h) {
+        const v0 = this.dragValue(h, e);
+        if (v0) {
+          dragging = { h, v0 };
+          this.controls.enabled = false;
+          el.setPointerCapture(e.pointerId);
+          el.style.cursor = 'grabbing';
+          this.handleDragFn(h.kind, 'start', h.dir ? { shift: 0 } : v0);
+          return;
+        }
+      }
+      if (!this.paintHandler) return;
       const hit = this.hitAt(e);
       if (!hit) return;
       // Pinta em vez de girar a câmera
@@ -401,7 +553,11 @@ export class Viewer {
       this.paintHandler('start', hit, e);
     });
     el.addEventListener('pointermove', (e) => {
-      if (!this.paintHandler) return;
+      if (dragging) {
+        const v = this.dragValue(dragging.h, e);
+        if (v) this.handleDragFn?.(dragging.h.kind, 'move', dragging.h.dir ? { shift: v.shift - dragging.v0.shift } : v);
+        return;
+      }
       if (painting) {
         // Durante a pincelada, cada movimento conta (o traço não pode falhar)
         const hit = this.hitAt(e);
@@ -409,15 +565,25 @@ export class Viewer {
         if (hit) this.paintHandler('move', hit, e);
         return;
       }
-      // Só o cursor: no máximo uma vez por quadro
-      if (raf) return;
+      // Cursor (pincel ou mãozinha sobre as alças): no máximo uma vez por quadro
+      if (raf || e.buttons) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
+        else if (this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
       });
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
     el.addEventListener('pointerup', (e) => {
+      if (dragging) {
+        const { h } = dragging;
+        dragging = null;
+        this.controls.enabled = true;
+        down = null;
+        el.style.cursor = this.paintHandler ? 'crosshair' : '';
+        this.handleDragFn?.(h.kind, 'end', null);
+        return;
+      }
       if (painting) {
         painting = false;
         this.controls.enabled = true;
@@ -427,8 +593,21 @@ export class Viewer {
       }
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.paintHandler) return; // no modo pintura, clicar não muda a seleção
+      if (this.sectionClick && e.button === 0) {
+        const s = this.sectionHit(e);
+        if (s) { this.sectionClick(s); return; }
+      }
       const hit = this.hitAt(e);
       this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
+    // Roda sobre um pino escolhido muda a largura dele (em vez de aproximar a câmera)
+    el.addEventListener('wheel', (e) => {
+      if (!this.markerWheel || !this.markerGroup?.children.length) return;
+      const s = this.sectionHit(e);
+      if (s?.marker == null) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.markerWheel(s.marker, e.deltaY < 0 ? 1 : -1);
+    }, { capture: true, passive: false });
   }
 }
