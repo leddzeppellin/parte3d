@@ -26,6 +26,8 @@ export const state = {
   parts: [],
   filaments: PALETTE.slice(0, 4).map((color) => ({ color })),
   selected: new Set(),
+  // Próximo número de junta gravado nas faces de corte (1, 2, 3...)
+  nextJoint: 1,
 };
 
 const past = [];
@@ -35,7 +37,7 @@ const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
 const emit = () => listeners.forEach((fn) => fn(state));
 
-const snapshot = () => ({ parts: state.parts, filaments: state.filaments.map((f) => ({ ...f })), name: state.name });
+const snapshot = () => ({ parts: state.parts, filaments: state.filaments.map((f) => ({ ...f })), name: state.name, nextJoint: state.nextJoint });
 
 /** Aplica uma mudança registrando no histórico. */
 export function commit(change) {

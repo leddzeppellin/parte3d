@@ -242,7 +242,7 @@ $('btn-delete').addEventListener('click', () => {
 $('explode').addEventListener('input', (e) => viewer.setExplode((+e.target.value / 100) * 1.5));
 
 /** Troca as peças `olds` pelas `news`, na mesma posição da lista. */
-function replaceParts(olds, news) {
+function replaceParts(olds, news, extra = {}) {
   const oldIds = new Set(olds.map((p) => p.id));
   const out = [];
   let inserted = false;
@@ -253,7 +253,7 @@ function replaceParts(olds, news) {
   }
   state.selected.clear();
   news.filter((p) => !p.name.includes('pino')).forEach((p) => state.selected.add(p.id));
-  commit({ parts: out });
+  commit({ parts: out, ...extra });
 }
 
 function needSelection(min = 1) {
@@ -345,6 +345,28 @@ $('cut-mm').addEventListener('change', () => {
 });
 document.querySelectorAll('.panel h2').forEach((h) => h.addEventListener('click', updateCutPreview));
 
+// Ajuste pronto (justo/padrão/folgado) preenche a folga; mexer na folga volta para "personalizado"
+$('conn-fit').addEventListener('change', () => { if ($('conn-fit').value) $('conn-tol').value = $('conn-fit').value; });
+$('conn-tol').addEventListener('input', () => {
+  const v = (+$('conn-tol').value).toFixed(2);
+  $('conn-fit').value = [...$('conn-fit').options].some((o) => o.value && (+o.value).toFixed(2) === v) ? String(+v) : '';
+});
+
+$('btn-testpiece').addEventListener('click', () => busy('Criando peça de teste', async () => {
+  const c = connSettings();
+  const r = await run('testpiece', {
+    shape: c.shape, diameter: c.diameter, length: c.length,
+    from: Math.max(0, +$('tp-from').value || 0), to: Math.max(0, +$('tp-to').value || 0), step: Math.max(0.01, +$('tp-step').value || 0.05),
+  });
+  const name = `Teste de folga ${({ cyl: 'cilindro', sq: 'quadrado', tri: 'triângulo', pyr: 'pirâmide' })[c.shape]} ${c.diameter} mm`;
+  const parts = placeOnBed(r.parts.map((x) => ({ ...x, name: `${name}.${x.suffix}`, filament: 1 }))).map(makePart);
+  state.selected.clear();
+  parts.forEach((p) => state.selected.add(p.id));
+  commit({ parts: [...state.parts, ...parts] });
+  frameSelection();
+  status(`Peça de teste criada: folgas ${r.tolerances.map((t) => t.toFixed(2)).join(', ')} mm.`);
+}));
+
 function connSettings() {
   return {
     enabled: $('conn-enabled').checked,
@@ -353,6 +375,9 @@ function connSettings() {
     length: Math.max(2, +$('conn-len').value || 12),
     tolerance: Math.max(0, +$('conn-tol').value || 0),
     wall: Math.max(0.5, +$('conn-wall').value || 2),
+    shape: $('conn-shape').value,
+    perArea: Math.max(0, +$('conn-area').value || 0),
+    labels: $('conn-labels').checked,
   };
 }
 
@@ -367,11 +392,13 @@ $('btn-cut').addEventListener('click', () => {
   if (!info) return status('Selecione uma peça para cortar.', true);
   busy('Cortando', async () => {
     const conn = connSettings();
-    const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn });
-    replaceParts([info.part], r.parts.map((x) => toPart(x, info.part)));
-    status(`Corte feito: ${r.parts.length} peça(s)`
-      + (conn.enabled ? (r.pins ? `, ${r.pins} pino(s).` : '. Nenhum pino coube nesta seção (parede fina ou curva): tente um diâmetro menor ou outro ponto de corte.') : '.'),
-      conn.enabled && !r.pins);
+    const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
+    replaceParts([info.part], r.parts.map((x) => toPart(x, info.part)), { nextJoint: state.nextJoint + r.joints });
+    const notes = [];
+    if (conn.enabled) notes.push(r.pins ? `${r.pins} pino(s)` : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
+    if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
+    if (r.labelMissed) notes.push('sem espaço para gravar o número');
+    status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), conn.enabled && !r.pins);
     updateCutPreview();
   });
 });
@@ -383,20 +410,26 @@ $('btn-fit').addEventListener('click', () => {
   if (!parts) return;
   busy('Ajustando à impressora', async (onProgress) => {
     const news = [];
-    let changed = 0, noPins = 0;
+    let changed = 0, noPins = 0, noLabel = 0;
+    let joint = state.nextJoint;
     const conn = connSettings();
     for (const part of parts) {
       const r = await run('fit', {
-        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn,
+        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn, joint,
       }, onProgress);
       if (!r.parts.length) { news.push(part); continue; }
       changed++;
       noPins += r.cutsWithoutPins || 0;
+      noLabel += r.labelMissed || 0;
+      joint += r.joints || 0;
       news.push(...r.parts.map((x) => toPart(x, part)));
     }
     if (!changed) return status('As peças selecionadas já cabem na mesa.');
-    replaceParts(parts, news);
+    const first = state.nextJoint;
+    replaceParts(parts, news, { nextJoint: joint });
     status(`Pronto: ${news.length} peça(s). Use "Vista explodida" para conferir os cortes.`
+      + (joint > first ? ` Juntas ${first} a ${joint - 1} gravadas nas faces.` : '')
+      + (noLabel ? ` Em ${noLabel} corte(s) não coube o número.` : '')
       + (noPins ? ` Atenção: em ${noPins} corte(s) nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
   });
 });

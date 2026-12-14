@@ -119,3 +119,9 @@ button.danger { color: var(--danger); }
 
 .statusbar { padding: 5px 12px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .statusbar.error { color: var(--danger); }
+
+/* Sub-seção recolhível dentro de um painel */
+details.sub { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+details.sub > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+details.sub[open] > summary { margin-bottom: 6px; }
+details.sub > * + * { margin-top: 6px; }

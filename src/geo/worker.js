@@ -3,8 +3,11 @@
 // Observação: import maps não valem dentro de workers, por isso as URLs completas.
 import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
 import { filterPaint, concatPaint, paintAreas, weld, toFlat, bbox, repairTopology } from './mesh.js';
+import { loadFont, textContours } from './font.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
+let FONT = null; // fonte para gravar números (carregada só quando precisa)
+const NEEDS_FONT = new Set(['testpiece']);
 const ready = (async () => {
   const wasm = await Module();
   wasm.setup();
@@ -18,6 +21,7 @@ self.onmessage = async (e) => {
     const progress = (value, text) => self.postMessage({ id, progress: { value, text } });
     const fn = OPS[op];
     if (!fn) throw new Error(`Operação desconhecida: ${op}`);
+    if (!FONT && (payload?.conn?.labels || NEEDS_FONT.has(op))) FONT = await loadFont();
     const result = withCleanup(() => fn(payload, progress));
     self.postMessage({ id, ok: true, result });
   } catch (err) {
@@ -133,6 +137,41 @@ function cylinderAlong(fr, c, r, h) {
   return track(cyl.transform(frameMatrix(fr, c)));
 }
 
+// Formatos de conector. `r` é o raio INSCRITO (meia largura entre faces), para a folga ser
+// igual em todas as faces do furo. Pirâmide: base quadrada no plano de corte, ponta para fora.
+const SHAPES = {
+  cyl: { segs: 32, taper: false },
+  tri: { segs: 3, taper: false },
+  sq: { segs: 4, taper: false },
+  pyr: { segs: 4, taper: true },
+};
+const shapeOf = (s) => SHAPES[s] || SHAPES.cyl;
+/** Raio do círculo que contém o formato (para conferir espaço). */
+const circumR = (shape, r) => r / Math.cos(Math.PI / shapeOf(shape).segs);
+
+/** Meio conector no sistema local: de z = 0 (plano de corte) até z = len. */
+function halfConnector(shape, r, len) {
+  const s = shapeOf(shape);
+  const R = circumR(shape, r);
+  return track(M.Manifold.cylinder(len, R, s.taper ? 0 : R, s.segs, false));
+}
+
+/** Conector inteiro (dois lados do plano), já posicionado em p com eixo n. */
+function connectorAlong(fr, p, shape, r, halfLen) {
+  const up = halfConnector(shape, r, halfLen);
+  const down = track(up.mirror([0, 0, 1]));
+  const both = track(M.Manifold.union([up, down]));
+  return track(both.transform(frameMatrix(fr, p)));
+}
+
+/** Meio conector posicionado, saindo do plano para o lado `sign` (+1 = +n, -1 = -n), com `back` mm para dentro do outro lado. */
+function halfAlong(fr, p, shape, r, len, sign, back = 0) {
+  let h = halfConnector(shape, r, len + back);
+  h = track(h.translate([0, 0, -back]));
+  if (sign < 0) h = track(h.mirror([0, 0, 1]));
+  return track(h.transform(frameMatrix(fr, p)));
+}
+
 // --- Conectores -----------------------------------------------------------------
 
 function pointInPolys(x, y, polys) {
@@ -155,7 +194,7 @@ function pointInPolys(x, y, polys) {
  * dentro da seção ainda pode "vazar" pela lateral acima ou abaixo do corte.
  */
 function connectorPoints(man, fr, offset, conn) {
-  const r = conn.diameter / 2 + conn.tolerance;
+  const r = circumR(conn.shape, conn.diameter / 2 + conn.tolerance);
   const skin = Math.min(conn.wall, 1);
   const testR = r + skin;
   const testLen = conn.length + conn.tolerance * 4 + skin * 2;
@@ -172,16 +211,21 @@ function connectorPoints(man, fr, offset, conn) {
   const pts = [];
   const all2d = [];
   for (const island of sectionIslands(man, fr, offset, r + conn.wall)) {
-    const { cands, cx, cy, w, h, bigEnough } = island;
+    const { cands, cx, cy, w, h, bigEnough, sectionArea } = island;
     cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
-    const want = bigEnough ? 2 : 1;
-    const minSep = bigEnough ? Math.max(Math.max(w, h) * 0.45, conn.diameter * 3) : 0;
+    // Automático: 1 pino (2 em ilhas grandes). Por área: 1 pino a cada `perArea` cm² da face, até 9.
+    const want = conn.perArea > 0
+      ? Math.min(9, Math.max(1, Math.round(sectionArea / (conn.perArea * 100))))
+      : (bigEnough ? 2 : 1);
+    const minSep = want > 1
+      ? Math.max(Math.max(w, h) * (want === 2 ? 0.45 : 0.9 / Math.sqrt(want)), conn.diameter * 2.5)
+      : 0;
     const accepted = [];
     let attempts = 0;
     // Distância mínima entre quaisquer dois pinos (de qualquer ilha): furos não podem se encostar
     const globalSep = 2 * testR + conn.wall;
     for (const c of cands) {
-      if (attempts >= 30 || accepted.length >= want || all2d.length >= 12) break;
+      if (attempts >= 30 + want * 10 || accepted.length >= want || all2d.length >= 24) break;
       if (accepted.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < minSep)) continue;
       if (all2d.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < globalSep)) continue;
       attempts++;
@@ -199,8 +243,17 @@ function sectionIslands(man, fr, offset, inset) {
   const shrunk = track(section.offset(-inset, 'Round'));
   if (shrunk.isEmpty()) return [];
   const out = [];
+  // Área da face original de cada ilha recuada (para "1 pino a cada N cm²")
+  const fullIslands = section.decompose().map(track);
   for (const island of shrunk.decompose()) {
     track(island);
+    const ib = island.bounds();
+    const probe = [(ib.min[0] + ib.max[0]) / 2, (ib.min[1] + ib.max[1]) / 2];
+    const owner = fullIslands.find((f) => {
+      const fb = f.bounds();
+      return probe[0] >= fb.min[0] && probe[0] <= fb.max[0] && probe[1] >= fb.min[1] && probe[1] <= fb.max[1];
+    });
+    const sectionArea = owner ? owner.area() : island.area();
     const polys = island.toPolygons();
     const bb = island.bounds();
     const w = bb.max[0] - bb.min[0];
@@ -216,7 +269,7 @@ function sectionIslands(man, fr, offset, inset) {
     if (!cands.length) continue;
     const area = island.area();
     out.push({
-      cands, w, h,
+      cands, w, h, sectionArea, polys,
       cx: (bb.min[0] + bb.max[0]) / 2,
       cy: (bb.min[1] + bb.max[1]) / 2,
       bigEnough: area > 900 && Math.max(w, h) > 40,
@@ -225,40 +278,98 @@ function sectionIslands(man, fr, offset, inset) {
   return out;
 }
 
+/** Sólido de texto (contornos 2D já posicionados) extrudado de z0 a z1 no sistema (u, v, n). */
+function textSolid(fr, polys, z0, z1) {
+  // O manifold-3d 4.0 só preenche contornos anti-horários (ignora a regra de preenchimento),
+  // e as fontes vêm horárias. Orienta cada contorno pela profundidade de aninhamento:
+  // par = contorno externo (anti-horário), ímpar = furo, como o miolo do 0 (horário).
+  const area2 = (p) => { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] - p[i][0]) * (p[j][1] + p[i][1]); return a; };
+  const oriented = polys.map((p, i) => {
+    const depth = polys.reduce((d, q, k) => d + (k !== i && pointInPolys(p[0][0], p[0][1], [q]) ? 1 : 0), 0);
+    const ccw = area2(p) > 0;
+    return (depth % 2 === 0) === ccw ? p : p.slice().reverse();
+  });
+  const cs = track(new M.CrossSection(oriented));
+  const ex = track(cs.extrude(z1 - z0));
+  const moved = track(ex.translate([0, 0, z0]));
+  return track(moved.transform(frameMatrix(fr)));
+}
+
+/**
+ * Grava `text` em baixo relevo nas duas faces do corte (mesmo número dos dois lados: as faces
+ * com o mesmo número se encaixam). Procura um lugar dentro da seção, longe dos pinos, e diminui
+ * a letra se não couber. No lado positivo o texto é espelhado para ser lido de fora.
+ */
+function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
+  if (!FONT || !text) return false;
+  const depth = 0.6;
+  const pins2d = pins3d.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
+  for (const size of [8, 6, 4.5, 3.5]) {
+    const tc = textContours(FONT, text, size);
+    if (!tc.polys.length) return false;
+    const halfDiag = Math.hypot(tc.width, tc.height) / 2;
+    const islands = sectionIslands(man, fr, offset, halfDiag + 1).sort((a, b) => b.sectionArea - a.sectionArea);
+    for (const isl of islands) {
+      const c = isl.cands
+        .slice()
+        .sort((a, b) => ((a[0] - isl.cx) ** 2 + (a[1] - isl.cy) ** 2) - ((b[0] - isl.cx) ** 2 + (b[1] - isl.cy) ** 2))
+        .find((q) => pins2d.every((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) > halfDiag + pinR + 1.5));
+      if (!c) continue;
+      const at = (mirror) => tc.polys.map((poly) => {
+        const pts = poly.map(([x, y]) => [(mirror ? -x : x) + c[0], y + c[1]]);
+        return mirror ? pts.reverse() : pts;
+      });
+      state.neg = track(state.neg.subtract(textSolid(fr, at(false), offset - depth, offset + 0.1)));
+      state.pos = track(state.pos.subtract(textSolid(fr, at(true), offset - 0.1, offset + depth)));
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Corta `man` no plano n·x = offset. Devolve { pos, neg, pins } em que pos fica
  * do lado para onde a normal aponta.
  */
-function splitPlane(man, normal, offset, conn) {
+function splitPlane(man, normal, offset, conn, label) {
   const n = norm(normal);
   let [pos, neg] = man.splitByPlane(n, offset);
   track(pos); track(neg);
   const pins = [];
   let placed = 0;
-  if (conn?.enabled && !pos.isEmpty() && !neg.isEmpty()) {
-    const fr = basis(n);
-    const pts = connectorPoints(man, fr, offset, conn);
+  let labeled = false;
+  const both = !pos.isEmpty() && !neg.isEmpty();
+  const fr = basis(n);
+  let pts = [];
+  if (conn?.enabled && both) {
+    pts = connectorPoints(man, fr, offset, conn);
     placed = pts.length;
     const r = conn.diameter / 2;
     const tol = conn.tolerance;
+    const shape = conn.shape || 'cyl';
+    const half = conn.length / 2;
+    // A pirâmide dupla solta não imprime em pé sem suporte: com ela, o pino é sempre fixo
+    const fixed = conn.mode === 'fixed' || shape === 'pyr';
     for (const p of pts) {
-      if (conn.mode === 'fixed') {
-        // Pino preso no lado positivo, entrando no negativo
-        const half = conn.length / 2;
-        const pin = cylinderAlong(fr, [p[0] - n[0] * (half / 2 - 0.2), p[1] - n[1] * (half / 2 - 0.2), p[2] - n[2] * (half / 2 - 0.2)], r, half + 0.4);
-        pos = track(pos.add(pin));
-        const depth = half + tol * 2;
-        const hole = cylinderAlong(fr, [p[0] - n[0] * (depth / 2 - 0.1), p[1] - n[1] * (depth / 2 - 0.1), p[2] - n[2] * (depth / 2 - 0.1)], r + tol, depth + 0.2);
-        neg = track(neg.subtract(hole));
+      if (fixed) {
+        // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
+        pos = track(pos.add(halfAlong(fr, p, shape, r, half, -1, 0.4)));
+        neg = track(neg.subtract(halfAlong(fr, p, shape, r + tol, half + tol * 2, -1, 0.1)));
       } else {
-        const hole = cylinderAlong(fr, p, r + tol, conn.length + tol * 4);
+        const hole = connectorAlong(fr, p, shape, r + tol, half + tol * 2);
         pos = track(pos.subtract(hole));
         neg = track(neg.subtract(hole));
-        pins.push(track(M.Manifold.cylinder(conn.length, r, r, 32, false)));
+        pins.push(halfConnector(shape, r, conn.length));
       }
     }
   }
-  return { pos, neg, pins, placed };
+  if (conn?.labels && label && both) {
+    const st = { pos, neg };
+    const pinR = pts.length ? circumR(conn.shape, conn.diameter / 2 + conn.tolerance) : 0;
+    labeled = engraveJoint(st, man, fr, offset, label, pts, pinR);
+    ({ pos, neg } = st);
+  }
+  return { pos, neg, pins, placed, labeled };
 }
 
 /** Enfileira os pinos soltos na frente do modelo (em vez de ficarem dentro dele). */
@@ -280,19 +391,60 @@ const OPS = {
     return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null };
   },
 
-  cut({ part, normal, offset, conn }) {
+  cut({ part, normal, offset, conn, joint = 1 }) {
     const man = toManifold(part);
     const n = norm(normal);
-    const { pos, neg, pins, placed } = splitPlane(man, n, offset, conn);
+    const { pos, neg, pins, placed, labeled } = splitPlane(man, n, offset, conn, String(joint));
     const out = [];
     if (!pos.isEmpty()) out.push({ ...fromManifold(pos), paint: filterPaint(part.paint, sideFilter(n, offset, true)), suffix: 'A' });
     if (!neg.isEmpty()) out.push({ ...fromManifold(neg), paint: filterPaint(part.paint, sideFilter(n, offset, false)), suffix: 'B' });
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
-    return { parts: out, pins: placed };
+    return { parts: out, pins: placed, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
   },
 
-  fit({ part, bed, margin, allowRotate, conn }, progress) {
+  /**
+   * Peça de teste de folga: uma barra com um furo para cada folga (de `from` até `to`, passo `step`),
+   * com o valor gravado ao lado, e um pino solto para testar em cada furo.
+   */
+  testpiece({ shape = 'cyl', diameter = 5, length = 12, from = 0.1, to = 0.3, step = 0.05 }) {
+    const tols = [];
+    for (let t = from; t <= to + 1e-9 && tols.length < 10; t += step) tols.push(Math.round(t * 1000) / 1000);
+    if (!tols.length) throw new Error('Intervalo de folgas vazio: confira "de", "até" e "passo".');
+    const r = diameter / 2;
+    const depth = length / 2;
+    const maxR = circumR(shape, r + tols[tols.length - 1]);
+    const label = 3.5;
+    const pitch = Math.max(2 * maxR + 4, 12);
+    const W = pitch * tols.length + 4;
+    const D = 2 * maxR + 4 + label + 3;
+    const H = depth + 2;
+    const fr = { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] };
+    let block = track(M.Manifold.cube([W, D, H], false));
+    tols.forEach((t, i) => {
+      const x = 2 + pitch * (i + 0.5);
+      const y = D - 2 - maxR;
+      // Furo apontando para baixo a partir do topo (para a pirâmide entrar de ponta)
+      let hole = halfConnector(shape, r + t, depth + t * 2);
+      hole = track(hole.mirror([0, 0, 1]));
+      hole = track(hole.translate([x, y, H + 0.01]));
+      block = track(block.subtract(hole));
+      const tc = textContours(FONT, t.toFixed(2), label);
+      const polys = tc.polys.map((p) => p.map(([px, py]) => [px + x, py + 1.5 + label / 2]));
+      block = track(block.subtract(textSolid(fr, polys, H - 0.6, H + 0.1)));
+    });
+    const pinLen = shapeOf(shape).taper ? depth : depth + 3;
+    const pin = track(halfConnector(shape, r, pinLen).translate([W + 4 + maxR, maxR, 0]));
+    return {
+      parts: [
+        { ...fromManifold(block), paint: null, suffix: 'barra' },
+        { ...fromManifold(pin), paint: null, pin: true, suffix: 'pino' },
+      ],
+      tolerances: tols,
+    };
+  },
+
+  fit({ part, bed, margin, allowRotate, conn, joint = 1 }, progress) {
     const man = toManifold(part);
     const b = man.boundingBox();
     const size = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
@@ -306,7 +458,7 @@ const OPS = {
     if (n[0] * n[1] * n[2] === 1) return { parts: [], counts: n };
     let pieces = [{ man, paint: part.paint }];
     const pins = [];
-    let placed = 0, cutsWithoutPins = 0;
+    let placed = 0, cutsWithoutPins = 0, nextJoint = joint, labelMissed = 0;
     const totalCuts = (n[0] - 1) + (n[1] - 1) + (n[2] - 1);
     let done = 0;
     for (let axis = 0; axis < 3; axis++) {
@@ -318,7 +470,8 @@ const OPS = {
         for (const pc of pieces) {
           const pb = pc.man.boundingBox();
           if (pb.min[axis] < at - 1e-4 && pb.max[axis] > at + 1e-4) {
-            const r = splitPlane(pc.man, normal, at, conn);
+            const r = splitPlane(pc.man, normal, at, conn, String(nextJoint));
+            if (r.labeled) nextJoint++; else if (conn?.labels) labelMissed++;
             if (!r.pos.isEmpty()) next.push({ man: r.pos, paint: filterPaint(pc.paint, sideFilter(normal, at, true)) });
             if (!r.neg.isEmpty()) next.push({ man: r.neg, paint: filterPaint(pc.paint, sideFilter(normal, at, false)) });
             pins.push(...r.pins);
@@ -335,7 +488,7 @@ const OPS = {
     withPos.sort((a, c) => (a.c[2] - c.c[2]) || (a.c[1] - c.c[1]) || (a.c[0] - c.c[0]));
     const parts = withPos.map(({ pc }, i) => ({ ...fromManifold(pc.man), paint: pc.paint, suffix: String(i + 1) }));
     parts.push(...pinParts(pins, b));
-    return { parts, counts: n, pins: placed, cutsWithoutPins };
+    return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed };
   },
 
   colorsplit({ part, depth, minColorArea }, progress) {

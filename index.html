@@ -102,12 +102,40 @@
             <option value="separate">Pino solto + furo dos dois lados</option>
             <option value="fixed">Pino fixo em um lado + furo no outro</option>
           </select>
+          <label class="inline">Formato
+            <select id="conn-shape">
+              <option value="cyl">Cilindro</option>
+              <option value="sq">Prisma quadrado (não gira)</option>
+              <option value="tri">Prisma triangular (não gira)</option>
+              <option value="pyr">Pirâmide (sempre fixo, sem suporte)</option>
+            </select>
+          </label>
           <div class="row3">
-            <label>Ø pino <input type="number" id="conn-diam" value="5" min="1" step="0.5"></label>
+            <label>Largura <input type="number" id="conn-diam" value="5" min="1" step="0.5" title="Diâmetro do cilindro ou largura entre faces do prisma/pirâmide"></label>
             <label>Compr. <input type="number" id="conn-len" value="12" min="2" step="1"></label>
             <label>Folga <input type="number" id="conn-tol" value="0.2" min="0" step="0.05"></label>
           </div>
+          <label class="inline">Ajuste
+            <select id="conn-fit">
+              <option value="">Personalizado</option>
+              <option value="0.1">Justo (0,10 mm): encaixe sob pressão</option>
+              <option value="0.2" selected>Padrão (0,20 mm)</option>
+              <option value="0.3">Folgado (0,30 mm): entra fácil, para colar</option>
+            </select>
+          </label>
           <label class="inline">Parede mínima (mm) <input type="number" id="conn-wall" value="2" min="0.5" step="0.5"></label>
+          <label class="inline" title="0 = automático (1 pino; 2 em faces grandes)">1 pino a cada (cm², 0 = auto) <input type="number" id="conn-area" value="0" min="0" step="5"></label>
+          <label class="check"><input type="checkbox" id="conn-labels" checked> Gravar o número da junta nas duas faces do corte</label>
+          <details class="sub">
+            <summary>Peça de teste de folga</summary>
+            <p class="hint">Imprima antes do trabalho grande: uma barra com um furo para cada folga (valor gravado ao lado) e um pino. Use a folga do furo que encaixou melhor.</p>
+            <div class="row3">
+              <label>De <input type="number" id="tp-from" value="0.1" min="0" step="0.05"></label>
+              <label>Até <input type="number" id="tp-to" value="0.35" min="0" step="0.05"></label>
+              <label>Passo <input type="number" id="tp-step" value="0.05" min="0.01" step="0.01"></label>
+            </div>
+            <button id="btn-testpiece" class="ghost">Criar peça de teste</button>
+          </details>
         </div>
       </section>
 

@@ -177,6 +177,44 @@ test('worker: furos dos pinos ficam inteiros dentro do material (não vazam)', a
   assert(Math.abs(removed - expected) < expected * 0.03, `removido ${removed.toFixed(0)} != esperado ${expected.toFixed(0)}`);
 });
 
+test('worker: formatos de pino têm o volume certo (cilindro, quadrado, triângulo)', async () => {
+  const ex = await run('example');
+  const expected = { cyl: Math.PI * 2.5 * 2.5 * 12, sq: 5 * 5 * 12, tri: 3 * Math.sqrt(3) * 2.5 * 2.5 * 12 };
+  for (const shape of Object.keys(expected)) {
+    const conn = { enabled: true, mode: 'separate', shape, diameter: 5, length: 12, tolerance: 0.2, wall: 2 };
+    const { parts } = await run('cut', { part: ex, normal: [1, 0, 0], offset: 10, conn });
+    const pin = parts.find((p) => p.pin);
+    assert(pin, `${shape}: sem pino`);
+    const v = (await run('validate', { mesh: pin })).volume;
+    assert(Math.abs(v - expected[shape]) < expected[shape] * 0.02, `${shape}: volume ${v.toFixed(1)} != ${expected[shape].toFixed(1)}`);
+  }
+});
+
+test('worker: pirâmide vira pino fixo (sem peça solta)', async () => {
+  const ex = await run('example');
+  const conn = { enabled: true, mode: 'separate', shape: 'pyr', diameter: 6, length: 12, tolerance: 0.2, wall: 2 };
+  const r = await run('cut', { part: ex, normal: [1, 0, 0], offset: 10, conn });
+  assert(r.pins >= 1 && !r.parts.some((p) => p.pin), 'pirâmide deveria ser fixa');
+});
+
+test('worker: número da junta é gravado nas duas faces', async () => {
+  const ex = await run('example');
+  const vol = async (parts) => { let s = 0; for (const p of parts) s += (await run('validate', { mesh: p })).volume; return s; };
+  const plain = await run('cut', { part: ex, normal: [1, 0, 0], offset: 10, conn: { enabled: false, labels: false } });
+  const lab = await run('cut', { part: ex, normal: [1, 0, 0], offset: 10, joint: 18, conn: { enabled: false, labels: true } });
+  assert(lab.joints === 1, 'junta não gravada');
+  const removed = (await vol(plain.parts)) - (await vol(lab.parts));
+  assert(removed > 10 && removed < 200, `volume gravado ${removed.toFixed(1)} mm³ fora do esperado`);
+});
+
+test('worker: peça de teste de folga tem um furo por folga', async () => {
+  const r = await run('testpiece', { shape: 'cyl', diameter: 5, length: 12, from: 0.1, to: 0.3, step: 0.1 });
+  assert(r.tolerances.join() === '0.1,0.2,0.3', 'folgas ' + r.tolerances);
+  assert(r.parts.length === 2 && r.parts[1].pin, 'barra + pino');
+  const v = await run('validate', { mesh: r.parts[0] });
+  assert(v.volume > 0, 'barra vazia');
+});
+
 test('worker: corte inclinado usa a normal certa', async () => {
   const n = [1, 0, 1].map((v) => v / Math.SQRT2);
   const { parts: r } = await run('cut', { part: cube(10), normal: n, offset: 10 / Math.SQRT2, conn: { enabled: false } });

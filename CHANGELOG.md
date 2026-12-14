@@ -3,6 +3,12 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+### Adicionado
+- Formatos de conector: cilindro, prisma quadrado, prisma triangular e pirâmide (sempre fixa, sem suporte).
+- Ajuste pronto do encaixe: justo (0,10), padrão (0,20) ou folgado (0,30 mm).
+- Quantidade de pinos por área ("1 pino a cada N cm²", até 9 por face).
+- Número da junta gravado em baixo relevo nas duas faces de cada corte (mesmo número = se encaixam).
+- Peça de teste de folga: barra com um furo por folga, valor gravado ao lado, e um pino.
 
 ## [0.2.0] - 2026-12-14
 ### Adicionado

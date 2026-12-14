@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.2.0)
 
-**Funciona e está testado** (20 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (24 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -27,6 +27,9 @@
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
   Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
   não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
+- Formatos de pino: cilindro, prisma quadrado e triangular (não giram), pirâmide (sempre fixa). Ajuste justo/padrão/folgado,
+  pinos por área (até 9 por face), número da junta gravado nas duas faces (fonte Droid Sans, baixada do CDN),
+  peça de teste de folga.
 - Dividir por cor (cada cor vira uma casca sólida com a profundidade escolhida; a cor de maior área vira o corpo).
   Manchas de cor desprezíveis (< 1 mm² ou 0,1% da área) são absorvidas pelo corpo, em vez de virar peça-lixo.
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
@@ -80,6 +83,7 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · Fase A (paridade com o split3mf), parte 1: formatos de pino, ajuste justo/padrão/folgado, pinos por área, número da junta gravado, peça de teste de folga. Em andamento: tamanho/posição, diagnóstico de malha.
 - 2026-12-14 · PC do serviço (Windows) · Corrige comando de exemplo no docs/DEPLOY.md.
 - 2026-12-14 · PC do serviço (Windows) · VPS passa a se atualizar sozinha: timer systemd confere o GitHub a cada minuto.
 - 2026-12-14 · PC do serviço (Windows) · Publicado na VPS Oracle em https://parte3d.geniusnexx.duckdns.org (nginx:alpine atrás do Caddy existente). Procedimento em docs/DEPLOY.md. 20 testes passando lá.
