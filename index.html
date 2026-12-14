@@ -233,12 +233,18 @@
       <section class="panel" data-open>
         <h2>Exportar</h2>
         <div class="panel-body">
+          <label class="inline">Formato do 3MF
+            <select id="export-format">
+              <option value="bambu" selected>Bambu Studio / OrcaSlicer (com pintura e mesas)</option>
+              <option value="plain">3MF padrão (uma cor por peça)</option>
+            </select>
+          </label>
           <label class="check"><input type="checkbox" id="export-only-selected"> Só as peças selecionadas</label>
           <div class="btn-row">
             <button id="btn-export-3mf" class="primary">Baixar 3MF</button>
             <button id="btn-export-stl" class="ghost">Baixar STLs (.zip)</button>
           </div>
-          <p class="hint">O 3MF sai com as peças distribuídas pela mesa e com a cor de cada filamento.</p>
+          <p class="hint">Bambu/Orca: abre como projeto, com a pintura, o filamento de cada peça, as cores e uma mesa para cada mesa da cena (ou distribuídas de novo, se alguma peça estiver fora). O 3MF padrão abre em qualquer slicer, sem pintura.</p>
         </div>
       </section>
     </aside>

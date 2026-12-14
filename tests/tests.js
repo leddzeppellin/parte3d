@@ -5,7 +5,7 @@ import { repairTopology, meshReport, bbox, paintAreas } from '../src/geo/mesh.js
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
-import { build3MF, toSTL } from '../src/io/export.js';
+import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
 import { zipSync, strToU8 } from 'fflate';
 
 const tests = [];
@@ -500,6 +500,72 @@ test('depois de dividir: peça em pé é deitada e cada cor vai para a sua mesa'
   // As duas peças da cor 2 não se sobrepõem
   const [p, q] = [boxes[1], boxes[2]];
   assert(p.max[0] <= q.min[0] || q.max[0] <= p.min[0] || p.max[1] <= q.min[1] || q.max[1] <= p.min[1], 'peças da cor 2 sobrepostas');
+});
+
+// --- 3MF do Bambu/Orca ---------------------------------------------------------------
+
+const areasOf = (paint) => Object.fromEntries([...paintAreas(paint)].map(([k, v]) => [k, v]));
+const sameAreas = (a, b, tol) => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if (!near(a[k] || 0, b[k] || 0, tol)) return false;
+  return true;
+};
+const FILS = [{ color: '#ffffff' }, { color: '#ff0000' }, { color: '#0000ff' }];
+
+test('3MF Bambu/Orca: pintura feita no app vai e volta igual, com cores, nomes e mesas', () => {
+  const a = cube(20);
+  let ed = new PaintEditor(paintFromMesh(a.positions, a.indices, 1));
+  ed.brush([10, 10, 20], 5, 2);
+  ed.coarsen();
+  const pa = { ...movePart({ ...a, paint: ed.toPaint() }, -50, 0, 0), name: 'Pincel', filament: 1 };
+  const b = movePart(cube(20), 300, 0, 0); // mesa 1 da cena (mesa de 256: x de 148 a 404)
+  ed = new PaintEditor(paintFromMesh(b.positions, b.indices, 3));
+  ed.heightRange(10, 20, 2);
+  const pb = { ...b, paint: ed.toPaint(), name: 'Faixa', filament: 3 };
+  const r = buildBambu3MF([pa, pb], FILS, [256, 256, 256], 'teste', 5);
+  assert(r.kept && r.plates === 2, `mesas ${r.plates}, mantidas ${r.kept}`);
+  const back = load3MF(r.bytes.buffer, 'x');
+  assert(back.colors.join() === '#ffffff,#ff0000,#0000ff', 'cores ' + back.colors);
+  const [qa, qb] = back.parts;
+  assert(qa.name === 'Pincel' && qb.name === 'Faixa', 'nomes');
+  assert(qa.plate === 1 && qb.plate === 2, `mesas ${qa.plate}, ${qb.plate}`);
+  assert(qb.filament === 3 || qb.filament === 2, 'filamento da faixa ' + qb.filament);
+  assert(sameAreas(areasOf(pa.paint), areasOf(qa.paint), 1e-3), 'pincel: ' + JSON.stringify([areasOf(pa.paint), areasOf(qa.paint)]));
+  assert(sameAreas(areasOf(pb.paint), areasOf(qb.paint), 1e-3), 'faixa: ' + JSON.stringify([areasOf(pb.paint), areasOf(qb.paint)]));
+  // Posição: a mesa 2 do Bambu começa em 1,2 × largura; a peça fica no mesmo lugar dentro da mesa
+  const bb = bbox(qb.positions);
+  assert(near(bb.min[0], 256 * 1.2 + (300 - 148), 1e-3) && near(bb.min[1], 128, 1e-3), 'posição ' + bb.min);
+});
+
+test('3MF Bambu/Orca: pintura lida do Bambu e malha refeita (resto da região) continuam certas', async () => {
+  // Pintura do slicer (árvore com "8" e "4") volta igual
+  const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace('PAINT0', 'paint_color="8"').replace('PAINT2', 'paint_color="4"')}</object></resources><build><item objectid="1"/></build></model>`;
+  const orig = load3MF(make3MF(sub), 'x').parts[0];
+  const r1 = buildBambu3MF([{ ...orig, name: 't' }], FILS, [256, 256, 256], 't');
+  const p1 = load3MF(r1.bytes.buffer, 'x').parts[0];
+  assert(sameAreas(areasOf(orig.paint), areasOf(p1.paint), 1e-4), 'tetraedro: ' + JSON.stringify([areasOf(orig.paint), areasOf(p1.paint)]));
+  // Resto de uma divisão por região: a malha foi refeita pelo manifold, a pintura não coincide com ela
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([5, 5, 20], 3, 2);
+  ed.brush([15, 15, 20], 3, 2);
+  ed.coarsen();
+  const region = ed.regionOf(ed.nearest([5, 5, 20]));
+  const { parts } = await run('colorsplit', { part: { ...c, paint: ed.toPaint() }, depth: 1, region });
+  const rest = { ...parts[0], name: 'resto', filament: 1 };
+  const r2 = buildBambu3MF([rest], FILS, [256, 256, 256], 'r');
+  const p2 = load3MF(r2.bytes.buffer, 'x').parts[0];
+  const a0 = areasOf(rest.paint)[2], a1 = areasOf(p2.paint)[2] || 0;
+  assert(Math.abs(a1 - a0) / a0 < 0.1, `mancha B: ${a1.toFixed(2)} de ${a0.toFixed(2)} mm²`);
+});
+
+test('3MF Bambu/Orca: peça fora das mesas da cena faz distribuir de novo', () => {
+  const p = { ...movePart(cube(10), 0, 200, 0), name: 'fora', filament: 1 }; // y além da mesa
+  const r = buildBambu3MF([p], FILS, [100, 100, 100], 'f', 5);
+  assert(!r.kept && r.plates === 1, `mantidas ${r.kept}, mesas ${r.plates}`);
+  const b = bbox(load3MF(r.bytes.buffer, 'x').parts[0].positions);
+  assert(b.min[0] >= 5 - 1e-3 && b.max[1] <= 95 + 1e-3 && near(b.min[2], 0, 1e-4), 'dentro da área útil ' + b.min + ' ' + b.max);
 });
 
 // --- Execução ----------------------------------------------------------------------

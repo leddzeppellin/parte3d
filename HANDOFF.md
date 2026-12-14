@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.3.0)
 
-**Funciona e está testado** (37 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (40 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -51,7 +51,12 @@
   plana (fecho convexo), cópias, encher a mesa com cópias, organizar em mesas sem sobrepor.
 - **Malha:** relatório (furos, arestas com 3+ faces, faces invertidas, área zero, pedaços soltos) com bordas
   abertas em vermelho na tela; remover pedaços pequenos; simplificar para N% dos triângulos (urso 97 mil: 3 a 9 s).
-- Exportar 3MF (peças distribuídas em mesas, cores via basematerials) e STLs em .zip.
+- **Exportar 3MF no formato Bambu Studio / OrcaSlicer** (padrão do seletor): projeto com a pintura em `paint_color`
+  (inclusive a feita no app e a de peças refeitas por corte/divisão), filamento por peça, cores, tamanho da mesa e
+  uma mesa do projeto para cada mesa da cena (se alguma peça estiver fora, distribui de novo). Conferido no
+  OrcaSlicer 2.4 pela linha de comando: pintura (áreas iguais até 0,001 mm²), cores e mesas voltam iguais.
+  Exemplo pintado: 53 ms; modelo de 1,5 milhão de triângulos com 213 mil pintados: ~10 s, 20 MB, ida e volta exata.
+- Exportar 3MF padrão (peças distribuídas em mesas, cores via basematerials, sem pintura) e STLs em .zip.
 - Console do navegador: `window.__parte3d` dá acesso a `state`, `viewer`, `printer` e `run` (depuração).
 
 **Verificado no navegador** (Chromium, Windows):
@@ -67,9 +72,10 @@ PC do serviço: `modelos/urso.3mf`. PC Usuario-PC: o urso ainda não foi copiado
 triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquina, copie os arquivos antes de testar.
 
 **Limitações conhecidas:**
-- Ao exportar uma peça ainda pintada (sem dividir por cor), a pintura não vai junto: só a cor do filamento principal.
-  Isso vale também para a pintura feita no app: o teste "exportar e reabrir preserva a pintura" do B1 fica para o
-  item 5 (exportar 3MF no formato Bambu/Orca).
+- O 3MF padrão não leva a pintura (só o formato Bambu/Orca leva). O PrusaSlicer (`mmu_segmentation`) ainda não.
+- O 3MF do Bambu/Orca é montado na página (não no worker): em modelos grandes a tela fica parada uns 10 s.
+- Ainda não aberto na interface do Bambu Studio (só no OrcaSlicer, pela linha de comando). O projeto não traz o
+  perfil da impressora: o slicer usa o perfil selecionado e o tamanho de mesa gravado.
 - Dividir por cor depois de muita pincelada fica mais lento: cada triângulo pintado vira um prisma (exemplo com um
   traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
 - Em cortes sucessivos, um pino de um corte anterior pode ser atravessado por um corte novo, se estiverem perto.
@@ -83,12 +89,12 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 pincel, B2 região, B3 encaixe e B4 deitar/organizar, feitos):
-1. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app (B5).
-2. Converter 3MF de peças separadas em um modelo único pintado (B6).
-3. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
-Depois: Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
-Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade.
+Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 a B5 feitos):
+1. Converter 3MF de peças separadas em um modelo único pintado (B6).
+2. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+Depois: fechar a v0.4.0 (VERSION em src/main.js + seção no CHANGELOG). Em seguida, Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
+Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
+abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Como está organizado (resumo)
 - `index.html` + `css/app.css`: interface.
@@ -111,6 +117,7 @@ Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Fl
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B5: exportar 3MF no formato Bambu/Orca (pintura via `painttree.js`, filamentos, cores, mesas da cena, tamanho da mesa); compactação nível 1. Conferido no OrcaSlicer 2.4 (CLI). 40 testes. B4 conferido na VPS (37/37).
 - 2026-12-14 · PC Usuario-PC (Windows) · B4: depois de dividir por cor, deita cada peça e organiza uma mesa por cor (`arrangeByFilament`, `platesUsed`); opção "Dividir no lugar". 37 testes. B3 conferido na VPS (36/36).
 - 2026-12-14 · PC Usuario-PC (Windows) · B3: folga do encaixe entre peças de cor e corpo (prismas alargados) e pino automático em manchas planas. 36 testes. B2 conferido na VPS (33/33).
 - 2026-12-14 · PC Usuario-PC (Windows) · B2: dividir por cor só na região clicada (contorno vermelho, Espaço confirma). 33 testes. B1 conferido na VPS (32/32).

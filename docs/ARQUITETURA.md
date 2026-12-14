@@ -8,7 +8,8 @@ index.html ── src/main.js ──┬── src/state.js        peças, filame
                             ├── src/printers.js     perfis de impressora
                             ├── src/io/load.js      STL / OBJ  ─┐
                             │   src/io/threemf.js   3MF        ─┼─ src/io/paint.js (pintura do slicer)
-                            ├── src/io/export.js    3MF / STL / zip
+                            ├── src/io/export.js    3MF (padrão e Bambu/Orca) / STL / zip
+                            │   src/io/painttree.js pintura do app → paint_color por triângulo
                             ├── src/geo/painttools.js  pincel, preencher, faixa Z (edita a pintura)
                             └── src/geo/client.js ──(postMessage)──▶ src/geo/worker.js ── manifold-3d (WASM)
                                                                       src/geo/mesh.js (utilitários sem dependência)
@@ -95,3 +96,20 @@ Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores toma
 "toma" do corpo e das cores seguintes são prismas **alargados**: cada aresta do triângulo sai `g` mm para fora no
 plano dele e o fundo desce `g` mm a mais. Sobra um vão uniforme dos lados e no fundo. Os pinos (`colorPins`) só
 entram em manchas planas: saem do fundo da peça de cor, atravessam o vão e entram num furo do corpo.
+
+## Exportar 3MF do Bambu/Orca (`buildBambu3MF` em `src/io/export.js`)
+- Uma peça = um objeto: malha em `3D/Objects/object_N.model` (centrada em X/Y, Z mínimo 0), componente no
+  `3D/3dmodel.model`, item com a translação. `Application` = `BambuStudio-…`: sem isso o Bambu/Orca ignora as
+  configurações do projeto.
+- `Metadata/model_settings.config`: nome e `extruder` por objeto e parte; `<plate>` com os `model_instance`.
+- `Metadata/project_settings.config`: só `filament_colour`, `filament_type` e `printable_area`/`printable_height`
+  (sem o tamanho da mesa o Orca usa 200 mm e empurra as peças).
+- Mesas: se todas as peças estão dentro das mesas da cena (mesa k em X = k·(largura+20) − largura/2), cada mesa
+  da cena vira uma mesa do projeto, na mesma posição; senão `layoutOnBeds` distribui de novo na área útil.
+  No Bambu/Orca a mesa i fica numa grade de ceil(√n) colunas, origem (col·1,2·largura, −linha·1,2·profundidade).
+- Pintura (`painttree.js`): para cada triângulo da malha, os triângulos pintados no mesmo plano que se sobrepõem
+  a ele (grade uniforme + eixos separadores em 2D). Uma cor só = folha; senão divide em 4 e repete. Atalho:
+  se nenhum pintado por perto tem cor diferente da peça, o triângulo fica sem `paint_color`.
+- Conferido no OrcaSlicer 2.4 pela linha de comando (`orca-slicer.exe --outputdir <pasta> --export-3mf saida.3mf
+  entrada.3mf`): pintura, cores e mesas voltam iguais. A linha de comando centraliza o conteúdo de cada mesa
+  (a interface não faz isso).

@@ -38,7 +38,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | B |
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
-| Exportar 3MF no formato Bambu com pintura e configurações do projeto | 🔜 | B |
+| Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | B |
 | Converter peças separadas de um 3MF em um modelo único | 🔜 | B |
 | Organizar nas mesas por cor; número da peça visível | 🔜 | B |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
@@ -66,7 +66,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 2. ✅ Dividir por cor clicando na região.
 3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
 4. ✅ Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
-5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
+5. ✅ Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
 6. Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
 
 ### v0.5 🔜 Fase C: edição

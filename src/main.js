@@ -3,7 +3,7 @@ import { Viewer } from './viewer.js';
 import { PRINTERS, loadPrinterChoice, savePrinterChoice } from './printers.js';
 import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE } from './state.js';
 import { loadFile } from './io/load.js';
-import { export3MF, exportSTLZip } from './io/export.js';
+import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
@@ -939,6 +939,15 @@ function exportList() {
 $('btn-export-3mf').addEventListener('click', () => {
   const list = exportList();
   if (!list.length) return;
+  if ($('export-format').value === 'bambu') {
+    return busy('Gravando o 3MF', async () => {
+      await new Promise((r) => setTimeout(r, 30)); // deixa a tela mostrar o aviso antes do trabalho pesado
+      const r = exportBambu3MF(list, state.filaments, printer.bed, state.name, printer.margin ?? 5);
+      status(`3MF do Bambu/Orca gerado com ${list.length} peça(s) em ${r.plates} mesa(s)`
+        + (r.kept ? ' (as mesas da cena)' : ' (distribuídas de novo: havia peça fora das mesas)')
+        + (r.painted ? `; ${r.painted.toLocaleString('pt-BR')} triângulo(s) com pintura.` : '.'));
+    });
+  }
   const plates = export3MF(list, state.filaments, printer.bed.map((v) => v - (printer.margin ?? 5) * 2), state.name);
   status(`3MF gerado com ${list.length} peça(s)${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.`);
 });
