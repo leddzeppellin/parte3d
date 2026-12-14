@@ -19,7 +19,7 @@ winget install --id GitHub.cli -e
 Feche e abra o terminal. Depois:
 ```powershell
 gh auth login --web
-git clone https://github.com/SEU_USUARIO/parte3d.git
+git clone https://github.com/leddzeppellin/parte3d.git
 cd parte3d
 powershell -ExecutionPolicy Bypass -File tools\setup.ps1
 ```
@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File tools\setup.ps1
 xcode-select --install          # instala o git
 brew install gh                 # se não tiver Homebrew: https://brew.sh
 gh auth login --web
-git clone https://github.com/SEU_USUARIO/parte3d.git
+git clone https://github.com/leddzeppellin/parte3d.git
 cd parte3d
 sh tools/setup.sh
 ```

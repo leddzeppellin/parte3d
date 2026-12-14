@@ -4,6 +4,11 @@
 > trabalho parou. Para retomar com o Claude Code: abra a pasta do projeto e diga
 > *"leia o HANDOFF.md e vamos continuar"*.
 
+## Links
+- App publicado (GitHub Pages, atualiza 1 a 2 min após cada push na `main`): <https://leddzeppellin.github.io/parte3d/>
+- Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
+- Repositório: <https://github.com/leddzeppellin/parte3d>
+
 ## Estado atual (v0.1.0)
 
 **Funciona e está testado** (16 testes automáticos em `tests/`, todos passando):
@@ -55,4 +60,5 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · Repositório público criado no GitHub, GitHub Pages ligado, links registrados aqui e no README.
 - 2026-12-14 · PC do serviço (Windows) · Projeto criado: v0.1.0 com abrir/cortar/ajustar/conectores/dividir por cor/exportar, testes, documentação e fluxo Git entre máquinas.

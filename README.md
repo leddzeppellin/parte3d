@@ -21,7 +21,7 @@ Roda **100% no navegador**: nenhum arquivo sai do computador. Não precisa insta
 
 ## Como usar
 
-- **Online:** abra o link do GitHub Pages do repositório (veja *Settings → Pages*).
+- **Online:** <https://leddzeppellin.github.io/parte3d/>.
 - **No computador** (é preciso um servidor local, porque o navegador bloqueia módulos abertos direto do disco):
   - Windows: `powershell -ExecutionPolicy Bypass -File tools\serve.ps1` e abra <http://localhost:8080>
   - Mac/Linux: `python3 -m http.server 8080` na pasta do projeto e abra <http://localhost:8080>
