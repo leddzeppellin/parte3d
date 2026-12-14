@@ -70,6 +70,55 @@
       </section>
 
       <section class="panel">
+        <h2>Tamanho e posição</h2>
+        <div class="panel-body">
+          <p class="hint">Vale para as peças selecionadas.</p>
+          <div class="row3">
+            <label>X mm <input type="number" id="size-x" min="0.1" step="0.1"></label>
+            <label>Y mm <input type="number" id="size-y" min="0.1" step="0.1"></label>
+            <label>Z mm <input type="number" id="size-z" min="0.1" step="0.1"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="size-lock" checked> Manter proporção</label>
+          <div class="row2">
+            <label class="inline">Escala % <input type="number" id="size-pct" value="100" min="1" step="1"></label>
+            <button id="btn-size" class="ghost">Aplicar</button>
+          </div>
+          <div class="row3">
+            <button class="ghost" data-rot="0" title="Girar 90° em torno de X">↻ X</button>
+            <button class="ghost" data-rot="1" title="Girar 90° em torno de Y">↻ Y</button>
+            <button class="ghost" data-rot="2" title="Girar 90° em torno de Z">↻ Z</button>
+          </div>
+          <button id="btn-layflat" class="ghost" title="Apoia a peça na maior face plana (a mais estável, menos suporte)">Deitar na melhor face</button>
+          <div class="row2">
+            <label class="inline">Cópias <input type="number" id="copy-count" value="1" min="1" max="200" step="1"></label>
+            <button id="btn-copy" class="ghost">Duplicar</button>
+          </div>
+          <button id="btn-fill" class="ghost" title="Faz cópias da peça selecionada até encher uma mesa">Encher a mesa com cópias</button>
+          <div class="row2">
+            <label class="inline">Espaço (mm) <input type="number" id="arrange-gap" value="5" min="0" step="1"></label>
+            <button id="btn-arrange" class="ghost" title="Distribui as peças selecionadas (ou todas) em mesas, sem sobrepor">Organizar na mesa</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Malha: verificar e simplificar</h2>
+        <div class="panel-body">
+          <button id="btn-check" class="ghost">Verificar malha da peça selecionada</button>
+          <pre id="check-report" class="report" hidden></pre>
+          <div class="row2">
+            <label class="inline">Remover pedaços &lt; mm³ <input type="number" id="clean-min" value="5" min="0" step="1"></label>
+            <button id="btn-clean" class="ghost">Remover</button>
+          </div>
+          <div class="row2">
+            <label class="inline">Manter % dos triângulos <input type="number" id="simplify-pct" value="50" min="1" max="99" step="5"></label>
+            <button id="btn-simplify" class="ghost">Simplificar</button>
+          </div>
+          <p class="hint">Simplificar deixa o arquivo menor e as operações mais rápidas; acima de 30% quase não se vê diferença na peça impressa.</p>
+        </div>
+      </section>
+
+      <section class="panel">
         <h2>Corte manual</h2>
         <div class="panel-body">
           <div class="seg" id="cut-axis">

@@ -274,3 +274,58 @@ export function paintAreas(paint) {
   }
   return areas;
 }
+
+/**
+ * Diagnóstico da malha (sem alterar nada): triângulos, bordas abertas (furos), arestas usadas por
+ * mais de 2 triângulos, faces invertidas (vizinhas com orientação oposta), faces de área zero e
+ * número de pedaços soltos. `openSegments` traz as bordas abertas (até 20 mil) para desenhar.
+ */
+export function meshReport(positions, indices) {
+  const nv = positions.length / 3;
+  const ekey = (a, b) => (a < b ? a * 4294967296 + b : b * 4294967296 + a);
+  const edges = new Map(); // chave -> [usos, soma das direções]
+  let zeroArea = 0;
+  const parent = new Int32Array(nv).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const unite = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  for (let t = 0; t < indices.length; t += 3) {
+    const v = [indices[t], indices[t + 1], indices[t + 2]];
+    const p = v.map((i) => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]);
+    const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+    const e2 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+    if (Math.hypot(cx, cy, cz) < 1e-10) zeroArea++;
+    for (let k = 0; k < 3; k++) {
+      const a = v[k], b = v[(k + 1) % 3];
+      const key = ekey(a, b);
+      const e = edges.get(key) || [0, 0];
+      e[0]++; e[1] += a < b ? 1 : -1;
+      edges.set(key, e);
+      unite(a, b);
+    }
+  }
+  let open = 0, nonManifold = 0, flipped = 0;
+  const seg = [];
+  for (const [key, [n, dir]] of edges) {
+    if (n === 1) {
+      open++;
+      if (seg.length < 120000) {
+        const a = Math.floor(key / 4294967296), b = key % 4294967296;
+        seg.push(positions[a * 3], positions[a * 3 + 1], positions[a * 3 + 2], positions[b * 3], positions[b * 3 + 1], positions[b * 3 + 2]);
+      }
+    } else if (n > 2) nonManifold++;
+    else if (dir !== 0) flipped++;
+  }
+  const used = new Set();
+  for (let i = 0; i < indices.length; i++) used.add(find(indices[i]));
+  return {
+    triangles: indices.length / 3,
+    vertices: nv,
+    openEdges: open,
+    nonManifoldEdges: nonManifold,
+    flippedEdges: flipped,
+    zeroArea,
+    pieces: used.size,
+    openSegments: new Float32Array(seg),
+  };
+}

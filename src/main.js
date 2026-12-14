@@ -5,9 +5,10 @@ import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart,
 import { loadFile } from './io/load.js';
 import { export3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
-import { bbox, translatePoints } from './geo/mesh.js';
+import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
+import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed } from './geo/transform.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -298,6 +299,202 @@ function repairPart(part) {
   });
 }
 
+// --- Tamanho e posição --------------------------------------------------------------
+
+/** Troca as peças selecionadas por versões transformadas, mantendo nome, cor e seleção. */
+function transformSelected(fn, label) {
+  const parts = needSelection();
+  if (!parts) return null;
+  const map = new Map();
+  for (const p of parts) {
+    const data = fn(p);
+    map.set(p.id, makePart({ ...p, ...data, name: p.name, filament: p.filament }));
+  }
+  state.selected.clear();
+  for (const np of map.values()) state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  if (label) status(label);
+  return [...map.values()];
+}
+
+/** Medidas do conjunto selecionado (caixa envolvente). */
+function selectionBox() {
+  const parts = selectedParts();
+  if (!parts.length) return null;
+  let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    const b = bbox(p.positions);
+    for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
+  }
+  return { min, max, size: max.map((v, k) => v - min[k]) };
+}
+
+function showSelectionSize() {
+  const b = selectionBox();
+  ['size-x', 'size-y', 'size-z'].forEach((id, k) => {
+    if (document.activeElement !== $(id)) $(id).value = b ? b.size[k].toFixed(1) : '';
+  });
+}
+
+// Manter proporção: mudar uma medida ajusta as outras e a porcentagem
+['size-x', 'size-y', 'size-z'].forEach((id, k) => $(id).addEventListener('input', () => {
+  const b = selectionBox();
+  if (!b || !(+$(id).value > 0)) return;
+  const f = +$(id).value / b.size[k];
+  $('size-pct').value = +(f * 100).toFixed(2);
+  if ($('size-lock').checked) ['size-x', 'size-y', 'size-z'].forEach((o, j) => { if (j !== k) $(o).value = (b.size[j] * f).toFixed(1); });
+}));
+$('size-pct').addEventListener('input', () => {
+  const b = selectionBox();
+  if (!b) return;
+  const f = (+$('size-pct').value || 100) / 100;
+  ['size-x', 'size-y', 'size-z'].forEach((o, j) => { $(o).value = (b.size[j] * f).toFixed(1); });
+});
+
+$('btn-size').addEventListener('click', () => {
+  const b = selectionBox();
+  if (!b) return status('Selecione uma peça.', true);
+  const f = ['size-x', 'size-y', 'size-z'].map((id, k) => (+$(id).value > 0 ? +$(id).value / b.size[k] : 1));
+  if (f.every((v) => Math.abs(v - 1) < 1e-6)) return status('O tamanho já é esse.');
+  const m = scaleMatrix(...f);
+  // Escala em torno do centro do conjunto: as peças continuam montadas entre si
+  const c = b.min.map((v, k) => (v + b.max[k]) / 2);
+  transformSelected((p) => {
+    const moved = movePart(p, -c[0], -c[1], -c[2]);
+    const scaled = { ...moved, positions: transformPoints(moved.positions, m), paint: moved.paint ? { tris: transformPoints(moved.paint.tris, m), fil: moved.paint.fil } : null };
+    // Mantém a base onde estava (normalmente na mesa, Z = 0)
+    const bottom = b.min[2] - (b.min[2] - c[2]) * f[2];
+    return movePart(scaled, c[0], c[1], bottom);
+  }, `Escala aplicada: ${f.map((v) => (v * 100).toFixed(1) + '%').join(' × ')}.`);
+  $('size-pct').value = 100;
+});
+
+document.querySelectorAll('[data-rot]').forEach((btn) => btn.addEventListener('click', () => {
+  const axis = +btn.dataset.rot;
+  transformSelected((p) => applyAroundCenter(p, rotationMatrix(axis, 90)), `Girado 90° em ${'XYZ'[axis]}.`);
+}));
+
+$('btn-layflat').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  busy('Procurando a melhor face', async () => {
+    const normals = new Map();
+    for (const p of parts) normals.set(p.id, (await run('layflat', { part: geom(p) })).normal);
+    transformSelected((p) => applyAroundCenter(p, alignDownMatrix(normals.get(p.id))), 'Peça apoiada na maior face plana.');
+  });
+});
+
+$('btn-copy').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const n = Math.min(200, Math.max(1, Math.round(+$('copy-count').value || 1)));
+  addCopies(parts, n);
+  status(`${n} cópia(s) criada(s) e organizadas na mesa.`);
+});
+
+$('btn-fill').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  // Aumenta o número de cópias enquanto tudo couber em uma mesa
+  const gap = Math.max(0, +$('arrange-gap').value || 5);
+  let n = 0;
+  for (let k = 1; k <= 300; k++) {
+    const list = [];
+    for (let i = 0; i <= k; i++) list.push(...parts);
+    if (arrangeOnBed(list, printer.bed, gap).plates > 1) break;
+    n = k;
+  }
+  if (!n) return status('Não cabe nenhuma cópia a mais nesta mesa.', true);
+  addCopies(parts, n);
+  status(`Mesa cheia: ${n} cópia(s) a mais (${(n + 1) * parts.length} peças no total).`);
+});
+
+function addCopies(parts, n) {
+  const copies = [];
+  for (let i = 1; i <= n; i++) {
+    for (const p of parts) copies.push(makePart({ ...p, name: `${p.name} (${i + 1})` }));
+  }
+  const group = [...parts, ...copies];
+  const { parts: placed, plates } = arrangeOnBed(group, printer.bed, Math.max(0, +$('arrange-gap').value || 5));
+  const byId = new Map(group.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
+  const kept = state.parts.map((p) => byId.get(p.id) || p);
+  const added = copies.map((c) => byId.get(c.id));
+  state.selected.clear();
+  [...byId.values()].forEach((p) => state.selected.add(p.id));
+  commit({ parts: [...kept, ...added] });
+  viewer.frame(selectedParts());
+  return plates;
+}
+
+$('btn-arrange').addEventListener('click', () => {
+  const parts = selectedParts().length ? selectedParts() : state.parts.filter((p) => !p.hidden);
+  if (!parts.length) return status('Nenhuma peça para organizar.', true);
+  const { parts: placed, plates } = arrangeOnBed(parts, printer.bed, Math.max(0, +$('arrange-gap').value || 5));
+  const byId = new Map(parts.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
+  state.selected.clear();
+  [...byId.values()].forEach((p) => state.selected.add(p.id));
+  commit({ parts: state.parts.map((p) => byId.get(p.id) || p) });
+  viewer.frame(selectedParts());
+  status(`Organizado em ${plates} mesa(s)${plates > 1 ? ' (as mesas extras ficam à direita)' : ''}.`);
+});
+
+// --- Malha: verificar, limpar, simplificar ----------------------------------------------
+
+$('btn-check').addEventListener('click', () => {
+  const parts = selectedParts();
+  if (parts.length !== 1) return status('Selecione uma peça para verificar.', true);
+  const r = meshReport(parts[0].positions, parts[0].indices);
+  const ok = !r.openEdges && !r.nonManifoldEdges && !r.flippedEdges;
+  const lines = [
+    `Triângulos: ${r.triangles.toLocaleString('pt-BR')}`,
+    `Bordas abertas (furos): ${r.openEdges}${r.openEdges ? '  ← em vermelho na tela' : ''}`,
+    `Arestas com 3+ faces: ${r.nonManifoldEdges}`,
+    `Faces invertidas: ${r.flippedEdges}`,
+    `Faces de área zero: ${r.zeroArea}`,
+    `Pedaços soltos: ${r.pieces}`,
+    ok ? '✔ Malha fechada: pronta para cortar.' : '✖ Malha com defeito: use ⚕ Reparar na lista de peças.',
+  ];
+  $('check-report').textContent = lines.join('\n');
+  $('check-report').hidden = false;
+  viewer.showEdges(r.openSegments);
+  status(ok ? 'Malha sem defeitos.' : 'Malha com defeitos: veja o relatório no painel.', !ok);
+});
+
+$('btn-clean').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  busy('Removendo pedaços pequenos', async () => {
+    const minVolume = Math.max(0, +$('clean-min').value || 0);
+    let removed = 0;
+    const news = [];
+    for (const p of parts) {
+      const r = await run('cleanup', { part: geom(p), minVolume });
+      removed += r.removed;
+      news.push(r.removed ? makePart({ ...p, ...r, name: p.name, filament: p.filament }) : p);
+    }
+    if (!removed) return status(`Nenhum pedaço menor que ${minVolume} mm³.`);
+    replaceParts(parts, news);
+    status(`${removed} pedaço(s) pequeno(s) removido(s).`);
+  });
+});
+
+$('btn-simplify').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  busy('Simplificando', async (onProgress) => {
+    const keepPercent = Math.min(99, Math.max(1, +$('simplify-pct').value || 50));
+    let before = 0, after = 0;
+    const news = [];
+    for (const p of parts) {
+      const r = await run('simplify', { part: geom(p), keepPercent }, onProgress);
+      before += r.before; after += r.after;
+      news.push(makePart({ ...p, ...r, name: p.name, filament: p.filament }));
+    }
+    replaceParts(parts, news);
+    status(`Simplificado: ${before.toLocaleString('pt-BR')} → ${after.toLocaleString('pt-BR')} triângulos (${Math.round(after / before * 100)}%).`);
+  });
+});
+
 // --- Corte manual -----------------------------------------------------------------
 
 let cutAxis = 2;
@@ -526,6 +723,9 @@ onChange(() => {
   renderParts();
   renderFilaments();
   updateCutPreview();
+  showSelectionSize();
+  viewer.showEdges(null);
+  $('check-report').hidden = true;
   $('btn-undo').disabled = !canUndo();
   $('btn-redo').disabled = !canRedo();
   const info = state.parts.filter((p) => state.selected.has(p.id));

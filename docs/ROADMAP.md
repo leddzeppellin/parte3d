@@ -1,28 +1,83 @@
 # Roadmap
 
-Legenda: ✅ feito · 🔜 próximo · 💡 ideia
+Legenda: ✅ feito · 🔜 próximo · 💡 ideia · ➖ não vamos fazer
 
-## v0.1 ✅
-- Abrir STL/OBJ/3MF com pintura dos slicers; perfis de impressora; ajustar à impressora; corte manual;
-  conectores; dividir por cor; unir/separar; exportar 3MF e STL; desfazer; testes.
+Objetivo atual: ter **tudo o que o split3mf.com (hoje "Rivlo3D") oferece**, sem assinatura, rodando na VPS da empresa.
+O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas públicas do site.
 
-## v0.2 🔜 (robustez com arquivos reais)
-- Testar com projetos reais do Bambu Studio, Creality Print e Orca-Flashforge; corrigir o que aparecer.
-- Numerar as faces de corte com texto em baixo relevo (peça 1 ↔ peça 2).
-- Aviso quando um pino de corte anterior é atravessado por um corte novo.
-- Mostrar o volume e o peso estimado (g) de cada peça.
+## Comparação com o split3mf.com
 
-## v0.3 🔜 (cores)
-- Pincel de pintura no app (para STL sem cor): pincel por esfera, preenchimento por ângulo de borda e faixa de altura.
-- Encaixe entre peças de cor (folga configurável), para montar por encaixe em vez de colar.
-- Exportar 3MF no formato Bambu/Orca: pintura preservada, uma mesa por cor, filamentos já configurados.
+| Função do split3mf | Parte3D | Fase |
+|---|---|---|
+| Abrir STL, 3MF, OBJ; exportar 3MF (com cores) e STL | ✅ | v0.1 |
+| Leitura da pintura do Bambu/Orca/Prusa | ✅ | v0.1 |
+| Perfis de impressora (96 no site) e tamanho personalizado | ✅ 26 perfis + personalizado | v0.1 |
+| Margem da borda da mesa | ✅ | v0.1 |
+| Ajustar à impressora (dividir para caber) | ✅ | v0.1 |
+| Corte manual por plano com inclinação | ✅ | v0.1 |
+| Conectores: cilindro, prisma triangular, prisma retangular | ✅ | v0.3 |
+| Conector de pirâmide dupla do "ajustar à impressora" | ✅ pirâmide (fixa) | v0.3 |
+| Folga do conector com guia justo/padrão/folgado | ✅ | v0.3 |
+| Peça de teste de folga (de/até/passo) | ✅ | v0.3 |
+| 1 conector a cada N cm², até 9 por face | ✅ | v0.3 |
+| Numerar as duas faces do corte (gravado) | ✅ número da junta | v0.3 |
+| Tamanho: escala %, medidas em mm, proporção travada | ✅ | v0.3 |
+| Girar 90° | ✅ | v0.3 |
+| Deitar na melhor face | ✅ | v0.3 |
+| Encher a mesa com cópias; distribuir com espaço entre peças | ✅ | v0.3 |
+| Várias mesas, organizar para usar menos mesas | ✅ organizar (gira peças compridas) | v0.3 |
+| Verificar malha: furos, arestas não-manifold, faces invertidas, área zero, pedaços soltos; mostrar bordas abertas | ✅ | v0.3 |
+| Reparo automático | ✅ | v0.2 |
+| Remover pedaços soltos pequenos | ✅ | v0.3 |
+| Simplificar (% de triângulos) | ✅ | v0.3 |
+| Dividir por cor (automático, todas as cores) | ✅ | v0.1 |
+| Dividir por cor clicando na região (e tecla Espaço) | 🔜 | B |
+| Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
+| Encaixe entre peças de cor (área %, profundidade, folga) | 🔜 | B |
+| Conectores automáticos entre peças de cor | 🔜 | B |
+| "Dividir no lugar" e deitar cada peça na melhor face após dividir | 🔜 (deitar já existe, falta automático) | B |
+| Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | 🔜 | B |
+| Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
+| Exportar 3MF no formato Bambu com pintura e configurações do projeto | 🔜 | B |
+| Converter peças separadas de um 3MF em um modelo único | 🔜 | B |
+| Organizar nas mesas por cor; número da peça visível | 🔜 | B |
+| Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
+| Conector "onde eu clicar" na face, tamanho pela roda do mouse | 🔜 | C |
+| Mover os planos de corte com alças na tela; animação do corte | 🔜 | C |
+| Corte por curva desenhada / por esboço | 🔜 | C |
+| Bordas: arredondar / chanfrar (mm) | 🔜 (manifold tem soma de Minkowski) | C |
+| Texto 3D (alto ou baixo relevo, altura e profundidade) | 🔜 (a fonte já existe) | C |
+| Formas: adicionar sólido ou furo | 🔜 | C |
+| Esboço: extrudar / girar regiões, torção, tamanho do topo | 🔜 | C |
+| Reconstruir malha por voxels (densidade, tamanho do voxel) | 🔜 | C |
+| Suavizar fronteira entre cores | 🔜 | C |
+| Grade de encaixe (snap) 1 a 10 mm | 🔜 | C |
+| Grupos de peças | 🔜 | C |
+| Contas, plano pago, anúncios, 30 idiomas | ➖ (uso interno, português) | — |
 
-## v0.4 💡 (edição)
-- Mover, girar e escalar peças; deitar na face (escolher a face que fica na mesa).
-- Corte por esboço (linha desenhada sobre a peça) e corte em encaixe (rabo de andorinha).
-- Simplificar malha (reduzir triângulos) e reparo avançado.
-- Organizar a mesa automaticamente em várias mesas, no próprio app.
+## Fases
 
-## Infraestrutura 💡
+### v0.3 ✅ Fase A: oficina (feita em 2026-12-14)
+Formatos de conector, ajuste justo/padrão/folgado, peça de teste de folga, pinos por área, número da junta gravado,
+tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, simplificar.
+
+### v0.4 🔜 Fase B: cores
+1. Pincel de pintura (esfera com tamanho em mm), preenchimento por ângulo de borda e faixa de altura, apagar.
+2. Dividir por cor clicando na região.
+3. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
+4. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
+5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
+6. Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
+
+### v0.5 🔜 Fase C: edição
+1. Planos de corte arrastáveis na tela e conector "onde eu clicar".
+2. Corte por curva desenhada.
+3. Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
+4. Montar peças (juntar faces de corte) e soldar em um modelo multicor.
+5. Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+
+### Infraestrutura 💡
 - Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.
 - Versão instalável (PWA) para funcionar offline.
+- Mostrar o volume e o peso estimado (g) de cada peça.
+- Aviso quando um pino de corte anterior é atravessado por um corte novo.

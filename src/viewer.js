@@ -192,6 +192,22 @@ export class Viewer {
     this.planeMesh.visible = true;
   }
 
+  /** Destaca segmentos (pares de pontos xyz) em vermelho, por cima de tudo. null apaga. */
+  showEdges(segments) {
+    if (this.edgeLines) {
+      this.scene.remove(this.edgeLines);
+      this.edgeLines.geometry.dispose();
+      this.edgeLines = null;
+    }
+    if (!segments?.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(segments, 3));
+    const m = new THREE.LineBasicMaterial({ color: 0xff3030, depthTest: false });
+    this.edgeLines = new THREE.LineSegments(g, m);
+    this.edgeLines.renderOrder = 10;
+    this.scene.add(this.edgeLines);
+  }
+
   /** Enquadra a câmera no conjunto de peças (ou na mesa). */
   frame(parts) {
     let min = [-this.bed[0] / 2, -this.bed[1] / 2, 0];

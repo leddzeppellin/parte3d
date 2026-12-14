@@ -3,7 +3,11 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.3.0] - 2026-12-14
 ### Adicionado
+- Painel "Tamanho e posição": medidas em mm ou escala %, girar 90°, deitar na melhor face, cópias, encher a mesa, organizar em mesas.
+- Painel "Malha": relatório de defeitos com bordas abertas em vermelho, remover pedaços pequenos, simplificar.
 - Formatos de conector: cilindro, prisma quadrado, prisma triangular e pirâmide (sempre fixa, sem suporte).
 - Ajuste pronto do encaixe: justo (0,10), padrão (0,20) ou folgado (0,30 mm).
 - Quantidade de pinos por área ("1 pino a cada N cm²", até 9 por face).

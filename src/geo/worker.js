@@ -403,6 +403,77 @@ const OPS = {
     return { parts: out, pins: placed, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
   },
 
+  /** Remove pedaços soltos com volume menor que `minVolume` mm³ (sujeira, suportes esquecidos). */
+  cleanup({ part, minVolume = 1 }) {
+    const man = toManifold(part);
+    const pieces = man.decompose().map(track);
+    const keep = pieces.filter((p) => p.volume() >= minVolume);
+    if (!keep.length) throw new Error('Todos os pedaços são menores que o limite: nada sobraria.');
+    const out = keep.length === pieces.length ? man : track(M.Manifold.union(keep));
+    return { ...fromManifold(out), paint: part.paint, removed: pieces.length - keep.length, kept: keep.length };
+  },
+
+  /**
+   * Simplifica a malha para ~`keepPercent`% dos triângulos, sem abrir furos (manifold.simplify).
+   * Procura a tolerância por busca binária em escala logarítmica.
+   */
+  simplify({ part, keepPercent = 50 }, progress) {
+    const man = toManifold(part);
+    const before = man.numTri();
+    const target = Math.max(4, Math.round(before * keepPercent / 100));
+    const bb = man.boundingBox();
+    const diag = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+    // Busca da tolerância: interpolação em escala log-log (nº de triângulos cai ~ como potência
+    // da tolerância), com intervalo [lo, hi] garantido. Costuma acertar em 4 a 6 tentativas.
+    let lo = { t: Math.log(diag * 1e-5), n: before };
+    let hi = null;
+    let best = null, bestTol = 0;
+    let t = Math.log(diag * 2e-3);
+    for (let i = 0; i < 8; i++) {
+      const tol = Math.exp(t);
+      const s = track(man.simplify(tol));
+      const n = s.numTri();
+      progress((i + 1) / 8, `Simplificando (${n} triângulos)`);
+      if (n > target) lo = { t, n }; else { hi = { t, n }; best = s; bestTol = tol; }
+      if (best && best.numTri() >= target * 0.95) break;
+      if (!hi) { t += Math.log(4); continue; }
+      const a = Math.log(Math.max(lo.n, 4)), b = Math.log(Math.max(hi.n, 4));
+      const k = Math.abs(a - b) < 1e-9 ? 0.5 : (a - Math.log(target)) / (a - b);
+      t = lo.t + (hi.t - lo.t) * Math.min(0.9, Math.max(0.1, k));
+    }
+    if (!best) { bestTol = Math.exp(t); best = track(man.simplify(bestTol)); }
+    return { ...fromManifold(best), paint: part.paint, before, after: best.numTri(), tolerance: bestTol };
+  },
+
+  /**
+   * Melhor face para apoiar na mesa: a maior face plana do fecho convexo (a "casca" da peça),
+   * que é onde ela fica estável. Devolve a normal dessa face (apontando para fora).
+   */
+  layflat({ part }) {
+    const man = toManifold(part);
+    const hull = track(man.hull());
+    const mesh = hull.getMesh();
+    const P = mesh.vertProperties, T = mesh.triVerts, np = mesh.numProp;
+    const groups = new Map();
+    for (let t = 0; t < T.length; t += 3) {
+      const a = T[t] * np, b = T[t + 1] * np, c = T[t + 2] * np;
+      const e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]];
+      const e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+      const n = cross(e1, e2);
+      const area = Math.hypot(n[0], n[1], n[2]) / 2;
+      if (area < 1e-9) continue;
+      const u = norm(n);
+      const d = dot(u, [P[a], P[a + 1], P[a + 2]]);
+      const key = `${u.map((x) => Math.round(x * 200)).join()},${Math.round(d * 5)}`;
+      const g = groups.get(key) || { n: [0, 0, 0], area: 0 };
+      g.n = g.n.map((x, i) => x + u[i] * area);
+      g.area += area;
+      groups.set(key, g);
+    }
+    const best = [...groups.values()].sort((a, b) => b.area - a.area)[0];
+    return { normal: norm(best.n), area: best.area };
+  },
+
   /**
    * Peça de teste de folga: uma barra com um furo para cada folga (de `from` até `to`, passo `step`),
    * com o valor gravado ao lado, e um pino solto para testar em cada furo.

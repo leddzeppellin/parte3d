@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.2.0)
+## Estado atual (v0.3.0)
 
-**Funciona e está testado** (24 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (28 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -33,6 +33,10 @@
 - Dividir por cor (cada cor vira uma casca sólida com a profundidade escolhida; a cor de maior área vira o corpo).
   Manchas de cor desprezíveis (< 1 mm² ou 0,1% da área) são absorvidas pelo corpo, em vez de virar peça-lixo.
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
+- **Tamanho e posição:** medidas em mm ou escala % (proporção travada), girar 90° em X/Y/Z, deitar na maior face
+  plana (fecho convexo), cópias, encher a mesa com cópias, organizar em mesas sem sobrepor.
+- **Malha:** relatório (furos, arestas com 3+ faces, faces invertidas, área zero, pedaços soltos) com bordas
+  abertas em vermelho na tela; remover pedaços pequenos; simplificar para N% dos triângulos (urso 97 mil: 3 a 9 s).
 - Exportar 3MF (peças distribuídas em mesas, cores via basematerials) e STLs em .zip.
 - Console do navegador: `window.__parte3d` dá acesso a `state`, `viewer`, `printer` e `run` (depuração).
 
@@ -56,13 +60,16 @@ Nesta máquina: `modelos/urso.3mf`. Em outra máquina, copie o arquivo para lá 
 - Peças com paredes finas (ex.: o braço do urso) podem não receber pino nenhum; a tela avisa.
 
 ## Próximos passos (em ordem)
-1. Testar com 3MF do Creality Print e do Orca-Flashforge, e com um modelo realmente multicor pintado.
-2. Opção de abrir só uma mesa do projeto (ou organizar as mesas lado a lado na tela).
-3. Numerar as faces de corte (texto em baixo relevo) para facilitar a montagem.
-4. Ferramenta de pintura (pincel) dentro do app, para STL que não tem cor.
-5. Exportar 3MF no formato do Bambu/Orca, com uma mesa por cor e a pintura preservada.
-6. Encaixe (folga) entre as peças de cor, para montagem por encaixe.
-Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
+Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
+Fase A (oficina) está feita. Próxima: **Fase B, cores**:
+1. Pincel de pintura (esfera em mm), preencher por ângulo de borda e faixa de altura, apagar.
+2. Dividir por cor clicando na região.
+3. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
+4. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
+5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada).
+6. Converter 3MF de peças separadas em um modelo único pintado.
+Depois: Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
+Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade.
 
 ## Como está organizado (resumo)
 - `index.html` + `css/app.css`: interface.
@@ -71,6 +78,8 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 - `src/viewer.js`: cena 3D (three.js).
 - `src/io/`: leitura (STL/OBJ/3MF, pintura) e exportação.
 - `src/geo/worker.js`: operações de geometria com manifold-3d (WASM), fora da tela.
+- `src/geo/transform.js`: escala, giro, deitar na face, organizar na mesa (funções puras).
+- `src/geo/font.js`: contornos de texto (fonte typeface.js) para gravar números.
 - Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ## Decisões tomadas
@@ -83,6 +92,7 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · v0.3.0, Fase A completa: tamanho e posição (escala, giro, deitar, cópias, encher a mesa, organizar), diagnóstico de malha com bordas abertas na tela, remover pedaços, simplificar. Tabela de comparação com o split3mf no ROADMAP. 28 testes.
 - 2026-12-14 · PC do serviço (Windows) · Fase A (paridade com o split3mf), parte 1: formatos de pino, ajuste justo/padrão/folgado, pinos por área, número da junta gravado, peça de teste de folga. Em andamento: tamanho/posição, diagnóstico de malha.
 - 2026-12-14 · PC do serviço (Windows) · Corrige comando de exemplo no docs/DEPLOY.md.
 - 2026-12-14 · PC do serviço (Windows) · VPS passa a se atualizar sozinha: timer systemd confere o GitHub a cada minuto.

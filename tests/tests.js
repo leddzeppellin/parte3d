@@ -1,7 +1,8 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
-import { repairTopology } from '../src/geo/mesh.js';
+import { repairTopology, meshReport, bbox } from '../src/geo/mesh.js';
+import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, toSTL } from '../src/io/export.js';
 import { zipSync, strToU8 } from 'fflate';
@@ -282,6 +283,52 @@ test('STL binário tem o tamanho certo', () => {
   assert(stl.length === 84 + 12 * 50, 'bytes ' + stl.length);
 });
 
+// --- Malha e transformações (fase A) ---------------------------------------------------
+
+test('diagnóstico: cubo fechado sem defeitos; sem 1 triângulo mostra 3 bordas abertas', () => {
+  const c = cube(10);
+  const ok = meshReport(c.positions, c.indices);
+  assert(ok.openEdges === 0 && ok.nonManifoldEdges === 0 && ok.flippedEdges === 0 && ok.pieces === 1, JSON.stringify(ok));
+  const broken = meshReport(c.positions, c.indices.slice(3));
+  assert(broken.openEdges === 3 && broken.openSegments.length === 18, 'bordas ' + broken.openEdges);
+});
+
+test('worker: remover pedaços pequenos mantém só o grande', async () => {
+  const big = cube(20), small = cube(1);
+  const off = big.positions.length / 3;
+  const positions = new Float32Array([...big.positions, ...small.positions.map((v, i) => v + (i % 3 === 0 ? 50 : 0))]);
+  const indices = new Uint32Array([...big.indices, ...small.indices.map((i) => i + off)]);
+  const r = await run('cleanup', { part: { positions, indices }, minVolume: 5 });
+  assert(r.removed === 1 && r.kept === 1, `removidos ${r.removed}`);
+});
+
+test('worker: simplificar reduz triângulos e mantém malha fechada', async () => {
+  const ex = await run('example');
+  const r = await run('simplify', { part: ex, keepPercent: 30 });
+  assert(r.after < r.before * 0.5, `${r.before} → ${r.after}`);
+  const v = await run('validate', { mesh: r });
+  assert(v.volume > 0, 'malha inválida');
+});
+
+test('transformações: girar 90°, deitar na face e organizar sem sobrepor', async () => {
+  const c = cube(10);
+  const tall = { positions: c.positions.map((v, i) => (i % 3 === 2 ? v * 3 : i % 3 === 1 ? v * 2 : v)), indices: c.indices, paint: null };
+  const rot = applyAroundCenter(tall, rotationMatrix(1, 90));
+  const b = bbox(rot.positions);
+  assert(Math.abs(b.size[0] - 30) < 1e-3 && Math.abs(b.min[2]) < 1e-6, 'giro Y: ' + b.size);
+  const m = alignDownMatrix([0, 1, 0]);
+  assert(Math.abs(m[5]) < 1e-9 && Math.abs(m[6] + 1) < 1e-9, 'alinhar +Y para baixo: ' + m.slice(4, 7));
+  const n = await run('layflat', { part: rot });
+  assert(Math.abs(Math.abs(n.normal[2]) - 1) < 1e-6, 'melhor face deveria ser horizontal: ' + n.normal);
+  const { parts, plates } = arrangeOnBed([tall, tall, tall, tall], [50, 50, 40], 2);
+  const boxes = parts.map((p) => bbox(p.positions));
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const A = boxes[i], B = boxes[j];
+    const overlap = A.min[0] < B.max[0] - 1e-6 && B.min[0] < A.max[0] - 1e-6 && A.min[1] < B.max[1] - 1e-6 && B.min[1] < A.max[1] - 1e-6;
+    assert(!overlap, `peças ${i} e ${j} sobrepostas`);
+  }
+  assert(plates === 1, 'deveria caber em 1 mesa: ' + plates);
+});
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');
