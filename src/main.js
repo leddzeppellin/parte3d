@@ -6,7 +6,7 @@ import { loadFile } from './io/load.js';
 import { export3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
-import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed } from './geo/transform.js';
+import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 
 export const VERSION = '0.3.0';
@@ -640,20 +640,26 @@ $('btn-colorsplit').addEventListener('click', () => {
   const painted = parts.filter((p) => p.paint);
   if (!painted.length) return status('As peças selecionadas não têm pintura. Pinte no slicer e salve o projeto 3MF.', true);
   busy('Dividindo por cor', async (onProgress) => {
-    const news = [];
+    let news = [];
+    const made = new Set();
     let ignored = 0, pins = 0, notFlat = 0;
     for (const part of parts) {
       if (!part.paint) { news.push(part); continue; }
       const r = await run('colorsplit', { part: geom(part), ...colorSplitOptions() }, onProgress);
-      news.push(...r.parts.map((x) => toPart(x, part)));
+      const ps = r.parts.map((x) => toPart(x, part));
+      ps.forEach((p) => made.add(p.id));
+      news.push(...ps);
       ignored += r.ignored.length;
       pins += r.pins || 0;
       notFlat += r.notFlat || 0;
     }
+    const lay = await layoutSplit(news.filter((p) => made.has(p.id)), parts);
+    news = news.map((p) => lay.map.get(p.id) || p);
     replaceParts(parts, news);
-    status(`Dividido em ${news.length} peça(s), uma por cor.`
+    status(`Dividido em ${made.size} peça(s), uma por cor.`
       + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : '')
-      + pinNote(pins, notFlat));
+      + pinNote(pins, notFlat) + lay.note);
+    if (lay.map.size) viewer.frame(news);
   });
 });
 
@@ -818,6 +824,32 @@ function colorSplitOptions() {
   };
 }
 
+/**
+ * Depois de dividir: deita cada peça nova na melhor face e organiza uma mesa por cor, nas mesas
+ * à direita das que as outras peças já ocupam. `replaced` são as peças que vão sair da cena;
+ * `stay` são peças novas que ficam onde estão (contam como ocupando a mesa); `again` são peças
+ * já deitadas antes, reorganizadas junto (para dividir a mesa da cor com as novas).
+ * Com "dividir no lugar" marcado, não mexe em nada. Devolve { map: id → peça nova, note }.
+ */
+async function layoutSplit(parts, replaced, stay = [], again = []) {
+  const map = new Map();
+  if ($('color-inplace').checked || !parts.length) return { map, note: '' };
+  const flat = [];
+  for (const p of parts) {
+    const { normal } = await run('layflat', { part: geom(p) });
+    flat.push({ ...applyAroundCenter(p, alignDownMatrix(normal)), filament: p.filament });
+  }
+  flat.push(...again);
+  const all = [...parts, ...again];
+  const gone = new Set([...replaced, ...again].map((p) => p.id));
+  const others = [...state.parts.filter((p) => !gone.has(p.id) && !p.hidden), ...stay];
+  const first = platesUsed(others, printer.bed);
+  const r = arrangeByFilament(flat, printer.bed, Math.max(0, +$('arrange-gap').value || 5), first);
+  all.forEach((p, i) => map.set(p.id, makePart({ ...p, ...r.parts[i], name: p.name, filament: p.filament })));
+  const list = r.byFilament.map((g) => `F${g.filament}${g.plates > 1 ? ` (${g.plates})` : ''}`).join(', ');
+  return { map, note: ` Peças deitadas e organizadas em ${r.plates} mesa(s) por cor: ${list}.` };
+}
+
 function pinNote(pins, notFlat) {
   if (!$('color-pins').checked) return '';
   return ` ${pins} pino(s) entre cor e corpo.` + (notFlat ? ` ${notFlat} mancha(s) não plana(s) ficaram sem pino.` : '');
@@ -860,8 +892,15 @@ function confirmRegion() {
   clearRegion();
   busy('Separando a região', async () => {
     const r = await run('colorsplit', { part: geom(pick.part), ...colorSplitOptions(), region: pick.region });
-    replaceParts([pick.part], r.parts.map((x) => toPart(x, pick.part)));
-    status(`Região separada: ${r.parts.length} peça(s).` + pinNote(r.pins, r.notFlat) + ' Clique em outra região para continuar (Esc sai).');
+    let news = r.parts.map((x) => toPart(x, pick.part));
+    // O resto continua no lugar (ainda vai ser clicado); só a região separada é deitada e organizada
+    const rest = news.filter((p) => p.name.endsWith('.resto'));
+    // Regiões separadas antes voltam a ser organizadas junto, para dividir a mesa da sua cor
+    const again = state.parts.filter((p) => p !== pick.part && !p.hidden && p.name.includes('.região cor '));
+    const lay = await layoutSplit(news.filter((p) => !rest.includes(p)), [pick.part], rest, again);
+    news = [...news, ...(lay.map.size ? again : [])].map((p) => lay.map.get(p.id) || p);
+    replaceParts(lay.map.size ? [pick.part, ...again] : [pick.part], news);
+    status(`Região separada: ${r.parts.length} peça(s).` + pinNote(r.pins, r.notFlat) + lay.note + ' Clique em outra região para continuar (Esc sai).');
   });
 }
 

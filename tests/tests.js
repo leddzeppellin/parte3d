@@ -3,7 +3,7 @@ import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
 import { repairTopology, meshReport, bbox, paintAreas } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
-import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed } from '../src/geo/transform.js';
+import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, toSTL } from '../src/io/export.js';
 import { zipSync, strToU8 } from 'fflate';
@@ -467,6 +467,39 @@ test('pino entre peça de cor e corpo: só em mancha plana', async () => {
   const ex = await run('example');
   const re = await run('colorsplit', { part: ex, depth: 1.5, conn });
   assert(re.pins === 0 && re.notFlat === 2, `exemplo: pinos ${re.pins}, não planas ${re.notFlat}`);
+});
+
+test('depois de dividir: peça em pé é deitada e cada cor vai para a sua mesa', async () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.fillByAngle(ed.nearest([20, 10, 10]), 10, 2); // lado X = 20: placa de cor em pé (1 × 20 × 20)
+  const r = await run('colorsplit', { part: { ...c, paint: ed.toPaint() }, depth: 1 });
+  const split = [...r.parts, { ...cube(5), filament: 2 }]; // mais uma peça da cor 2
+  const flat = [];
+  for (const p of split) {
+    const { normal } = await run('layflat', { part: p });
+    flat.push({ ...applyAroundCenter(p, alignDownMatrix(normal)), filament: p.filament });
+  }
+  const plate = bbox(flat[1].positions);
+  assert(near(plate.size[2], 1, 1e-3), 'placa de cor deitada: altura ' + plate.size[2]);
+  const bed = [100, 100, 100];
+  // Uma peça já ocupa a mesa 0: as novas começam na mesa 1
+  const first = platesUsed([cube(10)], bed);
+  assert(first === 1, 'mesas usadas ' + first);
+  assert(platesUsed([movePart(cube(10), 130, 0, 0)], bed) === 2, 'peça na mesa 1 conta 2 mesas');
+  const a = arrangeByFilament(flat, bed, 5, first);
+  assert(a.plates === 2 && a.byFilament.map((g) => g.filament).join() === '1,2', 'mesas ' + JSON.stringify(a.byFilament));
+  const boxes = a.parts.map((p) => bbox(p.positions));
+  const plateOf = (b) => Math.floor((b.min[0] + bed[0] / 2) / (bed[0] + 20));
+  boxes.forEach((b, i) => {
+    assert(near(b.min[2], 0, 1e-4), `peça ${i} fora da mesa em Z: ${b.min[2]}`);
+    assert(plateOf(b) === first + (flat[i].filament - 1), `peça ${i} (F${flat[i].filament}) na mesa ${plateOf(b)}`);
+    const x0 = plateOf(b) * (bed[0] + 20) - bed[0] / 2;
+    assert(b.min[0] >= x0 - 1e-4 && b.max[0] <= x0 + bed[0] + 1e-4 && b.min[1] >= -50 - 1e-4 && b.max[1] <= 50 + 1e-4, `peça ${i} sai da mesa`);
+  });
+  // As duas peças da cor 2 não se sobrepõem
+  const [p, q] = [boxes[1], boxes[2]];
+  assert(p.max[0] <= q.min[0] || q.max[0] <= p.min[0] || p.max[1] <= q.min[1] || q.max[1] <= p.min[1], 'peças da cor 2 sobrepostas');
 });
 
 // --- Execução ----------------------------------------------------------------------

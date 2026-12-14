@@ -97,3 +97,42 @@ export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true) {
   }
   return { parts: out, plates: plate + 1 };
 }
+
+/**
+ * Quantas mesas as peças já ocupam (mesa k vai de k·(largura+20) − largura/2 em X).
+ * Serve para colocar peças novas nas mesas seguintes, sem cair em cima das que já existem.
+ */
+export function platesUsed(parts, bed) {
+  let n = 0;
+  for (const p of parts) {
+    const b = bbox(p.positions);
+    n = Math.max(n, Math.floor((b.max[0] - 1e-6 + bed[0] / 2) / (bed[0] + 20)) + 1);
+  }
+  return n;
+}
+
+/**
+ * Organiza as peças com uma mesa (ou mais, se não couber) para cada filamento, em ordem de
+ * filamento, a partir da mesa `firstPlate`. Cada peça precisa de `filament`.
+ * Devolve { parts: [dados novos, na mesma ordem], plates, byFilament: [{ filament, plates }] }.
+ */
+export function arrangeByFilament(parts, bed, gap = 5, firstPlate = 0) {
+  const groups = new Map();
+  parts.forEach((p, i) => {
+    const f = p.filament ?? 1;
+    if (!groups.has(f)) groups.set(f, []);
+    groups.get(f).push(i);
+  });
+  const out = new Array(parts.length);
+  const byFilament = [];
+  let plate = firstPlate;
+  for (const f of [...groups.keys()].sort((a, b) => a - b)) {
+    const idx = groups.get(f);
+    const r = arrangeOnBed(idx.map((i) => parts[i]), bed, gap);
+    const dx = plate * (bed[0] + 20);
+    idx.forEach((i, k) => { out[i] = movePart(r.parts[k], dx, 0, 0); });
+    byFilament.push({ filament: f, plates: r.plates });
+    plate += r.plates;
+  }
+  return { parts: out, plates: plate - firstPlate, byFilament };
+}

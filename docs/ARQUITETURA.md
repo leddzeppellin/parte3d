@@ -83,6 +83,13 @@ O `PaintEditor` edita a camada `paint` em arrays que crescem, sem refazer a peç
   recalculados e enviados à placa de vídeo. No fim da pincelada, a peça nova "adota" o que já está desenhado
   (`viewer.adoptEntry`) e o editor continua valendo para a próxima pincelada na mesma peça.
 
+### Depois de dividir (`layoutSplit` em `src/main.js`)
+Cada peça nova passa pela operação `layflat` do worker (maior face do fecho convexo) e por
+`applyAroundCenter(alignDownMatrix(normal))`. Depois `arrangeByFilament` (`src/geo/transform.js`) chama
+`arrangeOnBed` uma vez por filamento, a partir da mesa `platesUsed(outras peças)`, para não cair em cima do que
+já está na cena. A mesa k começa em X = k·(largura + 20) − largura/2. Na região clicada, o resto fica no lugar e as
+regiões separadas antes são reorganizadas junto com a nova (dividem a mesa da cor). "Dividir no lugar" pula tudo.
+
 ### Encaixe entre peças de cor (`shellSplit` no worker)
 Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores tomaram. Com folga `g`, o que cada cor
 "toma" do corpo e das cores seguintes são prismas **alargados**: cada aresta do triângulo sai `g` mm para fora no

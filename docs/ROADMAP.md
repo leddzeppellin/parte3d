@@ -35,7 +35,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
 | Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade e folga (vão uniforme); "área %" ainda não | v0.4 |
 | Conectores automáticos entre peças de cor | ✅ em manchas planas (pino fixo na peça de cor, furo no corpo) | v0.4 |
-| "Dividir no lugar" e deitar cada peça na melhor face após dividir | 🔜 (deitar já existe, falta automático) | B |
+| "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | B |
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
 | Exportar 3MF no formato Bambu com pintura e configurações do projeto | 🔜 | B |
@@ -65,7 +65,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 1. ✅ Pincel de pintura (esfera com tamanho em mm), preenchimento por ângulo de borda e faixa de altura, apagar.
 2. ✅ Dividir por cor clicando na região.
 3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
-4. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
+4. ✅ Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
 5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
 6. Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
 

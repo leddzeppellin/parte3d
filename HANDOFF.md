@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.3.0)
 
-**Funciona e está testado** (36 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (37 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -42,6 +42,10 @@
   o corpo e as cores seguintes subtraem prismas alargados pela folga. "Pino entre a peça de cor e o corpo" põe
   pinos fixos no fundo das manchas planas (normais a menos de 10° da média), com furo no corpo conferido em 3D;
   manchas curvas ficam sem pino, com aviso. Medido: mancha de 50 mm², folga 0,2 → vão de 17 mm³ (fórmula: 15).
+  **Depois de dividir** (padrão): cada peça é deitada na maior face do fecho convexo e vai para uma mesa da sua
+  cor, à direita das mesas já ocupadas (mesa k em X = k·(largura+20)). Na região clicada o resto fica no lugar e
+  as regiões já separadas são reorganizadas junto. "Dividir no lugar" deixa tudo onde estava. Exemplo: 3 peças em
+  3 mesas (F1, F2, F3), 0,9 s no total.
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
 - **Tamanho e posição:** medidas em mm ou escala % (proporção travada), girar 90° em X/Y/Z, deitar na maior face
   plana (fecho convexo), cópias, encher a mesa com cópias, organizar em mesas sem sobrepor.
@@ -73,14 +77,16 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
 - Peças de um projeto com várias mesas chegam nas posições das mesas do Bambu (espalhadas); use "Enquadrar" (F).
 - Peças com paredes finas (ex.: o braço do urso) podem não receber pino nenhum; a tela avisa.
+- Deitar depois de dividir custa uma operação `layflat` por peça: ~6 s numa peça de 1,5 milhão de triângulos.
+- Uma peça de cor com várias manchas soltas é deitada como um bloco só (não separa as manchas antes).
+- Só a primeira mesa é desenhada na tela; as mesas por cor ficam à direita, sem grade (igual a "Organizar").
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 pincel, B2 região clicada e B3 encaixe, feitos):
-1. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor; opção "dividir no lugar" (B4).
-2. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app (B5).
-3. Converter 3MF de peças separadas em um modelo único pintado (B6).
-4. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 pincel, B2 região, B3 encaixe e B4 deitar/organizar, feitos):
+1. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app (B5).
+2. Converter 3MF de peças separadas em um modelo único pintado (B6).
+3. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Depois: Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade.
 
@@ -105,6 +111,7 @@ Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Fl
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B4: depois de dividir por cor, deita cada peça e organiza uma mesa por cor (`arrangeByFilament`, `platesUsed`); opção "Dividir no lugar". 37 testes. B3 conferido na VPS (36/36).
 - 2026-12-14 · PC Usuario-PC (Windows) · B3: folga do encaixe entre peças de cor e corpo (prismas alargados) e pino automático em manchas planas. 36 testes. B2 conferido na VPS (33/33).
 - 2026-12-14 · PC Usuario-PC (Windows) · B2: dividir por cor só na região clicada (contorno vermelho, Espaço confirma). 33 testes. B1 conferido na VPS (32/32).
 - 2026-12-14 · PC Usuario-PC (Windows) · B1: painel "Pintar" (pincel em esfera com subdivisão e reagrupamento, preencher por ângulo, faixa Z, apagar), raio acelerado com three-mesh-bvh 0.8.3. Máquina preparada (clone em `C:\Projetos\parte3d`). 32 testes.
