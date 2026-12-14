@@ -31,3 +31,8 @@ entre elas e o **HANDOFF.md** é a memória de trabalho compartilhada. Siga esta
 - Servidor: `powershell -ExecutionPolicy Bypass -File tools\serve.ps1` (Windows) ou `python3 -m http.server 8080` (Mac).
 - Testes: abrir `http://localhost:8080/tests/`; o resultado fica em `window.__results` (`failed`, `total`).
 - Antes de commitar mudanças em `src/io` ou `src/geo`, rode os testes e acrescente um teste para o caso novo.
+
+## Publicar na VPS
+- Depois do `git push`, rode `/opt/apps/parte3d/atualizar.sh` na VPS (detalhes em `docs/DEPLOY.md`).
+- A VPS tem muitos outros sites atrás do mesmo Caddy: nunca reinicie o Caddy; faça backup, valide e use `caddy reload`.
+- Nunca grave o IP da VPS nem a chave no repositório (é público).

@@ -5,6 +5,7 @@
 > *"leia o HANDOFF.md e vamos continuar"*.
 
 ## Links
+- **App na VPS da empresa:** <https://parte3d.geniusnexx.duckdns.org> (NÃO atualiza sozinho: depois do push, rode o `atualizar.sh`; ver [docs/DEPLOY.md](docs/DEPLOY.md)).
 - App publicado (GitHub Pages, atualiza 1 a 2 min após cada push na `main`): <https://leddzeppellin.github.io/parte3d/>
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
@@ -79,6 +80,7 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · Publicado na VPS Oracle em https://parte3d.geniusnexx.duckdns.org (nginx:alpine atrás do Caddy existente). Procedimento em docs/DEPLOY.md. 20 testes passando lá.
 - 2026-12-14 · PC do serviço (Windows) · v0.2.0: primeiro teste com arquivo real (urso do MakerWorld, Bambu Studio 2.8). Leitura de 3MF 5x mais rápida, conserto automático de malha, mesa de origem no nome, enquadrar seleção, pinos conferidos em 3D (não vazam), manchas de cor desprezíveis ignoradas, cor principal da peça pintada corrigida. 20 testes.
 - 2026-12-14 · PC do serviço (Windows) · Repositório público criado no GitHub, GitHub Pages ligado, links registrados aqui e no README.
 - 2026-12-14 · PC do serviço (Windows) · Projeto criado: v0.1.0 com abrir/cortar/ajustar/conectores/dividir por cor/exportar, testes, documentação e fluxo Git entre máquinas.
