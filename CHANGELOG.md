@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Corte por curva (painel Corte manual): desenhe na tela com cliques ou à mão livre e a peça é cortada pela curva na direção em que você está olhando. Curva aberta divide em dois lados (as pontas se prolongam em linha reta); curva fechada recorta o que está dentro.
 - Corte manual: alças na tela para mover (seta laranja) e inclinar (bolinhas azul e verde) o plano, e "Escolher onde ficam os pinos": a seção do corte aparece em amarelo, clique põe ou tira um pino e a roda do mouse sobre ele muda a largura.
 
 ## [0.4.0] - 2026-12-14

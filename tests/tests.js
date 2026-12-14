@@ -6,6 +6,7 @@ import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
+import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
 
@@ -672,6 +673,39 @@ test('worker: seção do corte e pinos escolhidos (largura de cada um, fora da b
   const low = halves.find((h) => bbox(h.positions).max[2] < 20.01);
   const s12 = await run('section', { part: low, normal: [1, 0, 0], offset: 12 });
   assert(near(s12.area, 40 * 20 - 4.4 * 5.4, 0.5), 'furo fora do lugar: área ' + s12.area.toFixed(2));
+});
+
+// --- Corte por curva -------------------------------------------------------------
+
+test('curva: região do lado esquerdo, anti-horária, e suavização mantém as pontas', () => {
+  // Reta de oeste para leste: a região é o norte (y > 0) e contém a peça toda desse lado
+  const poly = curveRegion([[-5, 0], [5, 0]], false, [0, 0], 10);
+  assert(signedArea(poly) > 0, 'sentido');
+  const inside = (x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  assert(inside(-9, 3) && inside(9, 3) && !inside(-9, -3) && !inside(9, -3), 'lado norte inteiro');
+  // Fechada no sentido horário vira anti-horária
+  const sq = curveRegion([[0, 0], [0, 1], [1, 1], [1, 0]], true, [0, 0], 5);
+  assert(near(signedArea(sq), 1), 'quadrado ' + signedArea(sq));
+  const sm = smoothPath([[0, 0], [10, 0], [10, 10]], false, 3);
+  assert(sm[0].join() === '0,0' && sm.at(-1).join() === '10,10' && sm.length === 24, 'suavizar ' + sm.length);
+});
+
+test('worker: corte por curva aberta (em L e em U) e fechada', async () => {
+  const vols = async (points, closed, normal = [0, 0, 1]) => {
+    const r = await run('curvecut', { part: cube(40), points, normal, closed });
+    return r.volumes.map((v) => Math.round(v)).sort((a, b) => a - b).join();
+  };
+  // Em L, olhando de cima: separa x < 20, y > 10 (20 × 30 × 40)
+  assert(await vols([[-5, 10, 20], [20, 10, 20], [20, 45, 20]], false) === '24000,40000', 'L');
+  // Em U (volta para trás): o miolo x 5..35, y < 30 (30 × 30 × 40)
+  assert(await vols([[5, -5, 20], [5, 30, 20], [35, 30, 20], [35, -5, 20]], false) === '28000,36000', 'U');
+  // Fechada: retângulo 20 × 10 recortado de cima a baixo
+  assert(await vols([[10, 10, 99], [30, 10, 99], [30, 20, 99], [10, 20, 99]], true) === '8000,56000', 'fechada');
+  // Olhando de lado (ao longo de Y), reta inclinada que corta a peça em dois prismas iguais
+  assert(await vols([[0, 0, 0], [40, 0, 40]], false, [0, 1, 0]) === '32000,32000', 'diagonal');
+  let msg = '';
+  try { await run('curvecut', { part: cube(40), points: [[100, 0, 0], [100, 10, 0]], normal: [0, 0, 1] }); } catch (e) { msg = e.message; }
+  assert(msg.includes('não divide'), 'curva fora da peça: ' + msg);
 });
 
 // --- Execução ----------------------------------------------------------------------

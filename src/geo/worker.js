@@ -4,6 +4,7 @@
 import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
 import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint } from './mesh.js';
 import { loadFont, textContours } from './font.js';
+import { curveRegion } from './curvecut.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 let FONT = null; // fonte para gravar números (carregada só quando precisa)
@@ -427,6 +428,39 @@ const OPS = {
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
     return { parts: out, pins: placed, skipped, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
+  },
+
+  /**
+   * Corte por curva: `points` (3D, no plano da tela) e `normal` = direção do olhar. A curva vale
+   * através da peça inteira nessa direção. Aberta: separa o lado esquerdo do direito (pontas
+   * prolongadas em linha reta); fechada: recorta o que está dentro dela.
+   */
+  curvecut({ part, points, normal, closed = false }) {
+    const man = toManifold(part);
+    const fr = basis(norm(normal));
+    const local = track(man.transform(toFrameMatrix(fr)));
+    const b = local.boundingBox();
+    const center = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
+    const radius = Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1]) / 2 + 1;
+    const pts2 = points.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
+    const poly = curveRegion(pts2, closed, center, radius);
+    if (!poly) throw new Error('A curva precisa de pelo menos 2 pontos (3 se for fechada).');
+    const cs = track(new M.CrossSection([poly]));
+    const prism = track(track(cs.extrude(b.max[2] - b.min[2] + 2)).translate([0, 0, b.min[2] - 1]));
+    const cutter = track(prism.transform(frameMatrix(fr)));
+    const inside = track(man.intersect(cutter));
+    const outside = track(man.subtract(cutter));
+    if (inside.isEmpty() || outside.isEmpty() || inside.volume() < 1e-6 || outside.volume() < 1e-6) {
+      throw new Error('A curva não divide a peça: desenhe atravessando a peça (as pontas são prolongadas em linha reta) ou feche a curva em volta da parte que quer recortar.');
+    }
+    const inPoly = (x, y, z) => pointInPolys(dot([x, y, z], fr.u), dot([x, y, z], fr.v), [poly]);
+    return {
+      parts: [
+        { ...fromManifold(inside), paint: filterPaint(part.paint, inPoly), suffix: 'A' },
+        { ...fromManifold(outside), paint: filterPaint(part.paint, (x, y, z) => !inPoly(x, y, z)), suffix: 'B' },
+      ],
+      volumes: [inside.volume(), outside.volume()],
+    };
   },
 
   /** Seção do corte (para mostrar na tela e clicar nela): uma lâmina fina no plano, e a área. */

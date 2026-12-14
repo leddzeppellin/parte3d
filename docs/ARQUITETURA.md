@@ -52,6 +52,7 @@ As peças são **imutáveis**: operações criam peças novas e chamam `commit()
 | `repair` | peça | malha soldada (tolerância 0,01 mm) |
 | `cut` | peça, normal, offset, conectores (`conn.points` = pinos escolhidos) | 2 metades + pinos, `skipped` |
 | `section` | peça, normal, offset | lâmina fina da seção (para desenhar e clicar) + área |
+| `curvecut` | peça, pontos 3D, normal (olhar), fechada? | 2 peças (dentro/fora da região), volumes |
 | `fit` | peça, mesa, margem, girar?, conectores | blocos + pinos, contagem por eixo |
 | `colorsplit` | peça pintada, profundidade | 1 peça por filamento |
 | `union` | peças | 1 peça |
@@ -69,6 +70,13 @@ direção e_o1 − tan(A)·e_eixo e se move no plano vertical de normal e_o2 (as
 mouse dá A = atan(−d_eixo / d_o1). A seta usa o ponto da reta da normal mais perto do raio do mouse; empurrar s mm
 muda a posição em s / n_eixo. Pinos escolhidos são guardados em 3D e projetados no plano atual ao desenhar e ao cortar;
 no worker, `pinFits` confere cada um (o mesmo teste dos automáticos).
+
+### Corte por curva (`src/geo/curvecut.js` + op `curvecut`)
+Os pontos (3D, num plano de frente para a câmera) vão para o sistema (u, v, n) do worker, com n = direção do olhar.
+Curva aberta: as pontas são prolongadas ao longo do primeiro/último trecho até 2 raios fora da peça, e o polígono
+fecha pelo lado esquerdo com um arco anti-horário de raio grande (do ângulo da ponta final ao da inicial); isso vale
+também para curvas que voltam para trás (em U). Curva fechada: o próprio polígono. O polígono é sempre deixado
+anti-horário (o manifold 4.0 só preenche esses), extrudado através da peça e usado em `intersect`/`subtract`.
 
 ### Dividir por cor
 Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de

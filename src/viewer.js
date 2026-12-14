@@ -522,16 +522,92 @@ export class Viewer {
     return s ? { point: [s.point.x, s.point.y, s.point.z] } : null;
   }
 
+  // --- Corte por curva -------------------------------------------------------------
+
+  /** Direção em que a câmera olha (unitária). */
+  viewDir() {
+    const d = new THREE.Vector3();
+    this.camera.getWorldDirection(d);
+    return [d.x, d.y, d.z];
+  }
+
+  /** Ponto onde o raio do mouse acerta o plano (normal, ponto); null se paralelo. */
+  rayPlane(e, normal, point) {
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...normal).normalize(), new THREE.Vector3(...point));
+    const out = new THREE.Vector3();
+    return this.rayFrom(e).ray.intersectPlane(plane, out) ? [out.x, out.y, out.z] : null;
+  }
+
+  /**
+   * Modo de desenho: com o botão esquerdo, `fn(fase, evento)` recebe 'down' | 'move' | 'up' e,
+   * no duplo clique, 'end' (a câmera não gira com o botão esquerdo). null desliga.
+   */
+  setDrawHandler(fn) {
+    this.drawHandler = fn;
+    this.renderer.domElement.style.cursor = fn ? 'crosshair' : '';
+  }
+
+  /**
+   * Mostra a curva de corte: linha (por cima de tudo) e a "parede" que ela corta, de `depth` mm
+   * para cada lado ao longo de `dir`. `ends` = pontas prolongadas (tracejadas). null apaga.
+   */
+  setCurve(c) {
+    if (this.curveGroup) {
+      this.curveGroup.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      this.scene.remove(this.curveGroup);
+      this.curveGroup = null;
+    }
+    if (!c?.points?.length) return;
+    const g = new THREE.Group();
+    const pts = c.points.map((p) => new THREE.Vector3(...p));
+    if (c.closed && pts.length > 2) pts.push(pts[0].clone());
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x35d0ff, depthTest: false }));
+    line.renderOrder = 21;
+    g.add(line);
+    const dots = new THREE.Points(new THREE.BufferGeometry().setFromPoints(c.points.map((p) => new THREE.Vector3(...p))),
+      new THREE.PointsMaterial({ color: 0x35d0ff, size: 6, sizeAttenuation: false, depthTest: false }));
+    dots.renderOrder = 21;
+    if (c.showDots) g.add(dots);
+    for (const [a, b] of c.ends || []) {
+      const dash = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]),
+        new THREE.LineDashedMaterial({ color: 0x35d0ff, dashSize: 3, gapSize: 3, depthTest: false }));
+      dash.computeLineDistances();
+      dash.renderOrder = 21;
+      g.add(dash);
+    }
+    if (c.dir && c.depth && pts.length > 1) {
+      // Parede: cada trecho da curva vira um retângulo ao longo da direção do olhar
+      const all = [...(c.ends?.[0] ? [new THREE.Vector3(...c.ends[0][1])] : []), ...pts, ...(c.ends?.[1] ? [new THREE.Vector3(...c.ends[1][1])] : [])];
+      const d = new THREE.Vector3(...c.dir).normalize().multiplyScalar(c.depth);
+      const pos = [];
+      for (let i = 0; i + 1 < all.length; i++) {
+        const a0 = all[i].clone().sub(d), a1 = all[i].clone().add(d), b0 = all[i + 1].clone().sub(d), b1 = all[i + 1].clone().add(d);
+        pos.push(...a0.toArray(), ...b0.toArray(), ...b1.toArray(), ...a0.toArray(), ...b1.toArray(), ...a1.toArray());
+      }
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      const wall = new THREE.Mesh(wg, new THREE.MeshBasicMaterial({
+        color: 0x35d0ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false,
+      }));
+      wall.renderOrder = 7;
+      g.add(wall);
+    }
+    this.curveGroup = g;
+    this.scene.add(g);
+  }
+
   setupPicking() {
     let down = null;
     let painting = false;
     let dragging = null; // alça sendo arrastada
+    let drawing = false; // curva sendo desenhada
     let raf = 0;
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
       if (e.button !== 0) return;
-      const h = this.handleDragFn && this.handleAt(e);
+      const h = this.handleDragFn && !this.drawHandler && this.handleAt(e);
       if (h) {
         const v0 = this.dragValue(h, e);
         if (v0) {
@@ -542,6 +618,14 @@ export class Viewer {
           this.handleDragFn(h.kind, 'start', h.dir ? { shift: 0 } : v0);
           return;
         }
+      }
+      if (this.drawHandler) {
+        // Desenha a curva em vez de girar a câmera
+        drawing = true;
+        this.controls.enabled = false;
+        el.setPointerCapture(e.pointerId);
+        this.drawHandler('down', e);
+        return;
       }
       if (!this.paintHandler) return;
       const hit = this.hitAt(e);
@@ -558,6 +642,7 @@ export class Viewer {
         if (v) this.handleDragFn?.(dragging.h.kind, 'move', dragging.h.dir ? { shift: v.shift - dragging.v0.shift } : v);
         return;
       }
+      if (drawing) { this.drawHandler?.('move', e); return; }
       if (painting) {
         // Durante a pincelada, cada movimento conta (o traço não pode falhar)
         const hit = this.hitAt(e);
@@ -570,7 +655,7 @@ export class Viewer {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
-        else if (this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
+        else if (!this.drawHandler && this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
       });
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
@@ -591,6 +676,13 @@ export class Viewer {
         this.paintHandler?.('end', null, e);
         return;
       }
+      if (drawing) {
+        drawing = false;
+        this.controls.enabled = true;
+        down = null;
+        this.drawHandler?.('up', e);
+        return;
+      }
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.paintHandler) return; // no modo pintura, clicar não muda a seleção
       if (this.sectionClick && e.button === 0) {
@@ -600,6 +692,7 @@ export class Viewer {
       const hit = this.hitAt(e);
       this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
+    el.addEventListener('dblclick', (e) => { if (this.drawHandler) this.drawHandler('end', e); });
     // Roda sobre um pino escolhido muda a largura dele (em vez de aproximar a câmera)
     el.addEventListener('wheel', (e) => {
       if (!this.markerWheel || !this.markerGroup?.children.length) return;

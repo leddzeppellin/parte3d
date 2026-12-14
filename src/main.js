@@ -8,6 +8,7 @@ import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
+import { smoothPath } from './geo/curvecut.js';
 import { planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.4.0';
@@ -698,6 +699,115 @@ $('btn-cut').addEventListener('click', () => {
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
     status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
     updateCutPreview();
+  });
+});
+
+// --- Corte por curva desenhada ----------------------------------------------------
+
+// { partId, dir (direção do olhar), center, size, pts (3D no plano da tela), closed, drawing }
+let curve = null;
+let curveDown = null; // posição na tela do último ponto posto ao arrastar
+
+const curvePts = () => (curve && $('curve-smooth').checked && curve.pts.length > 2
+  ? smoothPath(curve.pts, curve.closed, 3)
+  : curve?.pts || []);
+
+function showCurve() {
+  if (!curve?.pts.length) { viewer.setCurve(null); $('btn-curve-cut').disabled = true; return; }
+  const pts = curvePts();
+  // Pontas prolongadas (só para mostrar): o worker prolonga até sair da peça
+  const ends = [];
+  if (!curve.closed && pts.length > 1) {
+    const ext = (a, b) => {
+      const d = a.map((v, k) => v - b[k]);
+      const l = Math.hypot(...d) || 1;
+      return [a, a.map((v, k) => v + (d[k] / l) * curve.size)];
+    };
+    ends.push(ext(pts[0], pts[1]), ext(pts.at(-1), pts.at(-2)));
+  }
+  viewer.setCurve({ points: pts, closed: curve.closed, ends, dir: curve.dir, depth: curve.size * 0.6, showDots: curve.drawing });
+  $('btn-curve-cut').disabled = curve.drawing || curve.pts.length < 2;
+}
+
+function stopCurveDrawing(keep) {
+  viewer.setDrawHandler(null);
+  $('btn-curve-draw').classList.remove('active');
+  if (!curve) return;
+  curve.drawing = false;
+  if (!keep || curve.pts.length < 2) { curve = null; showCurve(); return; }
+  // Termina perto do começo (3% do tamanho da peça): curva fechada
+  const gap = Math.hypot(...curve.pts[0].map((v, k) => v - curve.pts.at(-1)[k]));
+  curve.closed = curve.pts.length > 3 && gap < curve.size * 0.03;
+  if (curve.closed) curve.pts.pop();
+  showCurve();
+  status(curve.closed
+    ? 'Curva fechada: "Cortar pela curva" recorta o que está dentro dela.'
+    : 'Curva pronta: confira a parede azul e clique em "Cortar pela curva".');
+}
+
+function addCurvePoint(e) {
+  const p = viewer.rayPlane(e, curve.dir, curve.center);
+  if (!p) return;
+  const last = curve.pts.at(-1);
+  if (last && Math.hypot(...p.map((v, k) => v - last[k])) < curve.size * 0.004) return;
+  curve.pts.push(p);
+  curveDown = [e.clientX, e.clientY];
+  showCurve();
+}
+
+$('btn-curve-draw').addEventListener('click', () => {
+  if (curve?.drawing) return stopCurveDrawing(true);
+  const parts = selectedParts();
+  if (!parts.length) return status('Selecione a peça que quer cortar.', true);
+  if ($('paint-on').checked || $('region-on').checked) {
+    $('paint-on').checked = false;
+    $('region-on').checked = false;
+    updatePaintMode();
+  }
+  const b = bbox(parts[0].positions);
+  curve = {
+    partId: parts[0].id,
+    dir: viewer.viewDir(),
+    center: [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2),
+    size: Math.max(...b.size),
+    pts: [],
+    closed: false,
+    drawing: true,
+  };
+  $('btn-curve-draw').classList.add('active');
+  viewer.setDrawHandler((phase, e) => {
+    if (!curve) return;
+    if (phase === 'down') addCurvePoint(e);
+    else if (phase === 'move') {
+      // Arrastando: um ponto a cada 6 px
+      if (curveDown && Math.hypot(e.clientX - curveDown[0], e.clientY - curveDown[1]) >= 6) addCurvePoint(e);
+    } else if (phase === 'up') curveDown = null;
+    else if (phase === 'end') stopCurveDrawing(true);
+  });
+  showCurve();
+  status('Desenhando: clique para pôr pontos ou arraste. Duplo clique ou Enter termina; Backspace apaga o último ponto; Esc cancela.');
+});
+
+window.addEventListener('keydown', (e) => {
+  if (!curve?.drawing || e.target.matches('input, select, textarea')) return;
+  if (e.key === 'Enter') { e.preventDefault(); stopCurveDrawing(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); stopCurveDrawing(false); status('Curva cancelada.'); }
+  else if (e.key === 'Backspace') { e.preventDefault(); curve.pts.pop(); showCurve(); }
+}, true);
+
+$('curve-smooth').addEventListener('input', showCurve);
+
+$('btn-curve-cut').addEventListener('click', () => {
+  const part = state.parts.find((p) => p.id === curve?.partId);
+  if (!curve || curve.pts.length < 2) return status('Desenhe a curva primeiro.', true);
+  if (!part) return status('A peça da curva não existe mais: desenhe de novo.', true);
+  busy('Cortando pela curva', async () => {
+    const r = await run('curvecut', { part: geom(part), points: curvePts(), normal: curve.dir, closed: curve.closed });
+    const news = r.parts.map((x) => toPart(x, part));
+    curve = null;
+    showCurve();
+    replaceParts([part], news);
+    status(`Corte pela curva: 2 peças (${r.volumes.map((v) => (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })).join(' e ')} cm³).`);
   });
 });
 

@@ -135,6 +135,16 @@
             Com "Escolher onde ficam os pinos", a seção do corte aparece em amarelo: clique nela para pôr um pino, clique
             no pino para tirar e gire a roda do mouse sobre ele para mudar a largura. Formato, comprimento e folga vêm do painel Conectores.</p>
           <button id="btn-cut" class="primary">Cortar peça selecionada</button>
+          <p class="sub-title">Corte por curva</p>
+          <div class="pair">
+            <button id="btn-curve-draw">Desenhar curva</button>
+            <button id="btn-curve-cut" class="primary" disabled>Cortar pela curva</button>
+          </div>
+          <label class="check"><input type="checkbox" id="curve-smooth" checked> Suavizar a curva</label>
+          <p class="hint">Gire a vista até enxergar o corte de frente e clique em "Desenhar curva": cada clique põe um ponto e
+            arrastar desenha à mão livre. Duplo clique ou Enter termina, Backspace apaga o último ponto, Esc cancela.
+            A curva corta a peça inteira na direção em que você está olhando; as pontas são prolongadas em linha reta.
+            Terminando perto do começo, a curva fecha e recorta o que está dentro dela. Este corte não põe pinos.</p>
         </div>
       </section>
 

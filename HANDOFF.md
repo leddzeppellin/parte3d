@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.4.0)
 
-**Funciona e está testado** (46 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (48 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -31,6 +31,13 @@
   roda do mouse sobre o pino muda a largura (0,5 mm por passo, 1 a 50 mm, sem dar zoom). No corte, esses pinos
   substituem os automáticos; cada um é conferido em 3D e o que não couber fica de fora, com aviso. Conferido no exemplo:
   3 pinos clicados (um a 1,5 mm da borda), 2 cortados com 5 e 5,5 mm, 1 avisado.
+- **Corte por curva desenhada (C2):** no painel Corte manual, "Desenhar curva" (clique põe ponto, arrastar desenha à mão
+  livre, duplo clique/Enter termina, Backspace apaga, Esc cancela). A curva fica num plano pelo centro da peça, de frente
+  para a câmera, e corta a peça inteira na direção do olhar (parede azul na tela). Aberta: as pontas são prolongadas em
+  linha reta e a peça se divide em lado esquerdo/direito (região fechada por um arco longe da peça, `src/geo/curvecut.js`);
+  terminando perto do começo (3% do tamanho), fecha e recorta o miolo. "Suavizar a curva" (Chaikin, 3 passos) vem ligado.
+  Op `curvecut` no worker: prisma da região ∩ peça e peça − prisma; a pintura vai para o lado certo. Conferido no exemplo
+  pintado com uma onda vista de cima: volumes somam exatamente o original (504 320 mm³) e a pintura se divide (864 + 246).
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
   Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
   não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
@@ -102,14 +109,16 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - C1: as alças não giram junto com a vista explodida; a seção amarela é desenhada por cima de tudo (some enquanto o
   plano se move). Animação do corte (o split3mf mostra as metades se afastando) ainda não. Pinos escolhidos valem só
   para a peça em que foram clicados e somem ao trocar a seleção. Em peça muito grande a seção leva ~1 a 2 s.
+- C2: o corte por curva não põe pinos nem grava o número da junta (a face é curva). As pontas da curva seguem a direção
+  do último trecho: numa curva que termina inclinada, o prolongamento sai inclinado (a parede azul mostra onde vai).
+  A curva é sempre "através" na direção do olhar; um corte que muda de direção em profundidade fica para o esboço (C5).
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1 feito):
-1. C2: corte por curva desenhada.
-2. C3: texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
-3. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
-4. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1 e C2 feitos):
+1. C3: texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
+2. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
+3. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
 Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -135,6 +144,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C2: corte por curva desenhada na tela (aberta divide em dois lados, fechada recorta; suavizar; op `curvecut`, `curvecut.js`). 48 testes. C1 conferido na VPS (46/46).
 - 2026-12-14 · PC Usuario-PC (Windows) · C1: alças do plano de corte na tela (seta move, bolinhas inclinam; `cutplane.js`) e pinos "onde eu clicar" na seção (op `section`, largura pela roda, `conn.points` no corte). 46 testes. v0.4.0 conferida na VPS (44/44).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.4.0: Fase B (cores) completa — pincel, região clicada, encaixe entre cores, deitar/organizar por cor, 3MF do Bambu/Orca com pintura, juntar peças num modelo pintado. 44 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · B6: juntar peças num modelo pintado (union guarda a cor por runOriginalID, descarta folhas de volume zero); corrige exportação Bambu que desmontava peças empilhadas. 44 testes. B5 conferido na VPS (40/40).

@@ -44,7 +44,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
 | Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |
-| Corte por curva desenhada / por esboço | 🔜 | C |
+| Corte por curva desenhada / por esboço | ✅ curva desenhada (aberta ou fechada, na direção do olhar); esboço no C5 | v0.5 |
 | Bordas: arredondar / chanfrar (mm) | 🔜 (manifold tem soma de Minkowski) | C |
 | Texto 3D (alto ou baixo relevo, altura e profundidade) | 🔜 (a fonte já existe) | C |
 | Formas: adicionar sólido ou furo | 🔜 | C |
@@ -71,7 +71,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 
 ### v0.5 🔜 Fase C: edição
 1. ✅ Planos de corte arrastáveis na tela e conector "onde eu clicar".
-2. Corte por curva desenhada.
+2. ✅ Corte por curva desenhada.
 3. Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
 4. Montar peças (juntar faces de corte) e soldar em um modelo multicor.
 5. Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
