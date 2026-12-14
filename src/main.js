@@ -1,0 +1,484 @@
+// Interface: liga os botões da tela ao estado, ao visualizador e ao worker de geometria.
+import { Viewer } from './viewer.js';
+import { PRINTERS, loadPrinterChoice, savePrinterChoice } from './printers.js';
+import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE } from './state.js';
+import { loadFile } from './io/load.js';
+import { export3MF, exportSTLZip } from './io/export.js';
+import { run, geom } from './geo/client.js';
+import { bbox, translatePoints } from './geo/mesh.js';
+
+export const VERSION = '0.1.0';
+
+const $ = (id) => document.getElementById(id);
+const viewer = new Viewer($('viewer'));
+$('app-version').textContent = 'v' + VERSION;
+
+// --- Status e "ocupado" -----------------------------------------------------------
+
+function status(msg, isError = false) {
+  const el = $('status');
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+}
+
+async function busy(text, fn) {
+  $('busy').hidden = false;
+  $('busy-text').textContent = text;
+  $('busy-bar').style.width = '0%';
+  const onProgress = (v, t) => {
+    $('busy-bar').style.width = `${Math.round(v * 100)}%`;
+    if (t) $('busy-text').textContent = `${text} (${t})`;
+  };
+  try {
+    return await fn(onProgress);
+  } catch (err) {
+    console.error(err);
+    status(err.message || String(err), true);
+    return undefined;
+  } finally {
+    $('busy').hidden = true;
+  }
+}
+
+// --- Painéis recolhíveis --------------------------------------------------------
+
+document.querySelectorAll('.panel h2').forEach((h) => {
+  h.addEventListener('click', () => h.parentElement.toggleAttribute('data-open'));
+});
+
+// --- Impressora ---------------------------------------------------------------
+
+const printer = loadPrinterChoice();
+const sel = $('printer-select');
+let lastGroup = null;
+let optgroup = null;
+PRINTERS.forEach((p, i) => {
+  if (p.group !== lastGroup) {
+    optgroup = document.createElement('optgroup');
+    optgroup.label = p.group;
+    sel.appendChild(optgroup);
+    lastGroup = p.group;
+  }
+  const o = document.createElement('option');
+  o.value = i;
+  o.textContent = `${p.name} (${p.bed.join('×')})`;
+  optgroup.appendChild(o);
+});
+const idx = PRINTERS.findIndex((p) => p.name === printer.name);
+sel.value = idx >= 0 ? idx : PRINTERS.length - 1;
+
+function showPrinter() {
+  $('bed-x').value = printer.bed[0];
+  $('bed-y').value = printer.bed[1];
+  $('bed-z').value = printer.bed[2];
+  $('bed-margin').value = printer.margin ?? 5;
+  viewer.setBed(printer.bed);
+  renderParts();
+}
+sel.addEventListener('change', () => {
+  const p = PRINTERS[+sel.value];
+  printer.name = p.name;
+  printer.bed = p.bed.slice();
+  savePrinterChoice(printer);
+  showPrinter();
+});
+['bed-x', 'bed-y', 'bed-z', 'bed-margin'].forEach((id) => {
+  $(id).addEventListener('change', () => {
+    printer.bed = [+$('bed-x').value || 220, +$('bed-y').value || 220, +$('bed-z').value || 250];
+    printer.margin = Math.max(0, +$('bed-margin').value || 0);
+    const custom = PRINTERS.findIndex((p) => p.custom);
+    const match = PRINTERS.findIndex((p) => p.name === printer.name && p.bed.join() === printer.bed.join());
+    if (match < 0) { printer.name = PRINTERS[custom].name; sel.value = custom; }
+    savePrinterChoice(printer);
+    viewer.setBed(printer.bed);
+    renderParts();
+  });
+});
+
+// --- Abrir arquivos ---------------------------------------------------------------
+
+/** Coloca o conjunto de peças centralizado na mesa e apoiado em Z=0. */
+function placeOnBed(parts) {
+  let min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) {
+    const b = bbox(p.positions);
+    for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
+  }
+  const dx = -(min[0] + max[0]) / 2, dy = -(min[1] + max[1]) / 2, dz = -min[2];
+  return parts.map((p) => ({
+    ...p,
+    positions: translatePoints(p.positions, dx, dy, dz),
+    paint: p.paint ? { tris: translatePoints(p.paint.tris, dx, dy, dz), fil: p.paint.fil } : null,
+  }));
+}
+
+async function openFiles(files) {
+  for (const file of files) {
+    await busy(`Abrindo ${file.name}`, async () => {
+      const loaded = await loadFile(file);
+      const maxFil = Math.max(...loaded.parts.map((p) => Math.max(p.filament, ...(p.paint ? p.paint.fil : [1]))));
+      let filaments = ensureFilaments(maxFil);
+      if (loaded.colors) {
+        filaments = filaments.map((f, i) => ({ color: loaded.colors[i] || f.color }));
+        while (filaments.length < loaded.colors.length) filaments.push({ color: loaded.colors[filaments.length] });
+      }
+      // Valida cada peça no worker (malha fechada) e usa a malha limpa devolvida
+      const parts = [];
+      const problems = [];
+      for (const p of placeOnBed(loaded.parts)) {
+        try {
+          const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices } });
+          parts.push(makePart({ ...p, ...v.mesh }));
+        } catch (err) {
+          problems.push(p.name);
+          parts.push(makePart(p));
+        }
+      }
+      const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
+      state.selected.clear();
+      commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : loaded.parts[0]?.name || file.name });
+      viewer.frame(state.parts);
+      const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
+      status(problems.length
+        ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
+        : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`, problems.length > 0);
+    });
+  }
+}
+
+$('file-input').addEventListener('change', (e) => { openFiles([...e.target.files]); e.target.value = ''; });
+const dz = $('dropzone');
+['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, () => dz.classList.remove('drag')));
+dz.addEventListener('drop', (e) => { e.preventDefault(); openFiles([...e.dataTransfer.files]); });
+document.body.addEventListener('dragover', (e) => e.preventDefault());
+document.body.addEventListener('drop', (e) => { e.preventDefault(); if (e.target !== dz) openFiles([...e.dataTransfer.files]); });
+
+$('btn-example').addEventListener('click', () => busy('Gerando exemplo', async () => {
+  const ex = await run('example');
+  state.selected.clear();
+  commit({
+    parts: placeOnBed([{ ...ex, name: 'Exemplo', filament: 1 }]).map(makePart),
+    filaments: [{ color: '#f2f2f2' }, { color: '#f28c28' }, { color: '#2f6fde' }],
+    name: 'exemplo',
+  });
+  viewer.frame(state.parts);
+  status('Exemplo carregado: 200 mm de comprimento e 3 cores. Teste "Ajustar à impressora" e "Dividir por cor".');
+}));
+
+// --- Lista de peças ---------------------------------------------------------------
+
+function fits(part) {
+  const s = bbox(part.positions).size;
+  const m = (printer.margin ?? 5) * 2;
+  const [bx, by, bz] = printer.bed.map((v) => v - m);
+  return s[2] <= bz && ((s[0] <= bx && s[1] <= by) || (s[0] <= by && s[1] <= bx));
+}
+
+function renderParts() {
+  const ul = $('part-list');
+  ul.innerHTML = '';
+  if (!state.parts.length) {
+    ul.innerHTML = '<li class="empty">Nenhuma peça ainda.</li>';
+  }
+  for (const part of state.parts) {
+    const li = document.createElement('li');
+    li.classList.toggle('selected', state.selected.has(part.id));
+    const s = bbox(part.positions).size.map((v) => v.toFixed(0)).join('×');
+    const ok = fits(part);
+    const colors = part.paint ? [...new Set(part.paint.fil)] : [part.filament];
+    const swatch = colors.length > 1
+      ? `linear-gradient(135deg, ${colors.map((f) => state.filaments[f - 1]?.color || '#ccc').join(',')})`
+      : state.filaments[part.filament - 1]?.color || '#ccc';
+    li.innerHTML = `
+      <span class="swatch" style="background:${swatch}"></span>
+      <span class="name" title="${s} mm">${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
+      <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
+      <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
+    li.addEventListener('click', (e) => {
+      const act = e.target.dataset.act;
+      if (act === 'eye') { part.hidden = !part.hidden; touch(); return; }
+      if (act === 'repair') { repairPart(part); return; }
+      pick(part.id, e.ctrlKey || e.metaKey || e.shiftKey);
+    });
+    ul.appendChild(li);
+  }
+}
+
+const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function pick(id, additive) {
+  if (id == null) { if (!additive) state.selected.clear(); touch(); return; }
+  if (additive) {
+    if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+  } else {
+    const only = state.selected.size === 1 && state.selected.has(id);
+    state.selected.clear();
+    if (!only) state.selected.add(id);
+  }
+  touch();
+}
+viewer.onPick(pick);
+
+$('btn-select-all').addEventListener('click', () => {
+  const all = state.selected.size === state.parts.length;
+  state.selected.clear();
+  if (!all) state.parts.forEach((p) => state.selected.add(p.id));
+  touch();
+});
+
+$('btn-delete').addEventListener('click', () => {
+  if (!state.selected.size) return status('Selecione as peças que quer excluir.', true);
+  commit({ parts: state.parts.filter((p) => !state.selected.has(p.id)) });
+});
+
+$('explode').addEventListener('input', (e) => viewer.setExplode((+e.target.value / 100) * 1.5));
+
+/** Troca as peças `olds` pelas `news`, na mesma posição da lista. */
+function replaceParts(olds, news) {
+  const oldIds = new Set(olds.map((p) => p.id));
+  const out = [];
+  let inserted = false;
+  for (const p of state.parts) {
+    if (oldIds.has(p.id)) {
+      if (!inserted) { out.push(...news); inserted = true; }
+    } else out.push(p);
+  }
+  state.selected.clear();
+  news.filter((p) => !p.name.includes('pino')).forEach((p) => state.selected.add(p.id));
+  commit({ parts: out });
+}
+
+function needSelection(min = 1) {
+  const parts = selectedParts();
+  if (parts.length < min) {
+    status(min > 1 ? `Selecione pelo menos ${min} peças (Ctrl+clique).` : 'Selecione uma peça (clique nela ou na lista).', true);
+    return null;
+  }
+  return parts;
+}
+
+$('btn-union').addEventListener('click', () => {
+  const parts = needSelection(2);
+  if (!parts) return;
+  busy('Unindo peças', async () => {
+    const r = await run('union', { parts: parts.map(geom) });
+    replaceParts(parts, [makePart({ ...r, name: parts[0].name, filament: parts[0].filament })]);
+    status(`${parts.length} peças unidas.`);
+  });
+});
+
+$('btn-decompose').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  busy('Separando partes soltas', async () => {
+    const news = [];
+    for (const part of parts) {
+      const r = await run('decompose', { part: geom(part) });
+      if (!r.length) { news.push(part); continue; }
+      news.push(...r.map((x) => makePart({ ...x, name: `${part.name}.${x.suffix}`, filament: part.filament })));
+    }
+    replaceParts(parts, news);
+    status(`Resultado: ${news.length} peça(s).`);
+  });
+});
+
+function repairPart(part) {
+  busy('Reparando malha', async () => {
+    const r = await run('repair', { part: geom(part) });
+    replaceParts([part], [makePart({ ...r, name: part.name, filament: part.filament })]);
+    status('Malha reparada: agora é uma malha fechada.');
+  });
+}
+
+// --- Corte manual -----------------------------------------------------------------
+
+let cutAxis = 2;
+const cutInfo = () => {
+  const parts = selectedParts();
+  if (!parts.length) return null;
+  const b = bbox(parts[0].positions);
+  const a = (+$('cut-tilt-a').value * Math.PI) / 180;
+  const bb = (+$('cut-tilt-b').value * Math.PI) / 180;
+  // normal base no eixo escolhido, inclinada pelos dois ângulos nos outros eixos
+  const n = [0, 0, 0];
+  n[cutAxis] = 1;
+  const o1 = (cutAxis + 1) % 3, o2 = (cutAxis + 2) % 3;
+  n[o1] = Math.tan(a);
+  n[o2] = Math.tan(bb);
+  const len = Math.hypot(...n);
+  const normal = n.map((v) => v / len);
+  const center = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+  const t = +$('cut-pos').value / 1000;
+  const point = center.slice();
+  point[cutAxis] = b.min[cutAxis] + (b.max[cutAxis] - b.min[cutAxis]) * t;
+  const offset = normal[0] * point[0] + normal[1] * point[1] + normal[2] * point[2];
+  return { normal, offset, center, size: Math.max(...b.size) * 1.3, mm: point[cutAxis], part: parts[0] };
+};
+
+function updateCutPreview() {
+  const info = cutInfo();
+  if (info) $('cut-mm').value = info.mm.toFixed(1);
+  const show = info && $('cut-preview').checked && $('cut-preview').closest('.panel').hasAttribute('data-open');
+  viewer.setCutPlane(show ? info : null);
+}
+document.querySelectorAll('#cut-axis button').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('#cut-axis button').forEach((x) => x.classList.toggle('active', x === btn));
+  cutAxis = +btn.dataset.axis;
+  updateCutPreview();
+}));
+['cut-pos', 'cut-tilt-a', 'cut-tilt-b', 'cut-preview'].forEach((id) => $(id).addEventListener('input', updateCutPreview));
+$('cut-mm').addEventListener('change', () => {
+  const parts = selectedParts();
+  if (!parts.length) return;
+  const b = bbox(parts[0].positions);
+  const t = (+$('cut-mm').value - b.min[cutAxis]) / (b.max[cutAxis] - b.min[cutAxis] || 1);
+  $('cut-pos').value = Math.round(Math.min(1, Math.max(0, t)) * 1000);
+  updateCutPreview();
+});
+document.querySelectorAll('.panel h2').forEach((h) => h.addEventListener('click', updateCutPreview));
+
+function connSettings() {
+  return {
+    enabled: $('conn-enabled').checked,
+    mode: $('conn-mode').value,
+    diameter: Math.max(1, +$('conn-diam').value || 5),
+    length: Math.max(2, +$('conn-len').value || 12),
+    tolerance: Math.max(0, +$('conn-tol').value || 0),
+    wall: Math.max(0.5, +$('conn-wall').value || 2),
+  };
+}
+
+const toPart = (x, base) => makePart({
+  ...x,
+  name: `${base.name}.${x.suffix}`,
+  filament: x.filament ?? base.filament,
+});
+
+$('btn-cut').addEventListener('click', () => {
+  const info = cutInfo();
+  if (!info) return status('Selecione uma peça para cortar.', true);
+  busy('Cortando', async () => {
+    const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn: connSettings() });
+    replaceParts([info.part], r.map((x) => toPart(x, info.part)));
+    status(`Corte feito: ${r.length} peça(s).`);
+    updateCutPreview();
+  });
+});
+
+// --- Ajustar à impressora ---------------------------------------------------------
+
+$('btn-fit').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  busy('Ajustando à impressora', async (onProgress) => {
+    const news = [];
+    let changed = 0;
+    for (const part of parts) {
+      const r = await run('fit', {
+        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn: connSettings(),
+      }, onProgress);
+      if (!r.parts.length) { news.push(part); continue; }
+      changed++;
+      news.push(...r.parts.map((x) => toPart(x, part)));
+    }
+    if (!changed) return status('As peças selecionadas já cabem na mesa.');
+    replaceParts(parts, news);
+    status(`Pronto: ${news.length} peça(s). Use "Vista explodida" para conferir os cortes.`);
+  });
+});
+
+// --- Dividir por cor --------------------------------------------------------------
+
+$('btn-colorsplit').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const painted = parts.filter((p) => p.paint);
+  if (!painted.length) return status('As peças selecionadas não têm pintura. Pinte no slicer e salve o projeto 3MF.', true);
+  busy('Dividindo por cor', async (onProgress) => {
+    const news = [];
+    for (const part of parts) {
+      if (!part.paint) { news.push(part); continue; }
+      const r = await run('colorsplit', { part: geom(part), depth: Math.max(0.2, +$('color-depth').value || 1.5) }, onProgress);
+      news.push(...r.map((x) => toPart(x, part)));
+    }
+    replaceParts(parts, news);
+    status(`Dividido em ${news.length} peça(s), uma por cor.`);
+  });
+});
+
+// --- Filamentos -------------------------------------------------------------------
+
+function renderFilaments() {
+  const ul = $('filament-list');
+  ul.innerHTML = '';
+  state.filaments.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<input type="color" value="${f.color}"><span>Filamento ${i + 1}</span><button title="Remover">×</button>`;
+    li.querySelector('input').addEventListener('change', (e) => {
+      const fil = state.filaments.map((x) => ({ ...x }));
+      fil[i].color = e.target.value;
+      commit({ filaments: fil });
+    });
+    const del = li.querySelector('button');
+    const inUse = state.parts.some((p) => p.filament === i + 1 || (p.paint && p.paint.fil.includes(i + 1)));
+    del.disabled = inUse || i < state.filaments.length - 1;
+    del.title = inUse ? 'Em uso' : 'Remover';
+    del.addEventListener('click', () => commit({ filaments: state.filaments.slice(0, -1) }));
+    ul.appendChild(li);
+  });
+}
+$('btn-add-filament').addEventListener('click', () => {
+  commit({ filaments: [...state.filaments, { color: PALETTE[state.filaments.length % PALETTE.length] }] });
+});
+
+// --- Exportar ---------------------------------------------------------------------
+
+function exportList() {
+  const list = $('export-only-selected').checked ? state.parts.filter((p) => state.selected.has(p.id)) : state.parts.filter((p) => !p.hidden);
+  if (!list.length) status('Nada para exportar.', true);
+  return list;
+}
+$('btn-export-3mf').addEventListener('click', () => {
+  const list = exportList();
+  if (!list.length) return;
+  const plates = export3MF(list, state.filaments, printer.bed.map((v) => v - (printer.margin ?? 5) * 2), state.name);
+  status(`3MF gerado com ${list.length} peça(s)${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.`);
+});
+$('btn-export-stl').addEventListener('click', () => {
+  const list = exportList();
+  if (!list.length) return;
+  exportSTLZip(list, state.name);
+  status(`${list.length} STL(s) compactados em .zip.`);
+});
+
+// --- Desfazer / refazer ---------------------------------------------------------
+
+$('btn-undo').addEventListener('click', () => undo());
+$('btn-redo').addEventListener('click', () => redo());
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (e.key === 'Delete') $('btn-delete').click();
+});
+
+// --- Atualização geral ------------------------------------------------------------
+
+onChange(() => {
+  viewer.setParts(state.parts, state.filaments, state.selected);
+  renderParts();
+  renderFilaments();
+  updateCutPreview();
+  $('btn-undo').disabled = !canUndo();
+  $('btn-redo').disabled = !canRedo();
+  const info = state.parts.filter((p) => state.selected.has(p.id));
+  $('overlay-info').textContent = info.length === 1
+    ? `${info[0].name}\n${bbox(info[0].positions).size.map((v) => v.toFixed(1)).join(' × ')} mm`
+    : info.length > 1 ? `${info.length} peças selecionadas` : '';
+});
+
+showPrinter();
+touch();
+viewer.frame();

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parte3D: dividir modelos 3D para impressão</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Parte3D <span class="version" id="app-version"></span></div>
+    <div class="topbar-actions">
+      <button id="btn-undo" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
+      <button id="btn-redo" title="Refazer (Ctrl+Y)">↷ Refazer</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar" id="sidebar">
+
+      <section class="panel" data-open>
+        <h2>1. Arquivo</h2>
+        <div class="panel-body">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="file-input" accept=".stl,.3mf,.obj" multiple hidden>
+            <strong>Abrir STL, 3MF ou OBJ</strong>
+            <span>ou arraste o arquivo para cá</span>
+          </label>
+          <button id="btn-example" class="ghost">Carregar exemplo</button>
+        </div>
+      </section>
+
+      <section class="panel" data-open>
+        <h2>2. Impressora</h2>
+        <div class="panel-body">
+          <select id="printer-select"></select>
+          <div class="row3">
+            <label>X <input type="number" id="bed-x" min="10" step="1"></label>
+            <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
+            <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
+          </div>
+          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
+        </div>
+      </section>
+
+      <section class="panel" data-open>
+        <h2>3. Peças</h2>
+        <div class="panel-body">
+          <ul id="part-list" class="part-list"></ul>
+          <div class="btn-row">
+            <button id="btn-select-all" class="ghost">Selecionar todas</button>
+            <button id="btn-delete" class="ghost danger">Excluir</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-union" class="ghost" title="Une as peças selecionadas em uma só">Unir</button>
+            <button id="btn-decompose" class="ghost" title="Separa partes soltas em peças diferentes">Separar soltas</button>
+          </div>
+          <label class="inline">Vista explodida <input type="range" id="explode" min="0" max="100" value="0"></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Corte manual</h2>
+        <div class="panel-body">
+          <div class="seg" id="cut-axis">
+            <button data-axis="0">X</button><button data-axis="1">Y</button><button data-axis="2" class="active">Z</button>
+          </div>
+          <label>Posição <input type="range" id="cut-pos" min="0" max="1000" value="500"></label>
+          <label class="inline">em mm <input type="number" id="cut-mm" step="0.1"></label>
+          <label>Inclinação A <input type="range" id="cut-tilt-a" min="-60" max="60" value="0"></label>
+          <label>Inclinação B <input type="range" id="cut-tilt-b" min="-60" max="60" value="0"></label>
+          <label class="check"><input type="checkbox" id="cut-preview" checked> Mostrar plano</label>
+          <button id="btn-cut" class="primary">Cortar peça selecionada</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Ajustar à impressora</h2>
+        <div class="panel-body">
+          <p class="hint">Corta a peça em blocos que caibam na mesa escolhida acima (descontando a margem).</p>
+          <label class="check"><input type="checkbox" id="fit-rotate" checked> Testar girar 90° na mesa</label>
+          <button id="btn-fit" class="primary">Ajustar peças selecionadas</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Conectores (pinos)</h2>
+        <div class="panel-body">
+          <p class="hint">Usados no corte manual e no ajuste à impressora.</p>
+          <label class="check"><input type="checkbox" id="conn-enabled"> Adicionar pinos nos cortes</label>
+          <select id="conn-mode">
+            <option value="separate">Pino solto + furo dos dois lados</option>
+            <option value="fixed">Pino fixo em um lado + furo no outro</option>
+          </select>
+          <div class="row3">
+            <label>Ø pino <input type="number" id="conn-diam" value="5" min="1" step="0.5"></label>
+            <label>Compr. <input type="number" id="conn-len" value="12" min="2" step="1"></label>
+            <label>Folga <input type="number" id="conn-tol" value="0.2" min="0" step="0.05"></label>
+          </div>
+          <label class="inline">Parede mínima (mm) <input type="number" id="conn-wall" value="2" min="0.5" step="0.5"></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Dividir por cor</h2>
+        <div class="panel-body">
+          <p class="hint">Lê a pintura feita no Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge (3MF), as cores do 3MF e os materiais do OBJ. Cada cor vira uma peça.</p>
+          <label class="inline">Profundidade da cor (mm) <input type="number" id="color-depth" value="1.5" min="0.2" step="0.1"></label>
+          <button id="btn-colorsplit" class="primary">Dividir peças selecionadas</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Filamentos</h2>
+        <div class="panel-body">
+          <ul id="filament-list" class="filament-list"></ul>
+          <button id="btn-add-filament" class="ghost">+ Filamento</button>
+        </div>
+      </section>
+
+      <section class="panel" data-open>
+        <h2>Exportar</h2>
+        <div class="panel-body">
+          <label class="check"><input type="checkbox" id="export-only-selected"> Só as peças selecionadas</label>
+          <div class="btn-row">
+            <button id="btn-export-3mf" class="primary">Baixar 3MF</button>
+            <button id="btn-export-stl" class="ghost">Baixar STLs (.zip)</button>
+          </div>
+          <p class="hint">O 3MF sai com as peças distribuídas pela mesa e com a cor de cada filamento.</p>
+        </div>
+      </section>
+    </aside>
+
+    <section class="viewport">
+      <div id="viewer"></div>
+      <div class="overlay-info" id="overlay-info"></div>
+      <div class="busy" id="busy" hidden>
+        <div class="spinner"></div>
+        <div id="busy-text">Processando…</div>
+        <div class="progress"><div id="busy-bar"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar" id="status">Pronto. Abra um arquivo para começar.</footer>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

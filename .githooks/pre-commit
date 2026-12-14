@@ -1,0 +1,15 @@
+#!/bin/sh
+# Exige que o HANDOFF.md seja atualizado em todo commit (ver CLAUDE.md e docs/FLUXO-GIT.md).
+# Para pular de propósito: SKIP_HANDOFF=1 git commit ...
+if [ "$SKIP_HANDOFF" = "1" ]; then
+  exit 0
+fi
+if ! git diff --cached --name-only | grep -qx "HANDOFF.md"; then
+  echo ""
+  echo "✖ Commit recusado: o HANDOFF.md não foi atualizado neste commit."
+  echo "  Atualize 'Estado atual', 'Próximos passos' e 'Histórico de sessões' e rode: git add HANDOFF.md"
+  echo "  (Para um commit trivial: SKIP_HANDOFF=1 git commit ...)"
+  echo ""
+  exit 1
+fi
+exit 0

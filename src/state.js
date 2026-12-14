@@ -1,0 +1,85 @@
+// Estado da aplicação + histórico (desfazer/refazer).
+// As peças são imutáveis: cada operação cria peças novas, então o histórico
+// guarda só referências (barato em memória).
+
+export const PALETTE = [
+  '#f2f2f2', '#f28c28', '#2f6fde', '#d93b3b', '#3fb950', '#2b2b2b', '#f5d90a', '#9b59b6',
+  '#00a6a6', '#ff6fb5', '#8b5a2b', '#9aa1b1', '#7bd88f', '#ffb15e', '#5ac8fa', '#c0392b',
+];
+
+let nextId = 1;
+
+export function makePart(data) {
+  return {
+    id: nextId++,
+    name: data.name || 'Peça',
+    positions: data.positions,
+    indices: data.indices,
+    filament: data.filament || 1,
+    paint: data.paint || null,
+    hidden: false,
+  };
+}
+
+export const state = {
+  name: 'modelo',
+  parts: [],
+  filaments: PALETTE.slice(0, 4).map((color) => ({ color })),
+  selected: new Set(),
+};
+
+const past = [];
+const future = [];
+const listeners = new Set();
+
+export const onChange = (fn) => listeners.add(fn);
+const emit = () => listeners.forEach((fn) => fn(state));
+
+const snapshot = () => ({ parts: state.parts, filaments: state.filaments.map((f) => ({ ...f })), name: state.name });
+
+/** Aplica uma mudança registrando no histórico. */
+export function commit(change) {
+  past.push(snapshot());
+  if (past.length > 50) past.shift();
+  future.length = 0;
+  Object.assign(state, change);
+  const ids = new Set(state.parts.map((p) => p.id));
+  for (const id of [...state.selected]) if (!ids.has(id)) state.selected.delete(id);
+  emit();
+}
+
+/** Mudança sem histórico (seleção, visibilidade). */
+export function touch() { emit(); }
+
+export function undo() {
+  if (!past.length) return false;
+  future.push(snapshot());
+  Object.assign(state, past.pop());
+  emit();
+  return true;
+}
+
+export function redo() {
+  if (!future.length) return false;
+  past.push(snapshot());
+  Object.assign(state, future.pop());
+  emit();
+  return true;
+}
+
+export const canUndo = () => past.length > 0;
+export const canRedo = () => future.length > 0;
+
+/** Garante que existam filamentos até o número n. */
+export function ensureFilaments(n) {
+  const fil = state.filaments.slice();
+  while (fil.length < n) fil.push({ color: PALETTE[fil.length % PALETTE.length] });
+  return fil;
+}
+
+export function selectedParts() {
+  const sel = state.parts.filter((p) => state.selected.has(p.id));
+  if (sel.length) return sel;
+  const visible = state.parts.filter((p) => !p.hidden);
+  return visible.length === 1 ? visible : [];
+}

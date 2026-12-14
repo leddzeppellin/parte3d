@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Parte3D: testes</title>
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js" } }
+  </script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #15171c; color: #e6e8ee; padding: 20px; }
+    .ok { color: #3fb950; } .fail { color: #e5534b; } pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Testes do Parte3D</h1>
+  <p>Abra pelo servidor local (tools/serve.ps1) em <code>/tests/</code>. O resumo fica em <code>window.__results</code>.</p>
+  <div id="out"></div>
+  <script type="module" src="./tests.js"></script>
+</body>
+</html>

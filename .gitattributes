@@ -1,0 +1,12 @@
+# Finais de linha consistentes entre Windows e Mac
+* text=auto eol=lf
+*.ps1 text eol=crlf
+.githooks/* text eol=lf
+*.sh text eol=lf
+
+# Arquivos 3D são binários (sem diff nem conversão)
+*.stl binary
+*.3mf binary
+*.obj -diff
+*.png binary
+*.jpg binary

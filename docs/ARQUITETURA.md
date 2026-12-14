@@ -1,0 +1,70 @@
+# Arquitetura
+
+## Visão geral
+
+```
+index.html ── src/main.js ──┬── src/state.js        peças, filamentos, seleção, histórico
+                            ├── src/viewer.js       cena three.js (Z para cima)
+                            ├── src/printers.js     perfis de impressora
+                            ├── src/io/load.js      STL / OBJ  ─┐
+                            │   src/io/threemf.js   3MF        ─┼─ src/io/paint.js (pintura do slicer)
+                            ├── src/io/export.js    3MF / STL / zip
+                            └── src/geo/client.js ──(postMessage)──▶ src/geo/worker.js ── manifold-3d (WASM)
+                                                                      src/geo/mesh.js (utilitários sem dependência)
+```
+
+- **Sem build.** Os módulos são carregados direto pelo navegador. `index.html` tem um *import map* para `three`,
+  `three/addons/` e `fflate`. O worker não enxerga o import map, então usa URLs completas.
+- **Worker de geometria.** Toda operação pesada roda em `worker.js`, para a tela não travar. O worker é sem estado:
+  recebe a malha, devolve malhas novas. A memória do WASM é liberada no fim de cada operação (`track()` +
+  `withCleanup()`).
+
+## Modelo de dados
+
+```js
+peça = {
+  id, name, hidden,
+  positions: Float32Array,   // x,y,z por vértice (mm)
+  indices:   Uint32Array,    // 3 por triângulo
+  filament:  1..N,           // filamento principal
+  paint: null | {            // "pele" colorida da superfície, independente da topologia
+    tris: Float32Array,      // 9 números por triângulo
+    fil:  Uint8Array,        // filamento de cada triângulo
+  },
+}
+```
+
+A **pintura é uma cópia da superfície** (subdividida como o slicer gravou), separada da malha. Assim, a malha pode
+ser refeita pelo manifold (que renumera tudo) sem perder as cores. Em cortes, a pintura é filtrada pelo lado do
+plano (centroide de cada triângulo).
+
+As peças são **imutáveis**: operações criam peças novas e chamam `commit()`, que guarda o estado anterior no histórico
+(até 50 passos). Desfazer é só trocar a lista de peças.
+
+## Operações do worker
+
+| op | entrada | saída |
+|---|---|---|
+| `validate` | malha | malha limpa, volume |
+| `repair` | peça | malha soldada (tolerância 0,01 mm) |
+| `cut` | peça, normal, offset, conectores | 2 metades + pinos |
+| `fit` | peça, mesa, margem, girar?, conectores | blocos + pinos, contagem por eixo |
+| `colorsplit` | peça pintada, profundidade | 1 peça por filamento |
+| `union` | peças | 1 peça |
+| `decompose` | peça | partes soltas |
+| `example` | (nada) | peça de demonstração pintada |
+
+### Conectores
+A seção do corte é obtida girando a peça para que a normal do plano vire o eixo Z e usando `slice()`.
+A seção é recuada (`offset` negativo) em *raio + folga + parede*; o que sobra são as regiões onde cabe um pino.
+Em cada ilha: 1 pino perto do centro, ou 2 pinos afastados se a ilha for grande (evita que a peça gire).
+
+### Dividir por cor
+Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de
+0,05 mm para fora até *profundidade* para dentro. A união dos prismas é intersectada com o modelo e subtraída das
+cores já atribuídas. O corpo é o modelo menos todas as cores. A soma dos volumes é igual à do modelo (há teste).
+
+## Testes
+`tests/index.html` roda no navegador (pelo servidor local). Cobre a decodificação da pintura (ida e volta),
+a leitura de 3MF (Bambu com componentes, modificadores, basematerials, unidades), as operações do worker e a
+exportação 3MF/STL.

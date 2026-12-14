@@ -1,0 +1,171 @@
+// Utilitários de malha sem dependências (usados na página e no worker).
+//
+// Malha:   { positions: Float32Array (x,y,z...), indices: Uint32Array (a,b,c...) }
+// Pintura: { tris: Float32Array (9 números por triângulo), fil: Uint8Array (filamento 1..N) }
+//          É uma cópia colorida da superfície, independente da topologia da malha.
+
+/** Junta vértices repetidos (ex.: STL) usando uma grade de tolerância. */
+export function weld(flatPositions, tol = 1e-4) {
+  const map = new Map();
+  const out = [];
+  const tris = flatPositions.length / 9;
+  const indices = [];
+  const inv = 1 / tol;
+  for (let i = 0; i < flatPositions.length; i += 3) {
+    const x = flatPositions[i], y = flatPositions[i + 1], z = flatPositions[i + 2];
+    const key = `${Math.round(x * inv)}_${Math.round(y * inv)}_${Math.round(z * inv)}`;
+    let idx = map.get(key);
+    if (idx === undefined) {
+      idx = out.length / 3;
+      out.push(x, y, z);
+      map.set(key, idx);
+    }
+    indices.push(idx);
+  }
+  return cleanTriangles({ positions: new Float32Array(out), indices: new Uint32Array(indices) }, tris);
+}
+
+/** Remove triângulos degenerados (vértices repetidos) e triângulos duplicados. */
+export function cleanTriangles(mesh) {
+  const { indices } = mesh;
+  const seen = new Set();
+  const keep = [];
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t], b = indices[t + 1], c = indices[t + 2];
+    if (a === b || b === c || a === c) continue;
+    const s = [a, b, c].sort((p, q) => p - q).join('_');
+    if (seen.has(s)) continue;
+    seen.add(s);
+    keep.push(a, b, c);
+  }
+  return { positions: mesh.positions, indices: new Uint32Array(keep) };
+}
+
+/** Expande a malha indexada para uma lista plana de triângulos (9 números cada). */
+export function toFlat(mesh) {
+  const { positions: p, indices: ix } = mesh;
+  const out = new Float32Array(ix.length * 3);
+  for (let i = 0; i < ix.length; i++) {
+    out[i * 3] = p[ix[i] * 3];
+    out[i * 3 + 1] = p[ix[i] * 3 + 1];
+    out[i * 3 + 2] = p[ix[i] * 3 + 2];
+  }
+  return out;
+}
+
+export function bbox(positions) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const v = positions[i + k];
+      if (v < min[k]) min[k] = v;
+      if (v > max[k]) max[k] = v;
+    }
+  }
+  return { min, max, size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]] };
+}
+
+/** Aplica uma matriz 4x4 (coluna-maior, como no three.js) a uma lista plana de pontos. */
+export function transformPoints(arr, m) {
+  const out = new Float32Array(arr.length);
+  for (let i = 0; i < arr.length; i += 3) {
+    const x = arr[i], y = arr[i + 1], z = arr[i + 2];
+    out[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    out[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    out[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+  }
+  return out;
+}
+
+export function translatePoints(arr, dx, dy, dz) {
+  const out = new Float32Array(arr.length);
+  for (let i = 0; i < arr.length; i += 3) {
+    out[i] = arr[i] + dx;
+    out[i + 1] = arr[i + 1] + dy;
+    out[i + 2] = arr[i + 2] + dz;
+  }
+  return out;
+}
+
+/** Determinante negativo = espelhamento; nesse caso a ordem dos triângulos precisa inverter. */
+export function isMirror(m) {
+  const det = m[0] * (m[5] * m[10] - m[9] * m[6])
+    - m[4] * (m[1] * m[10] - m[9] * m[2])
+    + m[8] * (m[1] * m[6] - m[5] * m[2]);
+  return det < 0;
+}
+
+export function flipIndices(indices) {
+  const out = new Uint32Array(indices.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    out[i] = indices[i];
+    out[i + 1] = indices[i + 2];
+    out[i + 2] = indices[i + 1];
+  }
+  return out;
+}
+
+export function flipTris(tris) {
+  const out = new Float32Array(tris.length);
+  for (let i = 0; i < tris.length; i += 9) {
+    out.set(tris.subarray(i, i + 3), i);
+    out.set(tris.subarray(i + 6, i + 9), i + 3);
+    out.set(tris.subarray(i + 3, i + 6), i + 6);
+  }
+  return out;
+}
+
+/** Junta várias pinturas em uma. */
+export function concatPaint(list) {
+  const valid = list.filter(Boolean);
+  if (!valid.length) return null;
+  const n = valid.reduce((s, p) => s + p.fil.length, 0);
+  const tris = new Float32Array(n * 9);
+  const fil = new Uint8Array(n);
+  let o = 0;
+  for (const p of valid) {
+    tris.set(p.tris, o * 9);
+    fil.set(p.fil, o);
+    o += p.fil.length;
+  }
+  return { tris, fil };
+}
+
+/** Filtra os triângulos de pintura por uma função do centroide. */
+export function filterPaint(paint, keep) {
+  if (!paint) return null;
+  const idx = [];
+  const t = paint.tris;
+  for (let i = 0; i < paint.fil.length; i++) {
+    const o = i * 9;
+    const cx = (t[o] + t[o + 3] + t[o + 6]) / 3;
+    const cy = (t[o + 1] + t[o + 4] + t[o + 7]) / 3;
+    const cz = (t[o + 2] + t[o + 5] + t[o + 8]) / 3;
+    if (keep(cx, cy, cz)) idx.push(i);
+  }
+  if (!idx.length) return null;
+  const tris = new Float32Array(idx.length * 9);
+  const fil = new Uint8Array(idx.length);
+  idx.forEach((i, k) => {
+    tris.set(t.subarray(i * 9, i * 9 + 9), k * 9);
+    fil[k] = paint.fil[i];
+  });
+  return { tris, fil };
+}
+
+/** Lista de filamentos presentes na pintura, com a área de cada um. */
+export function paintAreas(paint) {
+  const areas = new Map();
+  if (!paint) return areas;
+  const t = paint.tris;
+  for (let i = 0; i < paint.fil.length; i++) {
+    const o = i * 9;
+    const ux = t[o + 3] - t[o], uy = t[o + 4] - t[o + 1], uz = t[o + 5] - t[o + 2];
+    const vx = t[o + 6] - t[o], vy = t[o + 7] - t[o + 1], vz = t[o + 8] - t[o + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    const a = Math.sqrt(cx * cx + cy * cy + cz * cz) / 2;
+    areas.set(paint.fil[i], (areas.get(paint.fil[i]) || 0) + a);
+  }
+  return areas;
+}

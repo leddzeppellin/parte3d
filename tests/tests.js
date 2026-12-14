@@ -1,0 +1,223 @@
+// Testes que rodam no navegador. Cada teste lança erro se falhar.
+import { decodePaint, encodePaint } from '../src/io/paint.js';
+import { load3MF } from '../src/io/threemf.js';
+import { run } from '../src/geo/client.js';
+import { build3MF, toSTL } from '../src/io/export.js';
+import { zipSync, strToU8 } from 'fflate';
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+const assert = (cond, msg) => { if (!cond) throw new Error(msg || 'falhou'); };
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
+
+const area = (p0, p1, p2) => {
+  const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+  const v = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+  return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+};
+const A = [0, 0, 0], B = [10, 0, 0], C = [0, 10, 0];
+const decode = (hex) => {
+  const out = [];
+  decodePaint(hex, A, B, C, (p0, p1, p2, s) => out.push({ p: [p0, p1, p2], s }));
+  return out;
+};
+
+// --- Pintura ---------------------------------------------------------------------
+
+test('folha simples: estados 0, 1 e 2', () => {
+  assert(decode('0')[0].s === 0);
+  assert(decode('4')[0].s === 1, 'estado 1 = "4"');
+  assert(decode('8')[0].s === 2, 'estado 2 = "8"');
+});
+
+test('estado estendido 3..16 e 17+', () => {
+  for (const s of [3, 5, 16, 17, 40, 255]) {
+    const hex = encodePaint({ state: s });
+    const d = decode(hex);
+    assert(d.length === 1 && d[0].s === s, `estado ${s} -> ${hex} -> ${d[0]?.s}`);
+  }
+});
+
+test('ida e volta: árvores com 1, 2 e 3 lados divididos', () => {
+  const trees = [
+    { sides: 1, special: 0, children: [{ state: 1 }, { state: 2 }] },
+    { sides: 1, special: 2, children: [{ state: 3 }, { state: 0 }] },
+    { sides: 2, special: 1, children: [{ state: 1 }, { state: 2 }, { state: 4 }] },
+    { sides: 3, special: 0, children: [{ state: 1 }, { sides: 1, special: 1, children: [{ state: 5 }, { state: 2 }] }, { state: 0 }, { state: 7 }] },
+  ];
+  for (const t of trees) {
+    const hex = encodePaint(t);
+    const d = decode(hex);
+    const leaves = [];
+    // O formato grava (e o decodificador emite) os filhos do último para o primeiro
+    const walk = (n) => (n.children ? [...n.children].reverse().forEach(walk) : leaves.push(n.state));
+    walk(t);
+    assert(d.length === leaves.length, `folhas ${d.length} != ${leaves.length} (${hex})`);
+    d.forEach((x, i) => assert(x.s === leaves[i], `folha ${i}: ${x.s} != ${leaves[i]} (${hex})`));
+    const total = d.reduce((s, x) => s + area(...x.p), 0);
+    assert(near(total, 50, 1e-6), `área ${total} != 50`);
+  }
+});
+
+test('subdivisão de 3 lados gera 4 triângulos de mesma área', () => {
+  const d = decode(encodePaint({ sides: 3, special: 0, children: [{ state: 1 }, { state: 1 }, { state: 1 }, { state: 1 }] }));
+  assert(d.length === 4);
+  d.forEach((x) => assert(near(area(...x.p), 12.5), 'área diferente'));
+});
+
+test('string real do PrusaSlicer/Bambu: "4" e "8" em triângulo inteiro', () => {
+  assert(decode('4').length === 1);
+});
+
+// --- 3MF -----------------------------------------------------------------------
+
+function make3MF(modelXml, extra = {}) {
+  const files = {
+    '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'),
+    '_rels/.rels': strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+    '3D/3dmodel.model': strToU8(modelXml),
+  };
+  for (const [k, v] of Object.entries(extra)) files[k] = strToU8(v);
+  return zipSync(files).buffer;
+}
+
+const TETRA = `<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices>
+<triangles><triangle v1="0" v2="2" v3="1" PAINT0/><triangle v1="0" v2="1" v3="3"/><triangle v1="1" v2="2" v3="3" PAINT2/><triangle v1="0" v2="3" v3="2"/></triangles></mesh>`;
+
+test('3MF Bambu: componentes em outro arquivo, pintura e cores dos filamentos', () => {
+  const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace('PAINT0', 'paint_color="8"').replace('PAINT2', 'paint_color="4"')}</object></resources><build/></model>`;
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources>
+    <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 5 0 0"/></components></object>
+    </resources><build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 100 100 0"/></build></model>`;
+  const settings = '<?xml version="1.0"?><config><object id="2"><metadata key="name" value="Tetra"/><metadata key="extruder" value="3"/><part id="1" subtype="normal_part"><metadata key="extruder" value="3"/></part></object></config>';
+  const project = JSON.stringify({ filament_colour: ['#FF0000', '#00FF00', '#0000FF'] });
+  const r = load3MF(make3MF(main, { '3D/Objects/object_1.model': sub, 'Metadata/model_settings.config': settings, 'Metadata/project_settings.config': project }), 'x');
+  assert(r.parts.length === 1, 'uma peça');
+  const p = r.parts[0];
+  assert(p.name === 'Tetra', 'nome ' + p.name);
+  assert(r.colors.join() === '#ff0000,#00ff00,#0000ff', 'cores ' + r.colors);
+  assert(p.paint, 'tem pintura');
+  assert([...p.paint.fil].sort().join() === '1,2,3,3', 'filamentos ' + [...p.paint.fil]);
+  assert(near(p.positions[0], 105), 'transformação aplicada: x=' + p.positions[0]);
+});
+
+test('3MF Bambu: modificador é ignorado', () => {
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace(/PAINT\d/g, '')}</object>
+    <object id="3" type="model">${TETRA.replace(/PAINT\d/g, '')}</object>
+    <object id="2" type="model"><components><component objectid="1"/><component objectid="3"/></components></object>
+    </resources><build><item objectid="2"/></build></model>`;
+  const settings = '<config><object id="2"><part id="1" subtype="normal_part"/><part id="3" subtype="modifier_part"/></object></config>';
+  const r = load3MF(make3MF(main, { 'Metadata/model_settings.config': settings }), 'x');
+  assert(r.parts.length === 1, 'peças: ' + r.parts.length);
+});
+
+test('3MF padrão: basematerials vira filamento; unidade em polegadas', () => {
+  const main = `<?xml version="1.0"?><model unit="inch" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <basematerials id="5"><base name="a" displaycolor="#112233FF"/><base name="b" displaycolor="#445566FF"/></basematerials>
+    <object id="1" type="model" pid="5" pindex="0">${TETRA.replace('PAINT0', 'pid="5" p1="1"').replace('PAINT2', '')}</object>
+    </resources><build><item objectid="1"/></build></model>`;
+  const r = load3MF(make3MF(main), 'x');
+  const p = r.parts[0];
+  // As cores viram filamentos na ordem em que aparecem nos triângulos
+  assert(r.colors.join() === '#445566,#112233', 'cores ' + r.colors);
+  assert(p.paint && [...p.paint.fil].sort().join() === '1,2,2,2', 'filamentos');
+  const maxX = Math.max(...p.positions.filter((_, i) => i % 3 === 0));
+  assert(near(maxX, 254, 1e-3), 'polegada -> mm: ' + maxX);
+});
+
+// --- Geometria (worker / manifold) ----------------------------------------------
+
+const cube = (s) => {
+  const v = [];
+  for (const z of [0, s]) for (const y of [0, s]) for (const x of [0, s]) v.push(x, y, z);
+  const f = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+  return { positions: new Float32Array(v), indices: new Uint32Array(f), paint: null };
+};
+
+test('worker: cubo é malha fechada', async () => {
+  const r = await run('validate', { mesh: cube(10) });
+  assert(near(r.volume, 1000, 1e-3), 'volume ' + r.volume);
+});
+
+test('worker: corte em Z gera duas metades', async () => {
+  const r = await run('cut', { part: cube(10), normal: [0, 0, 1], offset: 4, conn: { enabled: false } });
+  assert(r.length === 2, 'peças ' + r.length);
+});
+
+test('worker: ajustar 100 mm numa mesa de 40 mm gera 3×3×3 blocos', async () => {
+  const r = await run('fit', { part: cube(100), bed: [40, 40, 40], margin: 0, allowRotate: false, conn: { enabled: false } });
+  assert(r.counts.join() === '3,3,3', 'contagem ' + r.counts);
+  assert(r.parts.length === 27, 'peças ' + r.parts.length);
+});
+
+test('worker: pinos soltos geram furos e peças de pino', async () => {
+  const conn = { enabled: true, mode: 'separate', diameter: 5, length: 10, tolerance: 0.2, wall: 2 };
+  const r = await run('cut', { part: cube(40), normal: [1, 0, 0], offset: 20, conn });
+  const pins = r.filter((x) => x.pin);
+  assert(pins.length >= 1, 'sem pinos');
+  const vol = await run('validate', { mesh: r[0] });
+  assert(vol.volume < 20 * 40 * 40 - 50, 'furo não foi feito: ' + vol.volume);
+});
+
+test('worker: corte inclinado usa a normal certa', async () => {
+  const n = [1, 0, 1].map((v) => v / Math.SQRT2);
+  const r = await run('cut', { part: cube(10), normal: n, offset: 10 / Math.SQRT2, conn: { enabled: false } });
+  assert(r.length === 2);
+  const v0 = (await run('validate', { mesh: r[0] })).volume;
+  assert(near(v0, 500, 1e-2), 'metade do volume: ' + v0);
+});
+
+test('worker: dividir por cor', async () => {
+  const ex = await run('example');
+  const r = await run('colorsplit', { part: ex, depth: 1.5 });
+  assert(r.length === 3, 'cores ' + r.length);
+  const vols = await Promise.all(r.map((x) => run('validate', { mesh: x }).then((v) => v.volume)));
+  const total = (await run('validate', { mesh: ex })).volume;
+  const sum = vols.reduce((a, b) => a + b, 0);
+  assert(near(sum, total, total * 1e-3), `soma dos volumes ${sum} != ${total}`);
+});
+
+test('exportar 3MF e reabrir: peças, cores e posição na mesa', async () => {
+  const parts = [{ ...cube(10), name: 'a', filament: 1 }, { ...cube(20), name: 'b', filament: 2 }];
+  const { bytes, plates } = build3MF(parts, [{ color: '#ff0000' }, { color: '#00ff00' }], [100, 100, 100], 'teste');
+  assert(plates === 1, 'mesas ' + plates);
+  const r = load3MF(bytes.buffer, 'teste');
+  assert(r.parts.length === 2, 'peças ' + r.parts.length);
+  assert(r.parts[1].filament === 2, 'filamento da peça b: ' + r.parts[1].filament);
+  for (const p of r.parts) {
+    const zs = p.positions.filter((_, i) => i % 3 === 2);
+    assert(near(Math.min(...zs), 0, 1e-4), 'apoiada em z=0');
+  }
+});
+
+test('STL binário tem o tamanho certo', () => {
+  const stl = toSTL({ ...cube(10) });
+  assert(stl.length === 84 + 12 * 50, 'bytes ' + stl.length);
+});
+
+// --- Execução ----------------------------------------------------------------------
+
+const out = document.getElementById('out');
+const results = [];
+for (const t of tests) {
+  const div = document.createElement('div');
+  try {
+    await t.fn();
+    div.className = 'ok';
+    div.textContent = `✔ ${t.name}`;
+    results.push({ name: t.name, ok: true });
+  } catch (err) {
+    div.className = 'fail';
+    div.innerHTML = `✖ ${t.name}<pre>${err.stack || err}</pre>`;
+    results.push({ name: t.name, ok: false, error: String(err.message || err) });
+  }
+  out.appendChild(div);
+}
+const failed = results.filter((r) => !r.ok).length;
+const sum = document.createElement('h2');
+sum.textContent = failed ? `${failed} de ${results.length} falharam` : `Todos os ${results.length} testes passaram`;
+sum.className = failed ? 'fail' : 'ok';
+out.prepend(sum);
+window.__results = { failed, total: results.length, results };
