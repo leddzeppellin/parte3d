@@ -127,3 +127,9 @@ details.sub > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 details.sub[open] > summary { margin-bottom: 6px; }
 details.sub > * + * { margin-top: 6px; }
 .report { margin: 0; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: pre-wrap; line-height: 1.5; }
+.paint-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.paint-colors button { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid var(--line); font-size: 11px; font-weight: 600; }
+.paint-colors button.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.row3[data-for=height] { align-items: end; }
+/* O atributo hidden vence o display dos componentes (ex.: campos de cada ferramenta de pintura) */
+[hidden] { display: none !important; }

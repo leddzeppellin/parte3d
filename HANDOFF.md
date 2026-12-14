@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.3.0)
 
-**Funciona e está testado** (28 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (32 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -30,6 +30,10 @@
 - Formatos de pino: cilindro, prisma quadrado e triangular (não giram), pirâmide (sempre fixa). Ajuste justo/padrão/folgado,
   pinos por área (até 9 por face), número da junta gravado nas duas faces (fonte Droid Sans, baixada do CDN),
   peça de teste de folga.
+- **Pintar no app** (painel "Pintar"): pincel em esfera (mm; atalhos [ e ]), preencher por ângulo de borda, faixa de
+  altura, apagar. Funciona em peça sem cor (STL). Cada pincelada é um passo de desfazer. Raio do mouse acelerado
+  com BVH (`three-mesh-bvh`). Medido: modelo de 1,5 milhão de triângulos, ~85 ms por movimento do mouse
+  (árvore montada uma vez, ~1 s); no exemplo, ~15 ms.
 - Dividir por cor (cada cor vira uma casca sólida com a profundidade escolhida; a cor de maior área vira o corpo).
   Manchas de cor desprezíveis (< 1 mm² ou 0,1% da área) são absorvidas pelo corpo, em vez de virar peça-lixo.
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
@@ -49,10 +53,15 @@
   (no urso, o chapéu é praticamente todo vermelho).
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
-Nesta máquina: `modelos/urso.3mf`. Em outra máquina, copie o arquivo para lá antes de testar.
+PC do serviço: `modelos/urso.3mf`. PC Usuario-PC: o urso ainda não foi copiado; há `modelos/grande.3mf` (1,5 milhão de
+triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquina, copie os arquivos antes de testar.
 
 **Limitações conhecidas:**
 - Ao exportar uma peça ainda pintada (sem dividir por cor), a pintura não vai junto: só a cor do filamento principal.
+  Isso vale também para a pintura feita no app: o teste "exportar e reabrir preserva a pintura" do B1 fica para o
+  item 5 (exportar 3MF no formato Bambu/Orca).
+- Dividir por cor depois de muita pincelada fica mais lento: cada triângulo pintado vira um prisma (exemplo com um
+  traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
 - Em cortes sucessivos, um pino de um corte anterior pode ser atravessado por um corte novo, se estiverem perto.
 - Dividir por cor em modelos com muitos triângulos pintados (100 mil ou mais) pode demorar vários segundos.
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
@@ -61,13 +70,12 @@ Nesta máquina: `modelos/urso.3mf`. Em outra máquina, copie o arquivo para lá 
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. Próxima: **Fase B, cores**:
-1. Pincel de pintura (esfera em mm), preencher por ângulo de borda e faixa de altura, apagar.
-2. Dividir por cor clicando na região.
-3. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
-4. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
-5. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada).
-6. Converter 3MF de peças separadas em um modelo único pintado.
+Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1, pincel, feito):
+1. Dividir por cor clicando na região (B2).
+2. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
+3. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
+4. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app.
+5. Converter 3MF de peças separadas em um modelo único pintado.
 Depois: Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade.
 
@@ -92,6 +100,7 @@ Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Fl
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B1: painel "Pintar" (pincel em esfera com subdivisão e reagrupamento, preencher por ângulo, faixa Z, apagar), raio acelerado com three-mesh-bvh 0.8.3. Máquina preparada (clone em `C:\Projetos\parte3d`). 32 testes.
 - 2026-12-14 · PC do serviço (Windows) · v0.3.0, Fase A completa: tamanho e posição (escala, giro, deitar, cópias, encher a mesa, organizar), diagnóstico de malha com bordas abertas na tela, remover pedaços, simplificar. Tabela de comparação com o split3mf no ROADMAP. 28 testes.
 - 2026-12-14 · PC do serviço (Windows) · Fase A (paridade com o split3mf), parte 1: formatos de pino, ajuste justo/padrão/folgado, pinos por área, número da junta gravado, peça de teste de folga. Em andamento: tamanho/posição, diagnóstico de malha.
 - 2026-12-14 · PC do serviço (Windows) · Corrige comando de exemplo no docs/DEPLOY.md.

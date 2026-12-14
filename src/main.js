@@ -7,6 +7,7 @@ import { export3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed } from './geo/transform.js';
+import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 
 export const VERSION = '0.3.0';
 
@@ -653,6 +654,145 @@ $('btn-colorsplit').addEventListener('click', () => {
   });
 });
 
+// --- Pintar -----------------------------------------------------------------------
+
+let paintTool = 'brush';
+let paintFil = 2;
+let stroke = null; // pincelada em andamento: { part, editor, last, changed, split }
+
+const brushRadius = () => Math.max(0.1, +$('paint-size').value || 4) / 2;
+const paintColorFor = (part) => ($('paint-erase').checked ? part.filament : paintFil);
+const newEditor = (part) => new PaintEditor(part.paint || paintFromMesh(part.positions, part.indices, part.filament));
+// O editor da última pincelada continua valendo para a peça que ela gerou (evita copiar tudo de novo)
+let live = null; // { partId, editor }
+const editorFor = (part) => (live?.partId === part.id ? live.editor : newEditor(part));
+
+function renderPaintColors() {
+  const box = $('paint-colors');
+  if (paintFil > state.filaments.length) paintFil = state.filaments.length;
+  box.innerHTML = '';
+  state.filaments.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.style.background = f.color;
+    b.title = `Filamento ${i + 1}`;
+    b.textContent = i + 1;
+    b.style.color = contrast(f.color);
+    b.classList.toggle('active', paintFil === i + 1);
+    b.addEventListener('click', () => { paintFil = i + 1; $('paint-erase').checked = false; renderPaintColors(); });
+    box.appendChild(b);
+  });
+}
+
+/** Preto ou branco, o que for mais legível sobre a cor. */
+function contrast(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  const l = 0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+  return l > 140 ? '#111' : '#fff';
+}
+
+const PAINT_HINTS = {
+  brush: 'Arraste sobre a peça para pintar; arraste fora dela para girar a vista. Atalhos: [ e ] mudam o tamanho. Cada pincelada pode ser desfeita (Ctrl+Z).',
+  fill: 'Clique numa face: a cor se espalha pelas faces vizinhas até encontrar uma quina mais fechada que o ângulo.',
+  height: 'Clique na peça para pegar o Z inicial (Shift+clique: Z final), ou digite. "Pintar" aplica nas peças selecionadas.',
+};
+
+function updatePaintMode() {
+  const on = $('paint-on').checked;
+  viewer.setPaintMode(on ? onPaint : null, paintTool === 'brush' ? brushRadius() : 0);
+  document.querySelectorAll('#paint-panel [data-for]').forEach((el) => { el.hidden = el.dataset.for !== paintTool; });
+  document.querySelectorAll('#paint-tool button').forEach((b) => b.classList.toggle('active', b.dataset.tool === paintTool));
+  $('paint-hint').textContent = PAINT_HINTS[paintTool];
+}
+
+document.querySelectorAll('#paint-tool button').forEach((b) => b.addEventListener('click', () => {
+  paintTool = b.dataset.tool;
+  updatePaintMode();
+}));
+$('paint-on').addEventListener('change', updatePaintMode);
+$('paint-size').addEventListener('input', () => viewer.setBrushRadius(brushRadius()));
+// Fechar o painel desliga o pincel (para não pintar sem querer)
+$('paint-panel').querySelector('h2').addEventListener('click', () => {
+  if (!$('paint-panel').hasAttribute('data-open') && $('paint-on').checked) { $('paint-on').checked = false; updatePaintMode(); }
+});
+
+function onPaint(phase, hit, e) {
+  if (phase === 'end') { finishStroke(); return; }
+  if (phase === 'start') {
+    const part = state.parts.find((p) => p.id === hit.partId);
+    if (!part) return;
+    if (paintTool === 'height') {
+      $(e.shiftKey ? 'paint-z2' : 'paint-z1').value = hit.point[2].toFixed(1);
+      return;
+    }
+    stroke = { part, editor: editorFor(part), last: null, changed: 0, split: false };
+    if (paintTool === 'fill') {
+      const seed = stroke.editor.nearest(hit.point);
+      stroke.changed += stroke.editor.fillByAngle(seed, +$('paint-angle').value || 0, paintColorFor(part));
+      if (stroke.changed) showStroke();
+      return;
+    }
+  }
+  if (!stroke || paintTool !== 'brush' || hit.partId !== stroke.part.id) return;
+  brushTo(hit.point);
+}
+
+/** Pinta do último ponto até `p`, com amostras a cada meio raio (o traço não fica falhado). */
+function brushTo(p) {
+  const r = brushRadius();
+  const fil = paintColorFor(stroke.part);
+  const from = stroke.last || p;
+  const dist = Math.hypot(p[0] - from[0], p[1] - from[1], p[2] - from[2]);
+  const steps = Math.max(1, Math.ceil(dist / (r / 2)));
+  let split = false;
+  for (let s = stroke.last ? 1 : 0; s <= steps; s++) {
+    const k = s / steps;
+    const q = [from[0] + (p[0] - from[0]) * k, from[1] + (p[1] - from[1]) * k, from[2] + (p[2] - from[2]) * k];
+    const res = stroke.editor.brush(q, r, fil);
+    stroke.changed += res.changed;
+    split ||= res.split;
+  }
+  stroke.last = p;
+  stroke.split ||= split;
+  if (split || stroke.changed) showStroke();
+}
+
+function showStroke(s = stroke, full = false) {
+  viewer.updatePaint(s.part.id, s.editor, state.filaments, full);
+}
+
+function finishStroke() {
+  const s = stroke;
+  stroke = null;
+  if (!s || (!s.changed && !s.split)) return;
+  // Reagrupa o miolo do traço (menos triângulos) e redesenha a pele já reagrupada
+  if (s.editor.coarsen()) showStroke(s, true);
+  const np = makePart({ ...s.part, paint: s.editor.toPaint() });
+  viewer.adoptEntry(s.part.id, np.id);
+  live = { partId: np.id, editor: s.editor };
+  if (state.selected.delete(s.part.id)) state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => (p === s.part ? np : p)) });
+  status(s.changed ? `Pintado: ${s.changed.toLocaleString('pt-BR')} triângulo(s) da pele mudaram de cor (pele com ${s.editor.n.toLocaleString('pt-BR')}).` : 'Nada mudou de cor.');
+}
+
+$('btn-paint-height').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const z1 = +$('paint-z1').value, z2 = +$('paint-z2').value;
+  let changed = 0;
+  const map = new Map();
+  for (const p of parts) {
+    const ed = newEditor(p);
+    const c = ed.heightRange(z1, z2, paintColorFor(p));
+    if (!c) continue;
+    changed += c;
+    map.set(p.id, makePart({ ...p, paint: ed.toPaint() }));
+  }
+  if (!changed) return status(`Nada para pintar entre Z ${z1} e ${z2} mm.`);
+  for (const [oldId, np] of map) if (state.selected.delete(oldId)) state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  status(`Faixa de Z ${Math.min(z1, z2)} a ${Math.max(z1, z2)} mm pintada.`);
+});
+
 // --- Filamentos -------------------------------------------------------------------
 
 function renderFilaments() {
@@ -713,6 +853,12 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (e.key === 'Delete') $('btn-delete').click();
+  else if (e.key === 'Escape' && $('paint-on').checked) { $('paint-on').checked = false; updatePaintMode(); }
+  else if ((e.key === '[' || e.key === ']') && $('paint-on').checked) {
+    const v = +$('paint-size').value || 4;
+    $('paint-size').value = Math.max(0.2, +(e.key === ']' ? v * 1.25 : v / 1.25).toFixed(1));
+    viewer.setBrushRadius(brushRadius());
+  }
   else if (!mod && e.key.toLowerCase() === 'f') frameSelection();
 });
 
@@ -722,6 +868,7 @@ onChange(() => {
   viewer.setParts(state.parts, state.filaments, state.selected);
   renderParts();
   renderFilaments();
+  renderPaintColors();
   updateCutPreview();
   showSelectionSize();
   viewer.showEdges(null);
@@ -737,6 +884,7 @@ onChange(() => {
 // Acesso pelo console do navegador, para depuração e testes manuais
 window.__parte3d = { state, viewer, printer, run };
 
+updatePaintMode();
 showPrinter();
 touch();
 viewer.frame();

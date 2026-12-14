@@ -1,7 +1,8 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
-import { repairTopology, meshReport, bbox } from '../src/geo/mesh.js';
+import { repairTopology, meshReport, bbox, paintAreas } from '../src/geo/mesh.js';
+import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, toSTL } from '../src/io/export.js';
@@ -329,6 +330,68 @@ test('transformações: girar 90°, deitar na face e organizar sem sobrepor', as
   }
   assert(plates === 1, 'deveria caber em 1 mesa: ' + plates);
 });
+// --- Pintura no app (fase B) ------------------------------------------------------------
+
+const areaOf = (paint) => {
+  const m = paintAreas(paint);
+  return (f) => m.get(f) || 0;
+};
+
+test('pincel: área pintada cresce, aproxima o círculo e a área total não muda', () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  const n0 = ed.n;
+  const r1 = ed.brush([10, 10, 20], 3, 2); // centro do topo, raio 3 mm
+  assert(r1.changed > 0 && r1.split, 'deveria subdividir e pintar');
+  const a1 = areaOf(ed.toPaint())(2);
+  assert(Math.abs(a1 - Math.PI * 9) / (Math.PI * 9) < 0.15, `área ${a1.toFixed(2)} longe de π·3² = ${(Math.PI * 9).toFixed(2)}`);
+  ed.brush([14, 10, 20], 3, 2);
+  const p = ed.toPaint();
+  const a2 = areaOf(p)(2);
+  assert(a2 > a1 * 1.3, `a segunda pincelada deveria aumentar a área: ${a1} -> ${a2}`);
+  const total = areaOf(p)(1) + a2;
+  assert(near(total, 2400, 1e-2), 'área total ' + total);
+  assert(ed.n > n0, 'triângulos ' + ed.n);
+  // Reagrupar o miolo do traço: menos triângulos, mesmas áreas por cor
+  const nFine = ed.n;
+  assert(ed.coarsen() > 0 && ed.n < nFine, `reagrupar: ${nFine} -> ${ed.n}`);
+  const pc = ed.toPaint();
+  assert(near(areaOf(pc)(2), a2, 1e-3) && near(areaOf(pc)(1) + areaOf(pc)(2), 2400, 1e-2), 'reagrupar mudou a área');
+  // Apagar volta para a cor do corpo
+  ed.brush([10, 10, 20], 10, 1);
+  assert(areaOf(ed.toPaint())(2) < a2, 'apagar deveria reduzir a área');
+});
+
+test('preencher por ângulo: no cubo, pinta só a face clicada (30°) ou tudo (100°)', () => {
+  const c = cube(10);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([5, 5, 10], 1, 1); // subdivide o topo sem mudar a cor (junções em T)
+  ed.brush([5, 5, 10], 1, 3);
+  const seed = ed.nearest([2, 2, 10]);
+  ed.fillByAngle(seed, 30, 2);
+  const a = areaOf(ed.toPaint());
+  assert(near(a(2), 100, 1e-3) && a(3) === 0, `topo: cor 2 = ${a(2)}, cor 3 = ${a(3)}`);
+  ed.fillByAngle(seed, 100, 2);
+  assert(near(areaOf(ed.toPaint())(2), 600, 1e-3), 'tudo ' + areaOf(ed.toPaint())(2));
+});
+
+test('faixa de altura: pinta exatamente entre Z1 e Z2', () => {
+  const c = cube(10);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.heightRange(2, 5, 4);
+  const a = areaOf(ed.toPaint());
+  assert(near(a(4), 4 * 10 * 3, 1e-3), 'faixa ' + a(4));
+  assert(near(a(1) + a(4), 600, 1e-3), 'total ' + (a(1) + a(4)));
+});
+
+test('pintura feita no app divide por cor no worker', async () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.heightRange(15, 20, 2); // tampa de 5 mm com o topo
+  const r = await run('colorsplit', { part: { ...c, paint: ed.toPaint() }, depth: 1 });
+  assert(r.parts.length === 2, 'peças ' + r.parts.length);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

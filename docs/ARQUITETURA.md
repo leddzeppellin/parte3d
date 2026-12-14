@@ -9,12 +9,14 @@ index.html ── src/main.js ──┬── src/state.js        peças, filame
                             ├── src/io/load.js      STL / OBJ  ─┐
                             │   src/io/threemf.js   3MF        ─┼─ src/io/paint.js (pintura do slicer)
                             ├── src/io/export.js    3MF / STL / zip
+                            ├── src/geo/painttools.js  pincel, preencher, faixa Z (edita a pintura)
                             └── src/geo/client.js ──(postMessage)──▶ src/geo/worker.js ── manifold-3d (WASM)
                                                                       src/geo/mesh.js (utilitários sem dependência)
 ```
 
 - **Sem build.** Os módulos são carregados direto pelo navegador. `index.html` tem um *import map* para `three`,
-  `three/addons/` e `fflate`. O worker não enxerga o import map, então usa URLs completas.
+  `three/addons/`, `three-mesh-bvh` (raio acelerado para o mouse acertar a peça e o pincel) e `fflate`.
+  O worker não enxerga o import map, então usa URLs completas.
 - **Worker de geometria.** Toda operação pesada roda em `worker.js`, para a tela não travar. O worker é sem estado:
   recebe a malha, devolve malhas novas. A memória do WASM é liberada no fim de cada operação (`track()` +
   `withCleanup()`).
@@ -68,3 +70,15 @@ cores já atribuídas. O corpo é o modelo menos todas as cores. A soma dos volu
 `tests/index.html` roda no navegador (pelo servidor local). Cobre a decodificação da pintura (ida e volta),
 a leitura de 3MF (Bambu com componentes, modificadores, basematerials, unidades), as operações do worker e a
 exportação 3MF/STL.
+
+## Pintura no app (`src/geo/painttools.js`)
+O `PaintEditor` edita a camada `paint` em arrays que crescem, sem refazer a peça a cada movimento do mouse:
+- **Pincel em esfera:** pinta os triângulos cujo centro cai na esfera. Os que cruzam a borda são divididos em 4
+  (pontos médios) até a maior aresta ficar menor que 20% do raio. No fim da pincelada, `coarsen()` desfaz as
+  divisões cujos 4 filhos ficaram da mesma cor: só a borda do traço fica fina (menos prismas no dividir por cor).
+- **Preencher por ângulo:** espalha pelos vizinhos (vértice compartilhado) enquanto o ângulo entre faces vizinhas
+  for menor que o limite.
+- **Faixa de altura:** corta os triângulos exatamente nos planos Z1 e Z2 e pinta o que ficou entre eles.
+- **Na tela:** a pele usa o próprio array do editor como posições; só os triângulos mudados (`takeDirty()`) são
+  recalculados e enviados à placa de vídeo. No fim da pincelada, a peça nova "adota" o que já está desenhado
+  (`viewer.adoptEntry`) e o editor continua valendo para a próxima pincelada na mesma peça.

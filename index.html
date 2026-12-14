@@ -10,6 +10,7 @@
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/src/index.js",
       "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js"
     }
   }
@@ -185,6 +186,26 @@
             </div>
             <button id="btn-testpiece" class="ghost">Criar peça de teste</button>
           </details>
+        </div>
+      </section>
+
+      <section class="panel" id="paint-panel">
+        <h2>Pintar</h2>
+        <div class="panel-body">
+          <label class="check"><input type="checkbox" id="paint-on"> Pintar com o mouse (Esc desliga)</label>
+          <div class="seg" id="paint-tool">
+            <button data-tool="brush" class="active" title="Arraste sobre a peça">Pincel</button><button data-tool="fill" title="Clique numa face: espalha até uma quina">Preencher</button><button data-tool="height" title="Pinta tudo entre duas alturas">Faixa Z</button>
+          </div>
+          <div class="paint-colors" id="paint-colors"></div>
+          <label class="check"><input type="checkbox" id="paint-erase"> Apagar (volta para a cor do corpo)</label>
+          <label class="inline" data-for="brush">Tamanho do pincel (mm) <input type="number" id="paint-size" value="4" min="0.2" step="0.5" title="Diâmetro. Atalhos: [ e ]"></label>
+          <label class="inline" data-for="fill">Ângulo de borda (°) <input type="number" id="paint-angle" value="30" min="0" max="180" step="5" title="Para de espalhar quando a face vizinha dobra mais que isto"></label>
+          <div class="row3" data-for="height">
+            <label>Z de <input type="number" id="paint-z1" value="0" step="0.5"></label>
+            <label>até <input type="number" id="paint-z2" value="5" step="0.5"></label>
+            <button id="btn-paint-height" class="ghost" title="Pinta as peças selecionadas entre as duas alturas">Pintar</button>
+          </div>
+          <p class="hint" id="paint-hint">Arraste sobre a peça para pintar; arraste fora dela para girar a vista. Cada pincelada pode ser desfeita (Ctrl+Z).</p>
         </div>
       </section>
 

@@ -1,7 +1,12 @@
 // Visualizador 3D (three.js). Eixo Z para cima, como nas impressoras.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { bbox } from './geo/mesh.js';
+
+// Raio acelerado (BVH): acertar a peça com o mouse fica rápido mesmo com milhões de triângulos
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 export class Viewer {
   constructor(container) {
@@ -146,14 +151,19 @@ export class Viewer {
       const sel = selected.has(part.id);
       entry.base.material.color.copy(colorOf(part.filament));
       entry.base.material.emissive.set(sel ? 0x6a3500 : 0x000000);
-      if (entry.overlay) {
+      if (entry.overlay && part.paint) {
         entry.overlay.material.emissive.set(sel ? 0x6a3500 : 0x000000);
         if (entry.paintKey !== paintKey) {
           const col = entry.overlay.geometry.getAttribute('color');
-          part.paint.fil.forEach((f, i) => {
-            const c = colorOf(f);
-            for (let k = 0; k < 3; k++) col.setXYZ(i * 3 + k, c.r, c.g, c.b);
-          });
+          const a = col.array;
+          const table = filaments.map((_, i) => colorOf(i + 1));
+          const grey = new THREE.Color('#cccccc');
+          const fil = part.paint.fil;
+          for (let i = 0; i < fil.length; i++) {
+            const c = table[fil[i] - 1] || grey;
+            for (let k = 0; k < 9; k += 3) { a[i * 9 + k] = c.r; a[i * 9 + k + 1] = c.g; a[i * 9 + k + 2] = c.b; }
+          }
+          col.clearUpdateRanges();
           col.needsUpdate = true;
           entry.paintKey = paintKey;
         }
@@ -229,19 +239,196 @@ export class Viewer {
 
   onPick(fn) { this.pickHandler = fn; }
 
-  setupPicking() {
-    const ray = new THREE.Raycaster();
-    const ndc = new THREE.Vector2();
-    let down = null;
+  /**
+   * Modo pintura. `handler(fase, hit, evento)` recebe fase 'start' | 'move' | 'end' e
+   * hit = { partId, point: [x,y,z] no sistema da peça } (null no 'end').
+   * Com o modo ligado, arrastar sobre uma peça pinta; arrastar fora dela gira a câmera.
+   */
+  setPaintMode(handler, cursorRadius = 0) {
+    this.paintHandler = handler;
+    this.paintRadius = cursorRadius;
+    if (!handler && this.brushCursor) this.brushCursor.visible = false;
+    this.renderer.domElement.style.cursor = handler ? 'crosshair' : '';
+  }
+
+  setBrushRadius(r) {
+    this.paintRadius = r;
+    if (this.brushCursor) this.brushCursor.scale.setScalar(Math.max(r, 0.01));
+  }
+
+  /** Raio a partir de um evento do mouse: { partId, point (local da peça), world }. */
+  hitAt(e) {
     const el = this.renderer.domElement;
-    el.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+    const r = el.getBoundingClientRect();
+    this._ndc ||= new THREE.Vector2();
+    this._ray ||= new THREE.Raycaster();
+    this._ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this._ray.setFromCamera(this._ndc, this.camera);
+    // Só a malha base: a pele colorida coincide com ela e tem mais triângulos
+    const bases = [...this.cache.values()].filter((x) => x.group.visible).map((x) => x.base);
+    // A árvore de cada peça é montada na primeira vez que o mouse passa (depois fica guardada)
+    for (const b of bases) if (!b.geometry.boundsTree) b.geometry.computeBoundsTree();
+    this._ray.firstHitOnly = true;
+    const hit = this._ray.intersectObjects(bases, false)[0];
+    if (!hit) return null;
+    const entry = this.cache.get(hit.object.userData.partId);
+    const local = entry.group.worldToLocal(hit.point.clone());
+    return { partId: hit.object.userData.partId, point: [local.x, local.y, local.z], world: hit.point };
+  }
+
+  showBrush(world) {
+    if (!this.brushCursor) {
+      this.brushCursor = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 24, 16),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }),
+      );
+      this.brushCursor.add(new THREE.LineSegments(
+        new THREE.WireframeGeometry(new THREE.SphereGeometry(1, 12, 8)),
+        new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }),
+      ));
+      this.brushCursor.renderOrder = 5;
+      this.scene.add(this.brushCursor);
+    }
+    this.brushCursor.visible = !!world && this.paintRadius > 0;
+    if (world) {
+      this.brushCursor.position.copy(world);
+      this.brushCursor.scale.setScalar(Math.max(this.paintRadius, 0.01));
+    }
+  }
+
+  /**
+   * Mostra a pele que está sendo pintada (`editor` = PaintEditor), sem refazer a peça.
+   * A pele na tela usa o próprio array do editor como posições; a cada chamada só os triângulos
+   * mudados (editor.takeDirty()) são recalculados e enviados para a placa de vídeo.
+   */
+  updatePaint(partId, editor, filaments, forceFull = false) {
+    const entry = this.cache.get(partId);
+    if (!entry) return;
+    const dirty = editor.takeDirty();
+    const colors = filaments.map((f) => new THREE.Color(f.color || '#cccccc'));
+    const grey = new THREE.Color('#cccccc');
+    const g = entry.overlay?.geometry;
+    const pos = g?.getAttribute('position');
+    // Primeira vez (ou o editor trocou de array ao crescer): monta a pele inteira
+    const full = forceFull || !pos || pos.array !== editor.tris;
+    let geo = g;
+    if (full) {
+      geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(editor.tris, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(editor.tris.length), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(editor.tris.length), 3));
+      if (entry.overlay) {
+        entry.overlay.geometry.dispose();
+        entry.overlay.geometry = geo;
+      } else {
+        entry.overlay = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+          vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+        }));
+        entry.overlay.userData.partId = partId;
+        entry.group.add(entry.overlay);
+      }
+    }
+    const t = editor.tris, fil = editor.fil;
+    const nor = geo.getAttribute('normal'), col = geo.getAttribute('color');
+    const na = nor.array, ca = col.array;
+    const write = (i) => {
+      const o = i * 9;
+      const ux = t[o + 3] - t[o], uy = t[o + 4] - t[o + 1], uz = t[o + 5] - t[o + 2];
+      const vx = t[o + 6] - t[o], vy = t[o + 7] - t[o + 1], vz = t[o + 8] - t[o + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      const c = colors[fil[i] - 1] || grey;
+      for (let k = 0; k < 9; k += 3) {
+        na[o + k] = nx; na[o + k + 1] = ny; na[o + k + 2] = nz;
+        ca[o + k] = c.r; ca[o + k + 1] = c.g; ca[o + k + 2] = c.b;
+      }
+    };
+    const attrs = [geo.getAttribute('position'), nor, col];
+    if (full) {
+      for (let i = 0; i < editor.n; i++) write(i);
+      attrs.forEach((a) => { a.clearUpdateRanges(); a.needsUpdate = true; });
+      geo.computeBoundingSphere();
+    } else if (dirty.length) {
+      for (const i of dirty) write(i);
+      // Envia só os trechos que mudaram (triângulos vizinhos na lista viram um trecho só)
+      const sorted = Uint32Array.from(dirty).sort();
+      const runs = [];
+      let lo = sorted[0], hi = sorted[0];
+      for (const i of sorted) {
+        if (i - hi > 256) { runs.push([lo, hi]); lo = i; }
+        hi = i;
+      }
+      runs.push([lo, hi]);
+      attrs.forEach((a) => {
+        a.clearUpdateRanges();
+        for (const [l, h] of runs) a.addUpdateRange(l * 9, (h - l + 1) * 9);
+        a.needsUpdate = true;
+      });
+    }
+    geo.setDrawRange(0, editor.n * 3);
+    // As cores já estão certas: setParts não precisa repintar
+    entry.paintKey = filaments.map((f) => f.color).join();
+  }
+
+  /**
+   * A peça `oldId` foi trocada por `newId` com a mesma malha (ex.: depois de pintar): reaproveita
+   * o que já está desenhado, em vez de montar tudo de novo.
+   */
+  adoptEntry(oldId, newId) {
+    const entry = this.cache.get(oldId);
+    if (!entry) return;
+    this.cache.delete(oldId);
+    entry.base.userData.partId = newId;
+    if (entry.overlay) entry.overlay.userData.partId = newId;
+    this.cache.set(newId, entry);
+  }
+
+  setupPicking() {
+    let down = null;
+    let painting = false;
+    let raf = 0;
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => {
+      down = [e.clientX, e.clientY];
+      if (!this.paintHandler || e.button !== 0) return;
+      const hit = this.hitAt(e);
+      if (!hit) return;
+      // Pinta em vez de girar a câmera
+      painting = true;
+      this.controls.enabled = false;
+      el.setPointerCapture(e.pointerId);
+      this.paintHandler('start', hit, e);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!this.paintHandler) return;
+      if (painting) {
+        // Durante a pincelada, cada movimento conta (o traço não pode falhar)
+        const hit = this.hitAt(e);
+        this.showBrush(hit?.world || null);
+        if (hit) this.paintHandler('move', hit, e);
+        return;
+      }
+      // Só o cursor: no máximo uma vez por quadro
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
+      });
+    });
+    el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
     el.addEventListener('pointerup', (e) => {
+      if (painting) {
+        painting = false;
+        this.controls.enabled = true;
+        down = null;
+        this.paintHandler?.('end', null, e);
+        return;
+      }
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-      const r = el.getBoundingClientRect();
-      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, this.camera);
-      const hits = ray.intersectObjects(this.partGroup.children, true).filter((h) => h.object.visible && h.object.parent.visible);
-      this.pickHandler?.(hits[0]?.object.userData.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
+      if (this.paintHandler) return; // no modo pintura, clicar não muda a seleção
+      const hit = this.hitAt(e);
+      this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
   }
 }
