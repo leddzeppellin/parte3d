@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.3.0)
 
-**Funciona e está testado** (40 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (44 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -46,6 +46,9 @@
   cor, à direita das mesas já ocupadas (mesa k em X = k·(largura+20)). Na região clicada o resto fica no lugar e
   as regiões já separadas são reorganizadas junto. "Dividir no lugar" deixa tudo onde estava. Exemplo: 3 peças em
   3 mesas (F1, F2, F3), 0,9 s no total.
+- **Juntar peças num modelo pintado** (painel Dividir por cor; usa as selecionadas ou todas): o inverso de dividir.
+  A cor de cada peça vira pintura do modelo único; "Unir" faz o mesmo. Medido: exemplo dividido e juntado volta com
+  as mesmas áreas por cor; vindo de um 3MF (coordenadas com 4 casas), diferença de 0,07%.
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
 - **Tamanho e posição:** medidas em mm ou escala % (proporção travada), girar 90° em X/Y/Z, deitar na maior face
   plana (fecho convexo), cópias, encher a mesa com cópias, organizar em mesas sem sobrepor.
@@ -73,6 +76,9 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 **Limitações conhecidas:**
 - O 3MF padrão não leva a pintura (só o formato Bambu/Orca leva). O PrusaSlicer (`mmu_segmentation`) ainda não.
+- Juntar só reconstrói o modelo se as peças estiverem montadas no lugar (depois de "Dividir no lugar" ou num 3MF
+  de peças montadas). Peças já espalhadas pelas mesas por cor viram um modelo com pedaços soltos.
+- Juntar peças com folga do encaixe (B3) deixa o vão como cavidade interna.
 - O 3MF do Bambu/Orca é montado na página (não no worker): em modelos grandes a tela fica parada uns 10 s.
 - Ainda não aberto na interface do Bambu Studio (só no OrcaSlicer, pela linha de comando). O projeto não traz o
   perfil da impressora: o slicer usa o perfil selecionado e o tamanho de mesa gravado.
@@ -89,9 +95,8 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 a B5 feitos):
-1. Converter 3MF de peças separadas em um modelo único pintado (B6).
-2. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+Fase A (oficina) está feita. **Fase B (cores) feita** (B1 a B6):
+1. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Depois: fechar a v0.4.0 (VERSION em src/main.js + seção no CHANGELOG). Em seguida, Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -117,6 +122,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B6: juntar peças num modelo pintado (union guarda a cor por runOriginalID, descarta folhas de volume zero); corrige exportação Bambu que desmontava peças empilhadas. 44 testes. B5 conferido na VPS (40/40).
 - 2026-12-14 · PC Usuario-PC (Windows) · B5: exportar 3MF no formato Bambu/Orca (pintura via `painttree.js`, filamentos, cores, mesas da cena, tamanho da mesa); compactação nível 1. Conferido no OrcaSlicer 2.4 (CLI). 40 testes. B4 conferido na VPS (37/37).
 - 2026-12-14 · PC Usuario-PC (Windows) · B4: depois de dividir por cor, deita cada peça e organiza uma mesa por cor (`arrangeByFilament`, `platesUsed`); opção "Dividir no lugar". 37 testes. B3 conferido na VPS (36/36).
 - 2026-12-14 · PC Usuario-PC (Windows) · B3: folga do encaixe entre peças de cor e corpo (prismas alargados) e pino automático em manchas planas. 36 testes. B2 conferido na VPS (33/33).

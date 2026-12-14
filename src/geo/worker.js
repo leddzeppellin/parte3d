@@ -2,7 +2,7 @@
 // por cor) rodam aqui, fora da tela, usando a biblioteca manifold-3d (WASM).
 // Observação: import maps não valem dentro de workers, por isso as URLs completas.
 import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
-import { filterPaint, concatPaint, paintAreas, weld, toFlat, bbox, repairTopology } from './mesh.js';
+import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint } from './mesh.js';
 import { loadFont, textContours } from './font.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -599,10 +599,37 @@ const OPS = {
     return { parts: results, ignored, pins: r.pins, notFlat: r.notFlat };
   },
 
+  /**
+   * Une as peças numa só e guarda a cor de cada uma como pintura (o inverso de dividir por cor).
+   * O manifold diz de qual peça veio cada triângulo (runOriginalID). Devolve também o filamento
+   * de maior área, que vira a cor principal.
+   */
   union({ parts }) {
-    const mans = parts.map((p) => toManifold(p));
-    const u = track(M.Manifold.union(mans));
-    return { ...fromManifold(u), paint: concatPaint(parts.map((p) => p.paint)) };
+    const mans = parts.map((p) => track(toManifold(p).asOriginal()));
+    const ids = mans.map((m) => m.originalID());
+    let u = track(M.Manifold.union(mans));
+    // Faces que coincidiam entre as peças às vezes sobram como folhas soltas de volume zero: descarta
+    const comps = u.decompose().map(track);
+    if (comps.length > 1) {
+      const total = Math.abs(u.volume());
+      const keep = comps.filter((c) => Math.abs(c.volume()) > Math.max(1e-3, total * 1e-9));
+      if (keep.length && keep.length < comps.length) u = keep.length === 1 ? keep[0] : track(M.Manifold.union(keep));
+    }
+    const mesh = u.getMesh();
+    const out = fromManifold(u);
+    const owner = new Int32Array(out.indices.length / 3).fill(-1);
+    const runIndex = mesh.runIndex || [], runOrig = mesh.runOriginalID || [];
+    for (let r = 0; r < runOrig.length; r++) {
+      const pi = ids.indexOf(runOrig[r]);
+      for (let t = runIndex[r] / 3; t < runIndex[r + 1] / 3; t++) owner[t] = pi;
+    }
+    const paint = unionPaint(out.positions, out.indices, owner, parts);
+    let filament = parts[0].filament || 1;
+    if (paint) {
+      let best = -1;
+      for (const [f, a] of paintAreas(paint)) if (a > best) { best = a; filament = f; }
+    }
+    return { ...out, paint, filament };
   },
 
   decompose({ part }) {

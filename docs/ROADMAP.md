@@ -39,7 +39,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
 | Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | B |
-| Converter peças separadas de um 3MF em um modelo único | 🔜 | B |
+| Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | B |
 | Organizar nas mesas por cor; número da peça visível | 🔜 | B |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | 🔜 | C |
@@ -67,7 +67,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
 4. ✅ Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
 5. ✅ Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
-6. Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
+6. ✅ Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
 
 ### v0.5 🔜 Fase C: edição
 1. Planos de corte arrastáveis na tela e conector "onde eu clicar".

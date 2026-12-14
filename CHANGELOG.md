@@ -9,6 +9,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - "Escolher a região clicando" no painel Dividir por cor: clique numa mancha, ela fica contornada em vermelho e o Espaço separa só ela (o resto continua pintado).
 - Depois de dividir por cor, cada peça é deitada na melhor face e vai para uma mesa da sua cor, à direita das peças que já estão na cena. A opção "Dividir no lugar" deixa tudo onde estava.
 - Exportar 3MF no formato do Bambu Studio / OrcaSlicer (padrão): abre como projeto, com a pintura (inclusive a feita no app), o filamento de cada peça, as cores, uma mesa para cada mesa da cena e o tamanho da mesa. O "3MF padrão" continua disponível no seletor de formato.
+- "Juntar peças num modelo pintado" (painel Dividir por cor): une peças separadas (por exemplo, um 3MF com uma peça por cor) num modelo só, com a cor de cada peça guardada como pintura. O botão "Unir" também passou a guardar as cores.
+### Corrigido
+- Exportar 3MF do Bambu/Orca: peças montadas (uma em cima da outra) não são mais baixadas uma a uma até a mesa.
 
 ## [0.3.0] - 2026-12-14
 ### Adicionado

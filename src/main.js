@@ -267,14 +267,28 @@ function needSelection(min = 1) {
   return parts;
 }
 
+/** Une as peças numa só; a cor de cada uma vira pintura (o inverso de dividir por cor). */
+function unionParts(parts, name) {
+  busy('Unindo peças', async () => {
+    const r = await run('union', { parts: parts.map((p) => ({ ...geom(p), filament: p.filament })) });
+    const colors = r.paint ? new Set(r.paint.fil).size : 1;
+    replaceParts(parts, [makePart({ ...r, name })]);
+    status(`${parts.length} peças unidas` + (colors > 1 ? `, com ${colors} cores guardadas como pintura (dá para dividir por cor de novo ou exportar pintado).` : '.'));
+  });
+}
+
 $('btn-union').addEventListener('click', () => {
   const parts = needSelection(2);
-  if (!parts) return;
-  busy('Unindo peças', async () => {
-    const r = await run('union', { parts: parts.map(geom) });
-    replaceParts(parts, [makePart({ ...r, name: parts[0].name, filament: parts[0].filament })]);
-    status(`${parts.length} peças unidas.`);
-  });
+  if (parts) unionParts(parts, parts[0].name);
+});
+
+$('btn-join-colors').addEventListener('click', () => {
+  const sel = selectedParts();
+  const parts = sel.length >= 2 ? sel : state.parts.filter((p) => !p.hidden);
+  if (parts.length < 2) return status('Precisa de pelo menos 2 peças para juntar.', true);
+  // Nome comum: tira o sufixo de cor ("Exemplo.cor 2" -> "Exemplo")
+  const base = parts[0].name.replace(/(\.(cor \d+|região cor \d+|resto))+$/, '');
+  unionParts(parts, base || parts[0].name);
 });
 
 $('btn-decompose').addEventListener('click', () => {

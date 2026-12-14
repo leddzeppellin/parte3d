@@ -97,6 +97,12 @@ Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores toma
 plano dele e o fundo desce `g` mm a mais. Sobra um vão uniforme dos lados e no fundo. Os pinos (`colorPins`) só
 entram em manchas planas: saem do fundo da peça de cor, atravessam o vão e entram num furo do corpo.
 
+## Juntar peças num modelo pintado (`union` no worker + `unionPaint` em `src/geo/mesh.js`)
+Cada peça entra com `asOriginal()`; na malha da união, `runIndex`/`runOriginalID` dizem de qual peça veio cada
+triângulo. Peça sem pintura: o triângulo leva o filamento dela. Peça pintada: ficam os triângulos da pintura dela
+cujo centro cai sobre um triângulo da união vindo dela. Depois da união, pedaços de volume zero (folhas que sobram
+onde faces de peças diferentes coincidiam) são descartados. A cor de maior área vira o filamento da peça.
+
 ## Exportar 3MF do Bambu/Orca (`buildBambu3MF` em `src/io/export.js`)
 - Uma peça = um objeto: malha em `3D/Objects/object_N.model` (centrada em X/Y, Z mínimo 0), componente no
   `3D/3dmodel.model`, item com a translação. `Application` = `BambuStudio-…`: sem isso o Bambu/Orca ignora as

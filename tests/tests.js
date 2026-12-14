@@ -568,6 +568,63 @@ test('3MF Bambu/Orca: peça fora das mesas da cena faz distribuir de novo', () =
   assert(b.min[0] >= 5 - 1e-3 && b.max[1] <= 95 + 1e-3 && near(b.min[2], 0, 1e-4), 'dentro da área útil ' + b.min + ' ' + b.max);
 });
 
+// --- Juntar peças num modelo pintado (B6) --------------------------------------------
+
+test('juntar: duas peças sem pintura viram um modelo com a cor de cada uma', async () => {
+  const a = { ...cube(10), filament: 1 };
+  const b = { ...movePart(cube(10), 10, 0, 0), filament: 3 }; // encostada em a (x = 10)
+  const r = await run('union', { parts: [a, b] });
+  assert(near(await vol(r), 2000, 0.01), 'volume');
+  const ar = areasOf(r.paint);
+  // A face encostada some: cada peça fica com 5 faces de 100 mm² à mostra
+  assert(near(ar[1], 500, 1e-3) && near(ar[3], 500, 1e-3), 'áreas ' + JSON.stringify(ar));
+  // Mesma cor: sem pintura
+  const s = await run('union', { parts: [a, { ...b, filament: 1 }] });
+  assert(!s.paint && s.filament === 1, 'uma cor só não precisa de pintura');
+});
+
+test('juntar: dividir por cor e juntar de volta devolve a pintura original', async () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([10, 10, 20], 5, 2);
+  ed.fillByAngle(ed.nearest([20, 10, 10]), 10, 3); // lado X = 20 inteiro na cor 3
+  ed.coarsen();
+  const part = { ...c, paint: ed.toPaint(), filament: 1 };
+  const before = areasOf(part.paint);
+  const split = await run('colorsplit', { part, depth: 1 });
+  assert(split.parts.length === 3, 'peças ' + split.parts.length);
+  const r = await run('union', { parts: split.parts });
+  assert(near(await vol(r), 8000, 0.5), 'volume ' + (await vol(r)));
+  const after = areasOf(r.paint);
+  assert(r.filament === 1, 'cor principal ' + r.filament);
+  // A peça da cor 3 (lado X = 20, 1 mm de espessura) aparece como uma faixa de 1 mm nas 4 faces vizinhas:
+  // 4 × 20 mm² passam da cor 1 para a 3. É o que a divisão fez de fato; juntar só mostra isso.
+  assert(Math.abs(after[2] - before[2]) / before[2] < 0.02, `F2: ${after[2]} vs ${before[2]}`);
+  assert(near(after[3], before[3] + 80, 0.5) && near(after[1], before[1] - 80, 0.5), `F1 ${after[1]} / F3 ${after[3]}`);
+  // Peças pintadas também: a pintura delas vai junto (sem a parte escondida)
+  const p2 = { ...movePart(cube(20), 20, 0, 0), filament: 2 };
+  const u = await run('union', { parts: [{ ...r }, p2] });
+  const au = areasOf(u.paint);
+  assert(near(au[3], 80, 0.5) && near(au[2], after[2] + 2000, 1), 'lado F3 escondido (sobram as faixas), cubo novo F2: ' + JSON.stringify(au));
+});
+
+test('3MF Bambu/Orca: peças montadas (uma em cima da outra) continuam montadas', () => {
+  const a = { ...cube(10), name: 'baixo', filament: 1 };
+  const b = { ...movePart(cube(10), 0, 0, 10), name: 'cima', filament: 2 };
+  const back = load3MF(buildBambu3MF([a, b], FILS, [256, 256, 256], 'm').bytes.buffer, 'x').parts;
+  const [za, zb] = back.map((p) => bbox(p.positions).min[2]);
+  assert(near(za, 0, 1e-4) && near(zb, 10, 1e-4), `z ${za}, ${zb}`);
+});
+
+test('juntar: exemplo dividido e juntado volta com a mesma pintura, sem folhas soltas', async () => {
+  const ex = await run('example');
+  const { parts } = await run('colorsplit', { part: ex, depth: 1.5 });
+  const u = await run('union', { parts });
+  assert((await run('decompose', { part: u })).length === 0, 'a união é uma peça só');
+  const a0 = areasOf(ex.paint), a1 = areasOf(u.paint);
+  for (const f of [1, 2, 3]) assert(near(a1[f], a0[f], 0.5), `F${f}: ${a1[f]} vs ${a0[f]}`);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

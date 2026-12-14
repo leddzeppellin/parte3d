@@ -329,3 +329,84 @@ export function meshReport(positions, indices) {
     openSegments: new Float32Array(seg),
   };
 }
+
+/**
+ * Leva a pintura de peças para a malha da união delas (o inverso de dividir por cor).
+ * `owner[t]` = índice da peça de onde veio o triângulo t da malha nova (ou -1).
+ * Peça sem pintura: o triângulo inteiro leva o filamento dela. Peça pintada: ficam os triângulos
+ * da pintura dela cujo centro cai sobre um triângulo da malha nova vindo dela (somem os que ficaram
+ * escondidos dentro da união). Devolve { tris, fil } ou null se tudo tem uma cor só.
+ */
+export function unionPaint(positions, indices, owner, parts) {
+  const nTri = indices.length / 3;
+  const tris = [], fil = [];
+  const P = positions;
+  const byPart = parts.map(() => []);
+  for (let t = 0; t < nTri; t++) if (owner[t] >= 0) byPart[owner[t]].push(t);
+  const pushTri = (t, f) => {
+    for (let k = 0; k < 3; k++) { const i = indices[t * 3 + k] * 3; tris.push(P[i], P[i + 1], P[i + 2]); }
+    fil.push(f);
+  };
+  parts.forEach((part, pi) => {
+    const own = byPart[pi];
+    if (!part.paint) { for (const t of own) pushTri(t, part.filament || 1); return; }
+    if (!own.length) return;
+    // Grade dos triângulos novos desta peça, para achar onde cai o centro de cada triângulo pintado
+    const tb = own.map((t) => {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < 3; k++) for (let a = 0; a < 3; a++) {
+        const x = P[indices[t * 3 + k] * 3 + a];
+        lo[a] = Math.min(lo[a], x); hi[a] = Math.max(hi[a], x);
+      }
+      return { lo, hi };
+    });
+    let ext = 0;
+    for (const b of tb) ext += Math.max(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]);
+    const cell = Math.max((ext / tb.length) * 2, 1e-3);
+    const key = (i, j, k) => `${i},${j},${k}`;
+    const grid = new Map();
+    tb.forEach((b, n) => {
+      for (let i = Math.floor(b.lo[0] / cell); i <= Math.floor(b.hi[0] / cell); i++)
+        for (let j = Math.floor(b.lo[1] / cell); j <= Math.floor(b.hi[1] / cell); j++)
+          for (let k = Math.floor(b.lo[2] / cell); k <= Math.floor(b.hi[2] / cell); k++) {
+            const h = key(i, j, k);
+            if (!grid.has(h)) grid.set(h, []);
+            grid.get(h).push(n);
+          }
+    });
+    const S = part.paint.tris;
+    for (let s = 0; s < part.paint.fil.length; s++) {
+      const o = s * 9;
+      const c = [(S[o] + S[o + 3] + S[o + 6]) / 3, (S[o + 1] + S[o + 4] + S[o + 7]) / 3, (S[o + 2] + S[o + 5] + S[o + 8]) / 3];
+      const list = grid.get(key(Math.floor(c[0] / cell), Math.floor(c[1] / cell), Math.floor(c[2] / cell)));
+      if (!list) continue;
+      if (list.some((n) => onTriangle(P, indices, own[n], c))) {
+        for (let k = 0; k < 9; k++) tris.push(S[o + k]);
+        fil.push(part.paint.fil[s]);
+      }
+    }
+  });
+  const distinct = new Set(fil);
+  if (distinct.size < 2) return null;
+  return { tris: new Float32Array(tris), fil: Uint8Array.from(fil) };
+}
+
+/** O ponto c está sobre o triângulo t (no plano, até 1 µm, e dentro dele)? */
+function onTriangle(P, ix, t, c) {
+  const a = ix[t * 3] * 3, b = ix[t * 3 + 1] * 3, d = ix[t * 3 + 2] * 3;
+  const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]];
+  const v = [P[d] - P[a], P[d + 1] - P[a + 1], P[d + 2] - P[a + 2]];
+  const w = [c[0] - P[a], c[1] - P[a + 1], c[2] - P[a + 2]];
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const nl = Math.hypot(n[0], n[1], n[2]);
+  if (nl < 1e-12) return false;
+  if (Math.abs(n[0] * w[0] + n[1] * w[1] + n[2] * w[2]) / nl > 1e-3) return false;
+  // Coordenadas baricêntricas
+  const uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+  const uv = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const wu = w[0] * u[0] + w[1] * u[1] + w[2] * u[2], wv = w[0] * v[0] + w[1] * v[1] + w[2] * v[2];
+  const den = uu * vv - uv * uv;
+  const s = (vv * wu - uv * wv) / den, r = (uu * wv - uv * wu) / den;
+  const e = -1e-6;
+  return s >= e && r >= e && s + r <= 1 - e;
+}

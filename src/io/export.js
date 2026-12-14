@@ -149,9 +149,16 @@ export function platePlacements(parts, bed, margin = 0) {
     return fits ? { plate: k, dx: -x0, dy: bed[1] / 2, dz: -b.min[2] } : null;
   });
   if (scene.every(Boolean)) {
+    // Peças da mesma mesa descem juntas (pela mais baixa), para não desmontar um conjunto montado
+    const floor = new Map();
+    scene.forEach((s, i) => floor.set(s.plate, Math.min(floor.get(s.plate) ?? Infinity, boxes[i].min[2])));
     // Mesas vazias no meio são removidas (renumera na ordem)
     const used = [...new Set(scene.map((s) => s.plate))].sort((a, b) => a - b);
-    return { placements: scene.map((s) => ({ ...s, plate: used.indexOf(s.plate) })), plates: used.length, kept: true };
+    return {
+      placements: scene.map((s) => ({ ...s, dz: -floor.get(s.plate), plate: used.indexOf(s.plate) })),
+      plates: used.length,
+      kept: true,
+    };
   }
   const usable = bed.map((v) => Math.max(v - margin * 2, 1));
   const { placements, plates } = layoutOnBeds(parts, usable);
