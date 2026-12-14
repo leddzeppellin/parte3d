@@ -82,3 +82,9 @@ O `PaintEditor` edita a camada `paint` em arrays que crescem, sem refazer a peç
 - **Na tela:** a pele usa o próprio array do editor como posições; só os triângulos mudados (`takeDirty()`) são
   recalculados e enviados à placa de vídeo. No fim da pincelada, a peça nova "adota" o que já está desenhado
   (`viewer.adoptEntry`) e o editor continua valendo para a próxima pincelada na mesma peça.
+
+### Encaixe entre peças de cor (`shellSplit` no worker)
+Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores tomaram. Com folga `g`, o que cada cor
+"toma" do corpo e das cores seguintes são prismas **alargados**: cada aresta do triângulo sai `g` mm para fora no
+plano dele e o fundo desce `g` mm a mais. Sobra um vão uniforme dos lados e no fundo. Os pinos (`colorPins`) só
+entram em manchas planas: saem do fundo da peça de cor, atravessam o vão e entram num furo do corpo.

@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ## [Não lançado]
 ### Adicionado
 - Painel "Pintar": pincel em esfera (tamanho em mm, atalhos [ e ]), preencher por ângulo de borda, faixa de altura (Z de/até), apagar (volta para a cor do corpo). Cada pincelada pode ser desfeita.
+- Dividir por cor: "Folga do encaixe (mm)" deixa um vão uniforme entre cada peça de cor e o corpo, e "Pino entre a peça de cor e o corpo" coloca pinos nas manchas planas (medidas do painel Conectores).
 - "Escolher a região clicando" no painel Dividir por cor: clique numa mancha, ela fica contornada em vermelho e o Espaço separa só ela (o resto continua pintado).
 
 ## [0.3.0] - 2026-12-14

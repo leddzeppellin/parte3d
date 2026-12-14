@@ -562,10 +562,15 @@ const OPS = {
     return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed };
   },
 
-  colorsplit({ part, depth, minColorArea, region }, progress) {
+  /**
+   * Divide por cor. `gap` = folga (mm) entre cada peça de cor e o que fica em volta dela;
+   * `conn` (opcional, conn.enabled) = pino fixo saindo do fundo de cada peça de cor plana para dentro do corpo.
+   * `region` = só aquela mancha (índices da pintura).
+   */
+  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
-    if (region?.length) return splitRegion(part, depth, region);
+    if (region?.length) return splitRegion(part, depth, region, gap, conn);
     const areas = paintAreas(paint);
     // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
     // são absorvidas pelo corpo. Limite: 1 mm² ou 0,1% da área total, o que for maior.
@@ -582,27 +587,16 @@ const OPS = {
     // O filamento com maior área vira o "corpo"; os outros viram cascas com a profundidade escolhida.
     const order = kept.sort((a, b) => b[1] - a[1]).map(([f]) => f);
     const base = order[0];
-    const others = order.slice(1);
-    let claimed = null;
-    const results = [];
-    let step = 0;
-    for (const f of others) {
+    // (as cores ignoradas não entram aqui: ficam no corpo)
+    const groups = order.slice(1).map((f) => {
       const idx = [];
       for (let i = 0; i < paint.fil.length; i++) if (paint.fil[i] === f) idx.push(i);
-      const hulls = prismHulls(paint, idx, depth);
-      step++;
-      progress(step / (others.length + 1), `Cor ${step} de ${others.length + 1}`);
-      if (!hulls.length) continue;
-      const region = batchUnion(hulls);
-      let solid = track(model.intersect(region));
-      if (claimed) solid = track(solid.subtract(claimed));
-      claimed = claimed ? track(M.Manifold.union(claimed, region)) : region;
-      // (as cores ignoradas não entram aqui: ficam no corpo)
-      if (!solid.isEmpty()) results.push({ ...fromManifold(solid), filament: f, paint: null, suffix: `cor ${f}` });
-    }
-    const body = claimed ? track(model.subtract(claimed)) : model;
-    if (!body.isEmpty()) results.unshift({ ...fromManifold(body), filament: base, paint: null, suffix: `cor ${base}` });
-    return { parts: results, ignored };
+      return { f, idx };
+    });
+    const r = shellSplit(model, paint, groups, depth, gap, conn, progress);
+    const results = r.pieces.map(({ f, solid }) => ({ ...fromManifold(solid), filament: f, paint: null, suffix: `cor ${f}` }));
+    if (!r.body.isEmpty()) results.unshift({ ...fromManifold(r.body), filament: base, paint: null, suffix: `cor ${base}` });
+    return { parts: results, ignored, pins: r.pins, notFlat: r.notFlat };
   },
 
   union({ parts }) {
@@ -656,7 +650,7 @@ const OPS = {
  * Um prisma (fecho convexo) por triângulo de pintura: de 0,05 mm para fora até `depth` para dentro.
  * A união dos prismas, intersectada com o modelo, é a "casca" daquela cor.
  */
-function prismHulls(paint, indices, depth) {
+function prismHulls(paint, indices, depth, grow = 0) {
   const eps = 0.05;
   const t = paint.tris;
   const hulls = [];
@@ -668,28 +662,128 @@ function prismHulls(paint, indices, depth) {
     const cr = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
     if (Math.hypot(...cr) < 1e-9) continue;
     const n = norm(cr);
+    let ring = [a, b, c];
+    if (grow > 0) {
+      // Alarga no plano do triângulo: cada aresta sai `grow` mm para fora (cantos chanfrados)
+      const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+      const e = [norm(cross(sub(b, a), n)), norm(cross(sub(c, b), n)), norm(cross(sub(a, c), n))];
+      const mv = (p, d) => [p[0] + d[0] * grow, p[1] + d[1] * grow, p[2] + d[2] * grow];
+      ring = [mv(a, e[0]), mv(b, e[0]), mv(b, e[1]), mv(c, e[1]), mv(c, e[2]), mv(a, e[2])];
+    }
+    const down = depth + grow;
     const out = (p) => [p[0] + n[0] * eps, p[1] + n[1] * eps, p[2] + n[2] * eps];
-    const inn = (p) => [p[0] - n[0] * depth, p[1] - n[1] * depth, p[2] - n[2] * depth];
-    const h = track(M.Manifold.hull([out(a), out(b), out(c), inn(a), inn(b), inn(c)]));
+    const inn = (p) => [p[0] - n[0] * down, p[1] - n[1] * down, p[2] - n[2] * down];
+    const h = track(M.Manifold.hull([...ring.map(out), ...ring.map(inn)]));
     if (!h.isEmpty()) hulls.push(h);
   }
   return hulls;
 }
 
 /**
+ * Núcleo do dividir por cor. `groups` = [{ f, idx }] (índices da pintura de cada cor, na ordem).
+ * Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores já tomaram. Com folga, o que
+ * cada cor "toma" (do corpo e das cores seguintes) são os prismas alargados: sobra um vão uniforme.
+ * Devolve { pieces: [{ f, solid }], body, pins, notFlat }.
+ */
+function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {}) {
+  let claimed = null;
+  const pieces = [];
+  groups.forEach(({ f, idx }, k) => {
+    progress((k + 1) / (groups.length + 1), `Cor ${k + 1} de ${groups.length + 1}`);
+    const hulls = prismHulls(paint, idx, depth);
+    if (!hulls.length) return;
+    const shell = batchUnion(hulls);
+    const takes = gap > 0 ? batchUnion(prismHulls(paint, idx, depth, gap)) : shell;
+    let solid = track(model.intersect(shell));
+    if (claimed) solid = track(solid.subtract(claimed));
+    claimed = claimed ? track(M.Manifold.union(claimed, takes)) : takes;
+    if (!solid.isEmpty()) pieces.push({ f, idx, solid });
+  });
+  let body = claimed ? track(model.subtract(claimed)) : model;
+  let pins = 0, notFlat = 0;
+  if (conn?.enabled && !body.isEmpty()) {
+    for (const pc of pieces) {
+      const r = colorPins(pc, body, paint, depth, gap, conn);
+      if (r.notFlat) { notFlat++; continue; }
+      pc.solid = r.piece;
+      body = r.body;
+      pins += r.count;
+    }
+  }
+  return { pieces, body, pins, notFlat };
+}
+
+/**
+ * Pinos entre uma peça de cor e o corpo: só em manchas planas (todas as normais a menos de 10° da média).
+ * O pino fica preso no fundo da peça de cor (perpendicular à mancha) e entra no corpo, que ganha um furo
+ * com a folga dos conectores. Cada posição é conferida: o furo (mais 1 mm de parede) fica inteiro no corpo.
+ */
+function colorPins(pc, body, paint, depth, gap, conn) {
+  const t = paint.tris;
+  let nx = 0, ny = 0, nz = 0;
+  const normals = [];
+  for (const i of pc.idx) {
+    const o = i * 9;
+    const cr = cross([t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]], [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]]);
+    const a = Math.hypot(...cr);
+    if (a < 1e-9) continue;
+    nx += cr[0]; ny += cr[1]; nz += cr[2]; // soma ponderada pela área
+    normals.push([cr[0] / a, cr[1] / a, cr[2] / a]);
+  }
+  const n = norm([nx, ny, nz]);
+  const cos10 = Math.cos((10 * Math.PI) / 180);
+  if (!normals.length || normals.some((m) => dot(m, n) < cos10)) return { notFlat: true };
+  // Plano da superfície: maior n·x entre os vértices da mancha (a mancha está na pele do modelo)
+  let top = -Infinity;
+  for (const i of pc.idx) for (let k = 0; k < 3; k++) top = Math.max(top, dot([t[i * 9 + k * 3], t[i * 9 + k * 3 + 1], t[i * 9 + k * 3 + 2]], n));
+  const fr = basis(n);
+  const shape = conn.shape || 'cyl';
+  const r = conn.diameter / 2, tol = conn.tolerance;
+  const len = conn.length / 2;
+  const R = circumR(shape, r + tol);
+  const skin = Math.min(conn.wall, 1);
+  const bottom = top - depth;
+  const to3D = ([x, y], off) => [0, 1, 2].map((k) => fr.u[k] * x + fr.v[k] * y + fr.n[k] * off);
+  const islands = sectionIslands(pc.solid, fr, top - depth / 2, R + conn.wall);
+  let piece = pc.solid;
+  let count = 0;
+  const done = [];
+  for (const isl of islands) {
+    const want = conn.perArea > 0 ? Math.min(9, Math.max(1, Math.round(isl.sectionArea / (conn.perArea * 100)))) : (isl.bigEnough ? 2 : 1);
+    const cands = isl.cands.slice().sort((a, b) => ((a[0] - isl.cx) ** 2 + (a[1] - isl.cy) ** 2) - ((b[0] - isl.cx) ** 2 + (b[1] - isl.cy) ** 2));
+    const minSep = want > 1 ? Math.max(Math.max(isl.w, isl.h) * 0.45, conn.diameter * 2.5) : 0;
+    let placed = 0, attempts = 0;
+    for (const c of cands) {
+      if (placed >= want || attempts >= 30 + want * 10) break;
+      if (done.some((d) => Math.hypot(d[0] - c[0], d[1] - c[1]) < Math.max(minSep, 2 * (R + skin) + conn.wall))) continue;
+      attempts++;
+      // O furo (a partir do fundo do vão) tem de ficar inteiro dentro do corpo
+      const testLen = len + tol * 2 + skin;
+      const test = cylinderAlong(fr, to3D(c, bottom - gap - 0.01 - testLen / 2), R + skin, testLen);
+      if (track(test.intersect(body)).volume() < test.volume() * 0.985) continue;
+      const p = to3D(c, bottom);
+      piece = track(piece.add(halfAlong(fr, p, shape, r, len, -1, Math.min(0.4, depth / 2))));
+      body = track(body.subtract(halfAlong(fr, p, shape, r + tol, len + tol * 2, -1, 0.1)));
+      done.push(c);
+      placed++;
+      count++;
+    }
+  }
+  return { piece, body, count };
+}
+
+/**
  * Dividir por cor só numa região (índices de triângulos da pintura, todos da mesma cor):
  * devolve o resto da peça (com a pintura das outras regiões, para dividir depois) e a peça da região.
  */
-function splitRegion(part, depth, region) {
+function splitRegion(part, depth, region, gap = 0, conn = null) {
   const paint = part.paint;
   const f = paint.fil[region[0]];
-  const hulls = prismHulls(paint, region, depth);
-  if (!hulls.length) throw new Error('A região escolhida não tem área.');
   const model = toManifold(part);
-  const shell = batchUnion(hulls);
-  const solid = track(model.intersect(shell));
-  if (solid.isEmpty()) throw new Error('A região escolhida não forma uma peça (pintura fora da superfície?).');
-  const rest = track(model.subtract(shell));
+  const r = shellSplit(model, paint, [{ f, idx: Array.from(region) }], depth, gap, conn);
+  if (!r.pieces.length) throw new Error('A região escolhida não forma uma peça (pintura fora da superfície?).');
+  const solid = r.pieces[0].solid;
+  const rest = r.body;
   const drop = new Uint8Array(paint.fil.length);
   for (const i of region) drop[i] = 1;
   const keepIdx = [];
@@ -704,7 +798,7 @@ function splitRegion(part, depth, region) {
   const parts = [];
   if (!rest.isEmpty()) parts.push({ ...fromManifold(rest), paint: restPaint, suffix: 'resto' });
   parts.push({ ...fromManifold(solid), filament: f, paint: null, suffix: `região cor ${f}` });
-  return { parts, ignored: [] };
+  return { parts, ignored: [], pins: r.pins, notFlat: r.notFlat };
 }
 
 function batchUnion(list) {

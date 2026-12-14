@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.3.0)
 
-**Funciona e está testado** (33 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (36 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -38,6 +38,10 @@
   Manchas de cor desprezíveis (< 1 mm² ou 0,1% da área) são absorvidas pelo corpo, em vez de virar peça-lixo.
   **Só a região clicada** (caixa "Escolher a região clicando"): a mancha conectada da mesma cor fica contornada
   em vermelho e o Espaço separa só ela; o resto da peça continua com a pintura das outras manchas.
+  **Encaixe:** "Folga do encaixe" deixa um vão uniforme (dos lados e no fundo) entre cada peça de cor e o corpo:
+  o corpo e as cores seguintes subtraem prismas alargados pela folga. "Pino entre a peça de cor e o corpo" põe
+  pinos fixos no fundo das manchas planas (normais a menos de 10° da média), com furo no corpo conferido em 3D;
+  manchas curvas ficam sem pino, com aviso. Medido: mancha de 50 mm², folga 0,2 → vão de 17 mm³ (fórmula: 15).
 - Unir, separar partes soltas, vista explodida, enquadrar seleção (botão ou tecla F), desfazer/refazer, filamentos editáveis.
 - **Tamanho e posição:** medidas em mm ou escala % (proporção travada), girar 90° em X/Y/Z, deitar na maior face
   plana (fecho convexo), cópias, encher a mesa com cópias, organizar em mesas sem sobrepor.
@@ -72,11 +76,11 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 pincel e B2 região clicada, feitos):
-1. Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
-2. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
-3. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app.
-4. Converter 3MF de peças separadas em um modelo único pintado.
+Fase A (oficina) está feita. Em andamento: **Fase B, cores** (B1 pincel, B2 região clicada e B3 encaixe, feitos):
+1. Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor; opção "dividir no lugar" (B4).
+2. Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada), com teste de ida e volta da pintura feita no app (B5).
+3. Converter 3MF de peças separadas em um modelo único pintado (B6).
+4. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Depois: Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade.
 
@@ -101,6 +105,7 @@ Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Fl
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B3: folga do encaixe entre peças de cor e corpo (prismas alargados) e pino automático em manchas planas. 36 testes. B2 conferido na VPS (33/33).
 - 2026-12-14 · PC Usuario-PC (Windows) · B2: dividir por cor só na região clicada (contorno vermelho, Espaço confirma). 33 testes. B1 conferido na VPS (32/32).
 - 2026-12-14 · PC Usuario-PC (Windows) · B1: painel "Pintar" (pincel em esfera com subdivisão e reagrupamento, preencher por ângulo, faixa Z, apagar), raio acelerado com three-mesh-bvh 0.8.3. Máquina preparada (clone em `C:\Projetos\parte3d`). 32 testes.
 - 2026-12-14 · PC do serviço (Windows) · v0.3.0, Fase A completa: tamanho e posição (escala, giro, deitar, cópias, encher a mesa, organizar), diagnóstico de malha com bordas abertas na tela, remover pedaços, simplificar. Tabela de comparação com o split3mf no ROADMAP. 28 testes.

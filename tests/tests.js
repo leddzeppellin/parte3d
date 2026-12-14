@@ -415,6 +415,60 @@ test('dividir só a região clicada: 2 manchas da mesma cor, sai 1 peça nova', 
   assert(near(vp, areaA * 1, areaA * 0.15), `volume da peça ${vp} ≈ área × profundidade ${areaA}`);
 });
 
+const vol = (m) => run('validate', { mesh: m }).then((v) => v.volume);
+const topPainted = (s, fil = 2) => {
+  const c = cube(s);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.fillByAngle(ed.nearest([s / 2, s / 2, s]), 10, fil);
+  return { ...c, paint: ed.toPaint() };
+};
+
+test('encaixe com folga: vão = área × folga (topo inteiro do cubo)', async () => {
+  const part = topPainted(20);
+  const r = await run('colorsplit', { part, depth: 1, gap: 0.3 });
+  assert(r.parts.length === 2, 'peças ' + r.parts.length);
+  const [vb, vc] = await Promise.all(r.parts.map(vol));
+  assert(near(vc, 400, 0.5), 'peça de cor ' + vc);
+  const gapVol = 8000 - vb - vc;
+  assert(near(gapVol, 400 * 0.3, 0.5), `vão ${gapVol} != 120`);
+});
+
+test('encaixe com folga: mancha redonda, vão ≈ área × folga + perímetro × profundidade × folga', async () => {
+  const c = cube(20);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([10, 10, 20], 4, 2);
+  ed.coarsen();
+  const A = areaOf(ed.toPaint())(2);
+  const P = 2 * Math.sqrt(Math.PI * A); // perímetro do círculo de mesma área
+  const part = { ...c, paint: ed.toPaint() };
+  const g = 0.2, d = 1;
+  const [b0, c0] = await Promise.all((await run('colorsplit', { part, depth: d })).parts.map(vol));
+  const [b1, c1] = await Promise.all((await run('colorsplit', { part, depth: d, gap: g })).parts.map(vol));
+  assert(near(c1, c0, 1e-3), `a peça de cor não muda com a folga: ${c0} -> ${c1}`);
+  assert(near(b0 + c0, 8000, 0.5), 'sem folga a soma é o cubo');
+  const gapVol = 8000 - b1 - c1;
+  const expected = A * g + P * d * g;
+  assert(Math.abs(gapVol - expected) / expected < 0.25, `vão ${gapVol.toFixed(2)} longe de ${expected.toFixed(2)}`);
+});
+
+test('pino entre peça de cor e corpo: só em mancha plana', async () => {
+  const conn = { enabled: true, shape: 'cyl', diameter: 4, length: 8, tolerance: 0.2, wall: 1.5, perArea: 0 };
+  const part = topPainted(30);
+  const r = await run('colorsplit', { part, depth: 2, gap: 0.2, conn });
+  assert(r.pins >= 1 && !r.notFlat, `pinos ${r.pins}, não planas ${r.notFlat}`);
+  const [vb, vc] = await Promise.all(r.parts.map(vol));
+  // Peça de cor = placa 30×30×2 + pino (raio 2, 4 mm para fora + 0,4 mm dentro da placa, menos a sobreposição)
+  const pin = Math.PI * 4 * 4 * r.pins;
+  assert(Math.abs(vc - 1800 - pin) < pin * 0.1, `peça de cor ${vc} (esperado ≈ ${1800 + pin})`);
+  // Corpo perde o fundo (2,2 mm) e o furo (raio 2,2, 4,4 mm)
+  const hole = Math.PI * 2.2 * 2.2 * 4.4 * r.pins;
+  assert(Math.abs(27000 - 900 * 2.2 - hole - vb) < hole * 0.15, `corpo ${vb}`);
+  // Exemplo: esfera e torre não são planas → sem pino
+  const ex = await run('example');
+  const re = await run('colorsplit', { part: ex, depth: 1.5, conn });
+  assert(re.pins === 0 && re.notFlat === 2, `exemplo: pinos ${re.pins}, não planas ${re.notFlat}`);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

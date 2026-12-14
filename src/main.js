@@ -641,16 +641,19 @@ $('btn-colorsplit').addEventListener('click', () => {
   if (!painted.length) return status('As peças selecionadas não têm pintura. Pinte no slicer e salve o projeto 3MF.', true);
   busy('Dividindo por cor', async (onProgress) => {
     const news = [];
-    let ignored = 0;
+    let ignored = 0, pins = 0, notFlat = 0;
     for (const part of parts) {
       if (!part.paint) { news.push(part); continue; }
-      const r = await run('colorsplit', { part: geom(part), depth: Math.max(0.2, +$('color-depth').value || 1.5) }, onProgress);
+      const r = await run('colorsplit', { part: geom(part), ...colorSplitOptions() }, onProgress);
       news.push(...r.parts.map((x) => toPart(x, part)));
       ignored += r.ignored.length;
+      pins += r.pins || 0;
+      notFlat += r.notFlat || 0;
     }
     replaceParts(parts, news);
     status(`Dividido em ${news.length} peça(s), uma por cor.`
-      + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : ''));
+      + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : '')
+      + pinNote(pins, notFlat));
   });
 });
 
@@ -806,6 +809,20 @@ $('btn-paint-height').addEventListener('click', () => {
   status(`Faixa de Z ${Math.min(z1, z2)} a ${Math.max(z1, z2)} mm pintada.`);
 });
 
+/** Opções do dividir por cor: profundidade, folga do encaixe e pinos (medidas do painel Conectores). */
+function colorSplitOptions() {
+  return {
+    depth: Math.max(0.2, +$('color-depth').value || 1.5),
+    gap: Math.max(0, +$('color-gap').value || 0),
+    conn: { ...connSettings(), enabled: $('color-pins').checked },
+  };
+}
+
+function pinNote(pins, notFlat) {
+  if (!$('color-pins').checked) return '';
+  return ` ${pins} pino(s) entre cor e corpo.` + (notFlat ? ` ${notFlat} mancha(s) não plana(s) ficaram sem pino.` : '');
+}
+
 // --- Dividir por cor: só a região clicada ------------------------------------------
 
 let regionPick = null; // { part, region: Uint32Array, fil }
@@ -842,10 +859,9 @@ function confirmRegion() {
   if (!state.parts.includes(pick.part)) { clearRegion(); return status('A peça mudou; clique na região de novo.', true); }
   clearRegion();
   busy('Separando a região', async () => {
-    const depth = Math.max(0.2, +$('color-depth').value || 1.5);
-    const r = await run('colorsplit', { part: geom(pick.part), depth, region: pick.region });
+    const r = await run('colorsplit', { part: geom(pick.part), ...colorSplitOptions(), region: pick.region });
     replaceParts([pick.part], r.parts.map((x) => toPart(x, pick.part)));
-    status(`Região separada: ${r.parts.length} peça(s). Clique em outra região para continuar (Esc sai).`);
+    status(`Região separada: ${r.parts.length} peça(s).` + pinNote(r.pins, r.notFlat) + ' Clique em outra região para continuar (Esc sai).');
   });
 }
 
