@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.3.0)
+## Estado atual (v0.4.0)
 
 **Funciona e está testado** (44 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
@@ -95,9 +95,13 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fase A (oficina) está feita. **Fase B (cores) feita** (B1 a B6):
-1. Pendente do B3: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
-Depois: fechar a v0.4.0 (VERSION em src/main.js + seção no CHANGELOG). Em seguida, Fase C (edição: planos arrastáveis, corte por curva, texto 3D, chanfro, montar peças, esboço, voxels).
+Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit:
+1. C1: planos de corte arrastáveis na tela e conector "onde eu clicar".
+2. C2: corte por curva desenhada.
+3. C3: texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
+4. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
+5. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+Pendentes da Fase B (quando der): número da peça visível na tela;: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -122,6 +126,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · v0.4.0: Fase B (cores) completa — pincel, região clicada, encaixe entre cores, deitar/organizar por cor, 3MF do Bambu/Orca com pintura, juntar peças num modelo pintado. 44 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · B6: juntar peças num modelo pintado (union guarda a cor por runOriginalID, descarta folhas de volume zero); corrige exportação Bambu que desmontava peças empilhadas. 44 testes. B5 conferido na VPS (40/40).
 - 2026-12-14 · PC Usuario-PC (Windows) · B5: exportar 3MF no formato Bambu/Orca (pintura via `painttree.js`, filamentos, cores, mesas da cena, tamanho da mesa); compactação nível 1. Conferido no OrcaSlicer 2.4 (CLI). 40 testes. B4 conferido na VPS (37/37).
 - 2026-12-14 · PC Usuario-PC (Windows) · B4: depois de dividir por cor, deita cada peça e organiza uma mesa por cor (`arrangeByFilament`, `platesUsed`); opção "Dividir no lugar". 37 testes. B3 conferido na VPS (36/36).

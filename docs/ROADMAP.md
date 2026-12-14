@@ -35,12 +35,12 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
 | Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade e folga (vão uniforme); "área %" ainda não | v0.4 |
 | Conectores automáticos entre peças de cor | ✅ em manchas planas (pino fixo na peça de cor, furo no corpo) | v0.4 |
-| "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | B |
+| "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | v0.4 |
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
-| Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | B |
-| Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | B |
-| Organizar nas mesas por cor; número da peça visível | 🔜 | B |
+| Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | v0.4 |
+| Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | v0.4 |
+| Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela ainda não | v0.4 |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | 🔜 | C |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | 🔜 | C |
 | Mover os planos de corte com alças na tela; animação do corte | 🔜 | C |
@@ -61,7 +61,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 Formatos de conector, ajuste justo/padrão/folgado, peça de teste de folga, pinos por área, número da junta gravado,
 tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, simplificar.
 
-### v0.4 🔜 Fase B: cores
+### v0.4 ✅ Fase B: cores (feita em 2026-12-14)
 1. ✅ Pincel de pintura (esfera com tamanho em mm), preenchimento por ângulo de borda e faixa de altura, apagar.
 2. ✅ Dividir por cor clicando na região.
 3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
