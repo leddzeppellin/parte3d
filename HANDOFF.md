@@ -80,6 +80,7 @@ Lista completa em [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC do serviço (Windows) · Corrige comando de exemplo no docs/DEPLOY.md.
 - 2026-12-14 · PC do serviço (Windows) · VPS passa a se atualizar sozinha: timer systemd confere o GitHub a cada minuto.
 - 2026-12-14 · PC do serviço (Windows) · Publicado na VPS Oracle em https://parte3d.geniusnexx.duckdns.org (nginx:alpine atrás do Caddy existente). Procedimento em docs/DEPLOY.md. 20 testes passando lá.
 - 2026-12-14 · PC do serviço (Windows) · v0.2.0: primeiro teste com arquivo real (urso do MakerWorld, Bambu Studio 2.8). Leitura de 3MF 5x mais rápida, conserto automático de malha, mesa de origem no nome, enquadrar seleção, pinos conferidos em 3D (não vazam), manchas de cor desprezíveis ignoradas, cor principal da peça pintada corrigida. 20 testes.

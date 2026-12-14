@@ -18,7 +18,7 @@ Na VPS, em `/opt/apps/parte3d/`:
 - `docker-compose.yml`: contêiner `parte3d-web` (nginx:alpine) na rede `proxy`, já usada pelos outros apps.
 - `default.conf`: nginx. Bloqueia arquivos que começam com ponto (`.git` etc.) e manda `Cache-Control: no-cache`
   em html/js/css, para o navegador pegar a versão nova logo depois de atualizar.
-- `atualizar.sh`: faz `git pull` no `site/`. Não precisa reiniciar nada.
+- `atualizar.sh`: traz a versão nova do GitHub para `site/` (roda sozinho a cada minuto; ver abaixo). Não precisa reiniciar nada.
 
 No Caddy (`/opt/infra/caddy/Caddyfile`), o site fica entre os marcadores `# >>> parte3d` e `# <<< parte3d`.
 A VPS tem vários outros sites atrás do mesmo Caddy. Ao mexer nele, faça sempre nesta ordem:
@@ -45,7 +45,7 @@ journalctl -u parte3d-atualizar --since today | grep atualizado
 Forçar agora, da máquina com a chave (Windows):
 
 ```powershell
-ssh -i $env:USERPROFILE.sshoracle_vps.key ubuntu@IP_DA_VPS /opt/apps/parte3d/atualizar.sh
+ssh -i $env:USERPROFILE\.ssh\oracle_vps.key ubuntu@IP_DA_VPS /opt/apps/parte3d/atualizar.sh
 ```
 
 Pausar a atualização automática: `sudo systemctl disable --now parte3d-atualizar.timer` (religar com `enable --now`).
