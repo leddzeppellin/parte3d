@@ -101,7 +101,7 @@ Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição*
 3. C3: texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
 4. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
 5. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
-Pendentes da Fase B (quando der): número da peça visível na tela;: "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
