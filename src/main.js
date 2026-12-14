@@ -811,6 +811,96 @@ $('btn-curve-cut').addEventListener('click', () => {
   });
 });
 
+// --- Texto, formas e bordas ---------------------------------------------------------
+
+let stampKind = 'text';
+
+function stampTool() {
+  return {
+    kind: stampKind,
+    text: $('stamp-text').value,
+    size: +$('stamp-w').value || 10,
+    width: +$('stamp-w').value || 10,
+    depth: +$('stamp-d').value || 10,
+    height: +$('stamp-h').value || 1,
+  };
+}
+
+function updateStampForm() {
+  $('stamp-text-row').hidden = stampKind !== 'text';
+  $('stamp-d-row').style.visibility = stampKind === 'box' ? '' : 'hidden';
+  $('stamp-h-row').style.visibility = stampKind === 'sphere' ? 'hidden' : '';
+  $('stamp-w-label').textContent = { text: 'Letra (mm)', box: 'Largura', cyl: 'Diâmetro', cone: 'Diâmetro', sphere: 'Diâmetro' }[stampKind];
+}
+
+function updateStampMode() {
+  const on = $('stamp-on').checked && $('stamp-panel').hasAttribute('data-open');
+  if (on && ($('paint-on').checked || $('region-on').checked)) {
+    $('paint-on').checked = false;
+    $('region-on').checked = false;
+    updatePaintMode();
+  }
+  viewer.onSurfaceClick(on ? applyStamp : null);
+}
+
+function applyStamp(hit) {
+  const part = state.parts.find((p) => p.id === hit.partId);
+  if (!part || !hit.normal) return;
+  const tool = stampTool();
+  const mode = $('stamp-mode').value;
+  busy(tool.kind === 'text' ? 'Aplicando o texto' : 'Aplicando a forma', async () => {
+    const r = await run('stamp', {
+      part: { ...geom(part), filament: part.filament }, tool, mode,
+      point: hit.point, normal: hit.normal, right: viewer.viewRight(),
+    });
+    const x = r.parts[0];
+    if (mode === 'separate') {
+      // Peça nova na cor seguinte à da peça clicada
+      const fil = (part.filament % Math.max(state.filaments.length, 2)) + 1;
+      const np = makePart({ ...x, name: `${part.name}.${x.suffix}`, filament: fil });
+      state.selected.clear();
+      state.selected.add(np.id);
+      commit({ parts: [...state.parts, np], filaments: ensureFilaments(fil) });
+      status(`Peça separada criada (filamento ${fil}). Para um modelo só pintado, use "Juntar peças num modelo pintado".`);
+      return;
+    }
+    const np = makePart({ ...part, ...x, name: part.name, filament: part.filament });
+    replaceParts([part], [np]);
+    const what = tool.kind === 'text' ? `Texto "${tool.text.trim()}"` : 'Forma';
+    status(`${what} aplicado${tool.kind === 'text' ? '' : 'a'}: volume ${r.volumeChange > 0 ? '+' : ''}${(r.volumeChange / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³.`);
+  });
+}
+
+document.querySelectorAll('#stamp-kind button').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('#stamp-kind button').forEach((x) => x.classList.toggle('active', x === btn));
+  stampKind = btn.dataset.kind;
+  updateStampForm();
+}));
+$('stamp-on').addEventListener('input', updateStampMode);
+$('stamp-panel').querySelector('h2').addEventListener('click', updateStampMode);
+updateStampForm();
+
+$('btn-edges').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const radius = Math.max(0.1, +$('edge-r').value || 1);
+  const kind = $('edge-kind').value;
+  const tris = parts.reduce((n, p) => n + p.indices.length / 3, 0);
+  const secs = Math.round(tris * (kind === 'chamfer' ? 0.003 : 0.006));
+  const label = (kind === 'chamfer' ? 'Chanfrando bordas' : 'Arredondando bordas') + (secs > 3 ? ` (pode levar uns ${secs} s)` : '');
+  busy(label, async (onProgress) => {
+    const news = [];
+    let removed = 0;
+    for (const p of parts) {
+      const r = await run('roundEdges', { part: { ...geom(p), filament: p.filament }, radius, kind }, onProgress);
+      removed += r.before - r.after;
+      news.push(makePart({ ...p, ...r.parts[0], name: p.name, filament: p.filament }));
+    }
+    replaceParts(parts, news);
+    status(`${kind === 'chamfer' ? 'Chanfro' : 'Arredondamento'} de ${radius.toLocaleString('pt-BR')} mm em ${parts.length} peça(s): ${(removed / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³ a menos.`);
+  });
+});
+
 // --- Ajustar à impressora ---------------------------------------------------------
 
 $('btn-fit').addEventListener('click', () => {

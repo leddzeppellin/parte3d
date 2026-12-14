@@ -148,6 +148,39 @@
         </div>
       </section>
 
+      <section class="panel" id="stamp-panel">
+        <h2>Texto, formas e bordas</h2>
+        <div class="panel-body">
+          <div class="seg" id="stamp-kind">
+            <button data-kind="text" class="active">Texto</button><button data-kind="box">Cubo</button><button data-kind="cyl">Cilindro</button><button data-kind="cone">Cone</button><button data-kind="sphere">Esfera</button>
+          </div>
+          <label id="stamp-text-row">Texto <input type="text" id="stamp-text" value="Parte3D" maxlength="40"></label>
+          <div class="row3">
+            <label><span id="stamp-w-label">Letra (mm)</span> <input type="number" id="stamp-w" value="10" min="0.5" step="0.5"></label>
+            <label id="stamp-d-row">Profund. <input type="number" id="stamp-d" value="10" min="0.5" step="0.5"></label>
+            <label id="stamp-h-row">Altura <input type="number" id="stamp-h" value="1.5" min="0.1" step="0.1"></label>
+          </div>
+          <select id="stamp-mode">
+            <option value="add">Alto relevo / sólido (une à peça)</option>
+            <option value="hole">Baixo relevo / furo</option>
+            <option value="separate">Peça separada encostada (para outra cor)</option>
+          </select>
+          <label class="check"><input type="checkbox" id="stamp-on"> Aplicar clicando na peça</label>
+          <p class="hint">Com a caixa marcada, cada clique na peça aplica o texto ou a forma ali, de frente para a superfície;
+            o texto fica de pé como você vê a peça na tela. Altura = quanto sai da peça (ou a profundidade do furo).
+            A esfera fica com o centro na superfície. "Peça separada" cria uma peça que se encaixa na superfície, para
+            imprimir em outra cor ou juntar depois com "Juntar peças num modelo pintado". Ctrl+Z desfaz.</p>
+          <p class="sub-title">Bordas</p>
+          <div class="row2">
+            <label>Raio (mm) <input type="number" id="edge-r" value="1" min="0.1" step="0.5"></label>
+            <select id="edge-kind"><option value="round">Arredondar</option><option value="chamfer">Chanfrar</option></select>
+          </div>
+          <button id="btn-edges">Aplicar nas bordas das peças selecionadas</button>
+          <p class="hint">Arredonda ou chanfra todas as bordas externas (cantos vivos para fora); cantos para dentro não mudam.
+            Detalhes menores que o raio somem. Em peças com muitos triângulos pode demorar.</p>
+        </div>
+      </section>
+
       <section class="panel">
         <h2>Ajustar à impressora</h2>
         <div class="panel-body">

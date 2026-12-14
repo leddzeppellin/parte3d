@@ -53,6 +53,8 @@ As peças são **imutáveis**: operações criam peças novas e chamam `commit()
 | `cut` | peça, normal, offset, conectores (`conn.points` = pinos escolhidos) | 2 metades + pinos, `skipped` |
 | `section` | peça, normal, offset | lâmina fina da seção (para desenhar e clicar) + área |
 | `curvecut` | peça, pontos 3D, normal (olhar), fechada? | 2 peças (dentro/fora da região), volumes |
+| `stamp` | peça, ferramenta (texto/forma), modo, ponto, normal, direita da tela | peça nova (ou peça separada), variação de volume |
+| `roundEdges` | peça, raio, round/chamfer | peça com bordas arredondadas/chanfradas |
 | `fit` | peça, mesa, margem, girar?, conectores | blocos + pinos, contagem por eixo |
 | `colorsplit` | peça pintada, profundidade | 1 peça por filamento |
 | `union` | peças | 1 peça |
@@ -77,6 +79,13 @@ Curva aberta: as pontas são prolongadas ao longo do primeiro/último trecho at�
 fecha pelo lado esquerdo com um arco anti-horário de raio grande (do ângulo da ponta final ao da inicial); isso vale
 também para curvas que voltam para trás (em U). Curva fechada: o próprio polígono. O polígono é sempre deixado
 anti-horário (o manifold 4.0 só preenche esses), extrudado através da peça e usado em `intersect`/`subtract`.
+
+### Texto, formas e bordas (`stamp`, `roundEdges`)
+A ferramenta é montada num sistema local com z = 0 na superfície e +z para fora (`surfaceFrame`: u = direita da tela
+projetada no plano tangente, v = n × u, então o texto fica de pé para quem olha). Sólido: de −min(max(h,1),2) a h e
+unido; furo: de −h a +0,5 e subtraído; peça separada: ferramenta − peça (encaixa na superfície). A pintura é refeita
+com `unionPaint` (fica o que continua sobre a malha nova). Bordas: abertura morfológica (M ⊖ S) ⊕ S, com S = esfera
+(arredondar) ou octaedro (chanfrar). Custo proporcional aos triângulos da peça × vértices de S.
 
 ### Dividir por cor
 Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de

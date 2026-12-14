@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.4.0)
 
-**Funciona e está testado** (48 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (51 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -38,6 +38,14 @@
   terminando perto do começo (3% do tamanho), fecha e recorta o miolo. "Suavizar a curva" (Chaikin, 3 passos) vem ligado.
   Op `curvecut` no worker: prisma da região ∩ peça e peça − prisma; a pintura vai para o lado certo. Conferido no exemplo
   pintado com uma onda vista de cima: volumes somam exatamente o original (504 320 mm³) e a pintura se divide (864 + 246).
+- **Texto, formas e bordas (C3)**, painel novo: texto (fonte Droid Sans), cubo, cilindro, cone e esfera, aplicados
+  clicando na peça ("Aplicar clicando na peça"): de frente para a superfície no ponto clicado, com o texto de pé como se
+  vê na tela (direita da câmera projetada no plano). Modos: alto relevo/sólido (unido; enterra até 2 mm para não ficar
+  solto em superfície curva), baixo relevo/furo, e peça separada encostada (forma − peça, filamento seguinte, para
+  imprimir em outra cor ou juntar depois). Op `stamp`; a pintura que continua na superfície é mantida (`keepPaint`
+  com `unionPaint`). **Bordas:** arredondar (esfera) ou chanfrar (octaedro, 45°) as bordas externas por abertura
+  morfológica com soma de Minkowski (op `roundEdges`). Conferido: cubo de 20 mm com raio 2 dentro de 1% da fórmula;
+  no exemplo, texto "ABC" de 12 mm na face da frente (31 × 12 mm, pintura mantida).
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
   Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
   não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
@@ -112,13 +120,16 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - C2: o corte por curva não põe pinos nem grava o número da junta (a face é curva). As pontas da curva seguem a direção
   do último trecho: numa curva que termina inclinada, o prolongamento sai inclinado (a parede azul mostra onde vai).
   A curva é sempre "através" na direção do olhar; um corte que muda de direção em profundidade fica para o esboço (C5).
+- C3: arredondar/chanfrar é lento (soma de Minkowski no manifold: ~6 ms por triângulo com esfera de 8 lados; exemplo de
+  1 110 triângulos: 6,5 s; com 16 lados, 19 s). Por isso usa 16 lados só até 300 triângulos e recusa peças com mais de
+  20 mil (sugere Simplificar). Arredonda todas as bordas externas (não escolhe aresta) e some com detalhes menores que o
+  raio. Não há pré-visualização da forma antes do clique (Ctrl+Z desfaz). Texto só com a fonte embutida.
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1 e C2 feitos):
-1. C3: texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
-2. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
-3. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1, C2 e C3 feitos):
+1. C4: montar peças (juntar faces de corte) e soldar em um modelo multicor.
+2. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor (e arredondar peças grandes).
 Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -144,6 +155,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C3: texto 3D e formas aplicados clicando na peça (relevo, furo ou peça separada; op `stamp`), arredondar/chanfrar bordas (Minkowski, op `roundEdges`, limite de 20 mil triângulos). 51 testes. C2 conferido na VPS (48/48).
 - 2026-12-14 · PC Usuario-PC (Windows) · C2: corte por curva desenhada na tela (aberta divide em dois lados, fechada recorta; suavizar; op `curvecut`, `curvecut.js`). 48 testes. C1 conferido na VPS (46/46).
 - 2026-12-14 · PC Usuario-PC (Windows) · C1: alças do plano de corte na tela (seta move, bolinhas inclinam; `cutplane.js`) e pinos "onde eu clicar" na seção (op `section`, largura pela roda, `conn.points` no corte). 46 testes. v0.4.0 conferida na VPS (44/44).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.4.0: Fase B (cores) completa — pincel, região clicada, encaixe entre cores, deitar/organizar por cor, 3MF do Bambu/Orca com pintura, juntar peças num modelo pintado. 44 testes.

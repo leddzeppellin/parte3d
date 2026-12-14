@@ -268,7 +268,8 @@ export class Viewer {
     if (!hit) return null;
     const entry = this.cache.get(hit.object.userData.partId);
     const local = entry.group.worldToLocal(hit.point.clone());
-    return { partId: hit.object.userData.partId, point: [local.x, local.y, local.z], world: hit.point };
+    const n = hit.face?.normal;
+    return { partId: hit.object.userData.partId, point: [local.x, local.y, local.z], world: hit.point, normal: n ? [n.x, n.y, n.z] : null };
   }
 
   showBrush(world) {
@@ -524,6 +525,19 @@ export class Viewer {
 
   // --- Corte por curva -------------------------------------------------------------
 
+  /** Direção da direita da tela no mundo (unitária). */
+  viewRight() {
+    const e = this.camera.matrixWorld.elements;
+    const l = Math.hypot(e[0], e[1], e[2]) || 1;
+    return [e[0] / l, e[1] / l, e[2] / l];
+  }
+
+  /** Clique na superfície de uma peça: `fn(hit)` no lugar de selecionar. null desliga. */
+  onSurfaceClick(fn) {
+    this.surfaceClick = fn;
+    this.renderer.domElement.style.cursor = fn ? 'copy' : '';
+  }
+
   /** Direção em que a câmera olha (unitária). */
   viewDir() {
     const d = new THREE.Vector3();
@@ -655,7 +669,7 @@ export class Viewer {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
-        else if (!this.drawHandler && this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
+        else if (!this.drawHandler && !this.surfaceClick && this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
       });
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
@@ -690,6 +704,7 @@ export class Viewer {
         if (s) { this.sectionClick(s); return; }
       }
       const hit = this.hitAt(e);
+      if (this.surfaceClick && e.button === 0 && hit) { this.surfaceClick(hit); return; }
       this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
     el.addEventListener('dblclick', (e) => { if (this.drawHandler) this.drawHandler('end', e); });

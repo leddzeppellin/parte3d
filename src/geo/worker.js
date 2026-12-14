@@ -8,7 +8,8 @@ import { curveRegion } from './curvecut.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 let FONT = null; // fonte para gravar números (carregada só quando precisa)
-const NEEDS_FONT = new Set(['testpiece']);
+const NEEDS_FONT = new Set(['testpiece', 'stamp']);
+const MAX_ROUND_TRIS = 20000;
 const ready = (async () => {
   const wasm = await Module();
   wasm.setup();
@@ -394,6 +395,48 @@ function splitPlane(man, normal, offset, conn, label) {
   return { pos, neg, pins, placed, labeled, skipped };
 }
 
+// --- Texto e formas na superfície ---------------------------------------------------
+
+/** Sistema (u, v, n) na superfície: n = normal para fora, u = direita da tela projetada no plano. */
+function surfaceFrame(normal, right) {
+  const n = norm(normal);
+  if (right) {
+    const k = dot(right, n);
+    const r = [right[0] - n[0] * k, right[1] - n[1] * k, right[2] - n[2] * k];
+    if (Math.hypot(r[0], r[1], r[2]) > 1e-3) {
+      const u = norm(r);
+      return { u, v: cross(n, u), n };
+    }
+  }
+  return basis(n);
+}
+
+/** Sólido da ferramenta no sistema local, de z = 0 a z = H (a esfera fica centrada na origem). */
+function toolSolid(tool, H) {
+  const w = Math.max(0.1, tool.width || 10);
+  const d = Math.max(0.1, tool.depth || w);
+  switch (tool.kind) {
+    case 'text': {
+      if (!FONT) throw new Error('A fonte não carregou (precisa de internet na primeira vez).');
+      const tc = textContours(FONT, String(tool.text || '').trim(), Math.max(1, tool.size || 10));
+      if (!tc.polys.length) throw new Error('Escreva o texto.');
+      return textSolid({ u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] }, tc.polys, 0, H);
+    }
+    case 'box': return track(M.Manifold.cube([w, d, H], false).translate([-w / 2, -d / 2, 0]));
+    case 'cyl': return track(M.Manifold.cylinder(H, w / 2, w / 2, 48, false));
+    case 'cone': return track(M.Manifold.cylinder(H, w / 2, 0, 48, false));
+    case 'sphere': return track(M.Manifold.sphere(w / 2, 48));
+    default: throw new Error('Forma desconhecida: ' + tool.kind);
+  }
+}
+
+/** Mantém a pintura que continua sobre a superfície da malha nova (o resto foi coberto ou removido). */
+function keepPaint(out, part) {
+  if (!part.paint) return null;
+  const owner = new Int32Array(out.indices.length / 3);
+  return unionPaint(out.positions, out.indices, owner, [{ paint: part.paint, filament: part.filament || 1 }]);
+}
+
 /** Enfileira os pinos soltos na frente do modelo (em vez de ficarem dentro dele). */
 function pinParts(pins, box) {
   let x = box.min[0] + 6;
@@ -461,6 +504,66 @@ const OPS = {
       ],
       volumes: [inside.volume(), outside.volume()],
     };
+  },
+
+  /**
+   * Texto ou forma aplicados na superfície da peça, no ponto clicado (`point`, `normal` para fora,
+   * `right` = direção da direita na tela). `mode`: 'add' (alto relevo / sólido, unido à peça),
+   * 'hole' (baixo relevo / furo) ou 'separate' (peça nova encostada na superfície, para outra cor).
+   * `tool`: { kind: 'text' | 'box' | 'cyl' | 'cone' | 'sphere', text, size, width, depth, height }.
+   */
+  stamp({ part, tool, mode = 'add', point, normal, right }) {
+    const man = toManifold(part);
+    const fr = surfaceFrame(normal, right);
+    const h = Math.max(0.1, tool.height || 1);
+    // Ferramenta no sistema local: z = 0 na superfície, +z para fora
+    let solid;
+    if (tool.kind === 'sphere') {
+      solid = toolSolid(tool, 0); // esfera centrada no ponto: meio dentro, meio fora
+    } else if (mode === 'hole') {
+      // De h mm para dentro até 0,5 mm para fora; no cone, a boca larga fica na superfície
+      solid = track(track(toolSolid(tool, h + 0.5).mirror([0, 0, 1])).translate([0, 0, 0.5]));
+    } else {
+      // Enterra um pouco na peça para não ficar solto em superfície curva
+      const sink = Math.min(Math.max(h, 1), 2);
+      solid = track(toolSolid(tool, h + sink).translate([0, 0, -sink]));
+    }
+    const placed = track(solid.transform(frameMatrix(fr, point)));
+    if (mode === 'separate') {
+      const piece = track(placed.subtract(man));
+      if (piece.isEmpty() || piece.volume() < 1e-6) throw new Error('A forma não sai da peça: aumente a altura.');
+      return { parts: [{ ...fromManifold(piece), paint: null, suffix: tool.kind === 'text' ? `texto ${tool.text}` : 'forma' }] };
+    }
+    const result = track(mode === 'hole' ? man.subtract(placed) : man.add(placed));
+    if (result.isEmpty()) throw new Error('O furo removeu a peça inteira.');
+    const before = man.volume(), after = result.volume();
+    if (Math.abs(after - before) < 1e-6) throw new Error(mode === 'hole' ? 'O furo não encostou na peça.' : 'A forma não mudou a peça.');
+    const out = fromManifold(result);
+    return { parts: [{ ...out, paint: keepPaint(out, part), suffix: null }], volumeChange: after - before };
+  },
+
+  /**
+   * Arredonda (esfera) ou chanfra (octaedro: 45° nas arestas retas) as bordas externas com raio `r`:
+   * "abertura" morfológica = encolhe pela ferramenta e volta a crescer (soma de Minkowski).
+   */
+  roundEdges({ part, radius = 1, kind = 'round', segments }, progress) {
+    const man = toManifold(part);
+    // A soma de Minkowski custa ~6 ms por triângulo da peça (esfera de 8 lados): limite para não travar
+    if (man.numTri() > MAX_ROUND_TRIS) {
+      throw new Error(`Peça com ${man.numTri().toLocaleString('pt-BR')} triângulos: arredondar aceita até ${MAX_ROUND_TRIS.toLocaleString('pt-BR')}. Use "Simplificar" no painel Malha antes.`);
+    }
+    segments ||= man.numTri() <= 300 ? 16 : 8;
+    const r = Math.max(0.05, radius);
+    const toolShape = kind === 'chamfer'
+      ? track(M.Manifold.hull([[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]))
+      : track(M.Manifold.sphere(r, segments));
+    progress(0.1, 'Encolhendo');
+    const inner = track(man.minkowskiDifference(toolShape));
+    if (inner.isEmpty()) throw new Error(`Raio grande demais: a peça some ao encolher ${r} mm.`);
+    progress(0.5, 'Crescendo de volta');
+    const opened = track(inner.minkowskiSum(toolShape));
+    const out = fromManifold(opened);
+    return { parts: [{ ...out, paint: keepPaint(out, part), suffix: null }], before: man.volume(), after: opened.volume() };
   },
 
   /** Seção do corte (para mostrar na tela e clicar nela): uma lâmina fina no plano, e a área. */

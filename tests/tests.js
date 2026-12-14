@@ -708,6 +708,60 @@ test('worker: corte por curva aberta (em L e em U) e fechada', async () => {
   assert(msg.includes('não divide'), 'curva fora da peça: ' + msg);
 });
 
+// --- Texto, formas e bordas ---------------------------------------------------------
+
+test('worker: formas na superfície (sólido, furo, cone de lado, esfera, peça separada)', async () => {
+  const top = { point: [20, 20, 40], normal: [0, 0, 1], right: [1, 0, 0] };
+  const st = (tool, mode, at = top) => run('stamp', { part: cube(40), tool, mode, ...at });
+  const box = { kind: 'box', width: 10, depth: 6, height: 3 };
+  assert(near((await st(box, 'add')).volumeChange, 180, 0.01), 'cubo sólido');
+  assert(near((await st(box, 'hole')).volumeChange, -180, 0.01), 'cubo furo');
+  const cyl = (await st({ kind: 'cyl', width: 6, height: 5 }, 'hole')).volumeChange;
+  const cylExp = -0.5 * 48 * 9 * Math.sin((2 * Math.PI) / 48) * 5;
+  assert(near(cyl, cylExp, 0.05), `cilindro ${cyl} != ${cylExp}`);
+  // Cone na face lateral: 2 mm enterrados, sobra um cone de 6 mm com base de raio 3,75
+  const cone = (await st({ kind: 'cone', width: 10, height: 6 }, 'add', { point: [40, 20, 20], normal: [1, 0, 0], right: [0, 1, 0] })).volumeChange;
+  assert(Math.abs(cone - (Math.PI * 3.75 ** 2 * 6) / 3) < 3, 'cone ' + cone);
+  const sph = (await st({ kind: 'sphere', width: 10 }, 'add')).volumeChange;
+  assert(Math.abs(sph - (2 / 3) * Math.PI * 125) < 8, 'meia esfera ' + sph);
+  const sep = (await st(box, 'separate')).parts[0];
+  const v = (await run('validate', { mesh: sep })).volume;
+  assert(near(v, 180, 0.01) && near(bbox(sep.positions).min[2], 40, 1e-4), 'peça separada encostada: ' + v);
+});
+
+test('worker: texto em alto e baixo relevo, de pé para quem olha, e pintura mantida', async () => {
+  const at = { point: [20, 0, 20], normal: [0, -1, 0], right: [1, 0, 0] };
+  const tool = { kind: 'text', text: 'AB', size: 8, height: 1 };
+  const up = await run('stamp', { part: cube(40), tool, mode: 'add', ...at });
+  const down = await run('stamp', { part: cube(40), tool, mode: 'hole', ...at });
+  assert(up.volumeChange > 20 && near(up.volumeChange, -down.volumeChange, 0.5), `relevo ${up.volumeChange} / ${down.volumeChange}`);
+  // Na face da frente (y = 0), olhando de -Y: o texto é mais largo (X) que alto (Z) e sai para -Y
+  const b = bbox(up.parts[0].positions);
+  assert(near(b.min[1], -1, 1e-3), 'altura do relevo ' + b.min[1]);
+  const front = [];
+  const P = up.parts[0].positions;
+  for (let i = 0; i < P.length; i += 3) if (P[i + 1] < -0.5) front.push([P[i], P[i + 2]]);
+  const w = Math.max(...front.map((q) => q[0])) - Math.min(...front.map((q) => q[0]));
+  const h = Math.max(...front.map((q) => q[1])) - Math.min(...front.map((q) => q[1]));
+  assert(w > h * 1.3 && near(h, 8, 1), `texto ${w.toFixed(1)} × ${h.toFixed(1)}`);
+  // Peça pintada (exemplo): um furo numa parte lisa mantém a pintura
+  const ex = await run('example');
+  const hole = await run('stamp', { part: { ...ex, filament: 1 }, tool: { kind: 'cyl', width: 4, height: 3 }, mode: 'hole', point: [-80, 0, 30], normal: [0, 0, 1] });
+  assert(hole.parts[0].paint && hole.parts[0].paint.fil.length > 0, 'pintura perdida');
+});
+
+test('worker: arredondar e chanfrar bordas de um cubo', async () => {
+  const a = 20, r = 2;
+  const round = await run('roundEdges', { part: cube(a), radius: r, kind: 'round' });
+  const exp = (a - 2 * r) ** 3 + 6 * (a - 2 * r) ** 2 * r + 3 * Math.PI * r * r * (a - 2 * r) + (4 / 3) * Math.PI * r ** 3;
+  assert(Math.abs(round.after - exp) < exp * 0.01, `arredondado ${round.after.toFixed(0)} != ${exp.toFixed(0)}`);
+  const b = bbox(round.parts[0].positions);
+  assert(b.size.every((s) => near(s, a, 0.05)), 'medidas ' + b.size);
+  const ch = await run('roundEdges', { part: cube(a), radius: r, kind: 'chamfer' });
+  // Chanfro de 45°: cada uma das 12 arestas perde um prisma de seção r²/2
+  assert(ch.after < a ** 3 - 12 * (r * r / 2) * (a - 2 * r) && ch.after > a ** 3 - 12 * (r * r / 2) * a, 'chanfro ' + ch.after);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');
