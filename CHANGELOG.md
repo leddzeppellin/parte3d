@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.7.3] - 2026-12-15
+### Corrigido
+- Abrir um 3MF com muita pintura (centenas de milhares de triângulos pintados) não dá mais o erro "Maximum call stack size exceeded".
+
 ## [0.7.2] - 2026-12-15
 ### Adicionado
 - Criar uma mesa com "+" ou remover com "×" agora pode ser desfeito e refeito (Ctrl+Z / Ctrl+Y).

@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.7.2)
+## Estado atual (v0.7.3)
 
-**Funciona e está testado** (72 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (73 testes automáticos em `tests/`, todos passando):
 - **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
   abre em ~22 s (conserto automático refaz 25 730 triângulos; o original tinha 265 mil arestas com mais de 2 faces e
   777 triângulos degenerados; volume 17,64 → 17,94 cm³). Corte manual com 2 pinos e número: 17 s. "Ajustar à
@@ -191,8 +191,11 @@
   33 partes, 760 mil triângulos, 4 filamentos `#RRGGBBAA`): abre em ~5 s sem correção nenhuma; mesas, nomes e
   filamento de cada parte (herdado do objeto quando a parte não tem) conferem com o arquivo. O formato é o do Bambu;
   a única novidade é o atributo `face_property="3"` em alguns triângulos, que não é cor e é ignorado.
-- **Ainda não testado:** 3MF do Orca-Flashforge, e um modelo com pintura multicor de verdade
-  (no urso, o chapéu é praticamente todo vermelho).
+- **Arquivo real multicor** (tigela de Natal, formato Bambu, 14 MB, 4 cores, 852 mil triângulos, todos pintados; PC do
+  serviço, `modelos/original.3mf`): abre em ~12 s com as cores certas; exportar em 3MF Bambu (9 s, 11 MB) e reabrir volta
+  com as mesmas cores, áreas e triângulos. Antes dava "Maximum call stack size exceeded" (pintura inteira passada para
+  `Math.max(...)`; agora `maxFilament` em `mesh.js`). **"Dividir por cor" nele não é utilizável** (ver Limitações).
+- **Ainda não testado:** 3MF do Orca-Flashforge.
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
 PC do serviço: `modelos/urso.3mf`. PC Usuario-PC: o urso ainda não foi copiado; há `modelos/grande.3mf` (1,5 milhão de
@@ -214,13 +217,14 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
   traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
 - Em cortes sucessivos, o app avisa (I3) mas não impede que um corte novo atravesse um pino anterior. O aviso só vale
   para peças que guardam a posição de montagem (simplificar, reparar etc. perdem) e não para o corte por curva.
-- Dividir por cor em modelos com muitos triângulos pintados (100 mil ou mais) pode demorar vários segundos.
+- **Dividir por cor em modelos muito pintados trava na prática:** cada triângulo pintado vira um prisma (fecho convexo)
+  e todos são unidos. Na tigela multicor (158 mil + 69 mil + 4 mil triângulos fora da cor do corpo) passou de 5 minutos
+  ainda na 1ª cor, sem terminar. Precisa de outro método para manchas grandes.
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
 - Peças de um projeto com várias mesas chegam nas posições das mesas do Bambu (espalhadas); use "Enquadrar" (F).
 - Peças com paredes finas (ex.: o braço do urso) podem não receber pino nenhum; a tela avisa.
 - Deitar depois de dividir custa uma operação `layflat` por peça: ~6 s numa peça de 1,5 milhão de triângulos.
 - Uma peça de cor com várias manchas soltas é deitada como um bloco só (não separa as manchas antes).
-- Só a primeira mesa é desenhada na tela; as mesas por cor ficam à direita, sem grade (igual a "Organizar").
 - C1: as alças não giram junto com a vista explodida; a seção amarela é desenhada por cima de tudo (some enquanto o
   plano se move). Pinos escolhidos valem só
   para a peça em que foram clicados e somem ao trocar a seleção. Em peça muito grande a seção leva ~1 a 2 s.
@@ -247,10 +251,11 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
-memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. O ROADMAP não tem mais itens
-abertos. Próximo, sem ordem fechada (decidir com o usuário):
-1. Testes com arquivos reais (abaixo) e o que aparecer deles.
-2. Sem ideias soltas pendentes (mesas do "+" no desfazer e instalação num Chrome de verdade: feitos).
+memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
+abertura de 3MF com muita pintura. No ROADMAP resta um item: métodos de fechamento do corte por cor. Próximo:
+1. **Dividir por cor rápido em modelos muito pintados** (casa com o item aberto do ROADMAP): trocar a união de um prisma por
+   triângulo por um método que trate a mancha inteira de uma vez. Caso de teste: `modelos/original.3mf`.
+2. Testes com arquivos reais (abaixo) e o que aparecer deles.
 Em paralelo, quando o usuário mandar: testar 3MF do Orca-Flashforge (Creality Print: feito) e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -275,6 +280,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC do serviço (Windows) · v0.7.3: abrir 3MF com centenas de milhares de triângulos pintados não estoura mais a pilha (`maxFilament`). Primeiro modelo multicor real testado; "Dividir por cor" nele é lento demais (próximo passo). 73 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · Testado um 3MF real do Creality Print 7.3 (Pokéball, 7 mesas, 33 partes): abre certo sem mudar o leitor. Teste novo com o mesmo formato (cores #RRGGBBAA, face_property, filamento herdado, mesas). 72 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · v0.7.2: mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer. 71 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · PWA conferido no Chrome do usuário (v0.7.1): service worker ativo, 33 arquivos em cache, botão Instalar; instalado e aberto em janela própria.

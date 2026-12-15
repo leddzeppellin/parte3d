@@ -426,3 +426,18 @@ function onTriangle(P, ix, t, c) {
   const e = -1e-6;
   return s >= e && r >= e && s + r <= 1 - e;
 }
+
+/**
+ * Maior número de filamento usado pelas peças (cor da peça e pintura). Percorre em laço: passar a
+ * pintura inteira para Math.max(...) estoura a pilha em modelos com centenas de milhares de
+ * triângulos pintados ("Maximum call stack size exceeded").
+ */
+export function maxFilament(parts) {
+  let max = 1;
+  for (const p of parts) {
+    if (p.filament > max) max = p.filament;
+    const fil = p.paint?.fil;
+    if (fil) for (let i = 0; i < fil.length; i++) if (fil[i] > max) max = fil[i];
+  }
+  return max;
+}

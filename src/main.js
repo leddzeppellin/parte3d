@@ -5,14 +5,14 @@ import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart,
 import { loadFile } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
-import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf } from './geo/mesh.js';
+import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.7.2';
+export const VERSION = '0.7.3';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -240,7 +240,7 @@ async function openFiles(files) {
       // Projeto com várias mesas (Bambu/Orca): mostra a mesa de origem no nome da peça
       const plates = new Set(loaded.parts.map((p) => p.plate).filter(Boolean));
       if (plates.size > 1) loaded.parts.forEach((p) => { if (p.plate) p.name = `Mesa ${p.plate} · ${p.name}`; });
-      const maxFil = Math.max(...loaded.parts.map((p) => Math.max(p.filament, ...(p.paint ? p.paint.fil : [1]))));
+      const maxFil = maxFilament(loaded.parts);
       let filaments = ensureFilaments(maxFil);
       if (loaded.colors) {
         // Usa exatamente as cores do arquivo (e completa se alguma peça usar um filamento além delas)

@@ -1,7 +1,7 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
-import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf } from '../src/geo/mesh.js';
+import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, maxFilament } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
@@ -1179,6 +1179,14 @@ test('Mesas criadas com "+" entram no desfazer (e voltam no refazer)', () => {
   redo();
   assert(appState.extraPlates === 3, 'refazer: ' + appState.extraPlates);
   undo();
+});
+
+test('maior filamento: peça com 1 milhão de triângulos pintados não estoura a pilha', () => {
+  const fil = new Uint8Array(1000000).fill(2);
+  fil[765432] = 7;
+  assert(maxFilament([{ filament: 3, paint: { fil } }, { filament: 1, paint: null }]) === 7, 'pintura');
+  assert(maxFilament([{ filament: 5, paint: null }]) === 5, 'sem pintura');
+  assert(maxFilament([]) === 1, 'lista vazia');
 });
 
 // --- Execução ----------------------------------------------------------------------
