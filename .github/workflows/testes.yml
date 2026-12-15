@@ -1,0 +1,27 @@
+# Roda a página de testes (tests/) num Chrome sem janela a cada push e pull request.
+# Sem etapa de build e sem npm: o runner já tem Chrome, Python (servidor) e Node (tools/run-tests.mjs).
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Servidor local
+        run: |
+          python3 -m http.server 8080 > /tmp/servidor.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8080/tests/ > /dev/null && break; sleep 1; done
+      - name: Página de testes no Chrome
+        env:
+          CHROME: google-chrome
+        run: node tools/run-tests.mjs http://localhost:8080/tests/

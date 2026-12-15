@@ -143,6 +143,9 @@ tela ou atrás da câmera, a etiqueta some. O texto é a posição na lista (`se
 `tests/index.html` roda no navegador (pelo servidor local). Cobre a decodificação da pintura (ida e volta),
 a leitura de 3MF (Bambu com componentes, modificadores, basematerials, unidades), as operações do worker e a
 exportação 3MF/STL.
+`tools/run-tests.mjs` abre essa página num Chrome sem janela (`--headless=new`, WebGL por SwiftShader) e lê
+`window.__results` pelo protocolo de depuração, com o `WebSocket` do Node (22+), sem dependências. O workflow
+`.github/workflows/testes.yml` sobe `python3 -m http.server` e roda o script a cada push na `main` e em pull requests.
 
 ## Pintura no app (`src/geo/painttools.js`)
 O `PaintEditor` edita a camada `paint` em arrays que crescem, sem refazer a peça a cada movimento do mouse:

@@ -30,6 +30,7 @@ entre elas e o **HANDOFF.md** é a memória de trabalho compartilhada. Siga esta
 ## Testar
 - Servidor: `powershell -ExecutionPolicy Bypass -File tools\serve.ps1` (Windows) ou `python3 -m http.server 8080` (Mac).
 - Testes: abrir `http://localhost:8080/tests/`; o resultado fica em `window.__results` (`failed`, `total`).
+  Sem abrir o navegador: `node tools/run-tests.mjs` (Chrome sem janela). O GitHub Actions roda o mesmo a cada push.
 - Antes de commitar mudanças em `src/io` ou `src/geo`, rode os testes e acrescente um teste para o caso novo.
 
 ## Publicar na VPS
