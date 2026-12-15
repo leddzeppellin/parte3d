@@ -106,3 +106,23 @@ export function faceCamera(point, normal, dist) {
   if (Math.abs(n[2]) > 0.999) position[1] -= dist * 1e-3;
   return { position, target: point.slice() };
 }
+
+/**
+ * Quantos pinos de cortes anteriores o plano (n·x = offset) atravessa. Cada pino (`sites`) é um cilindro com centro
+ * `p`, eixo `n`, raio `r` e meio comprimento `half`: atravessa se o cilindro tem pontos dos dois lados do plano.
+ */
+export function pinsCrossed(sites, normal, offset, eps = 0.05) {
+  const l = Math.hypot(...normal) || 1;
+  const n = normal.map((v) => v / l);
+  const off = offset / l;
+  let count = 0;
+  for (const s of sites || []) {
+    const ls = Math.hypot(...s.n) || 1;
+    const a = s.n.map((v) => v / ls);
+    const dc = n[0] * s.p[0] + n[1] * s.p[1] + n[2] * s.p[2] - off;
+    const along = Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]);
+    const reach = along * s.half + Math.sqrt(Math.max(0, 1 - along * along)) * s.r;
+    if (dc - reach < -eps && dc + reach > eps) count++;
+  }
+  return count;
+}

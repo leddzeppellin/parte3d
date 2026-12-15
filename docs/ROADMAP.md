@@ -84,4 +84,4 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 - ✅ Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.
 - Versão instalável (PWA) para funcionar offline.
 - ✅ Mostrar o volume e o peso estimado (g) de cada peça.
-- Aviso quando um pino de corte anterior é atravessado por um corte novo.
+- ✅ Aviso quando um pino de corte anterior é atravessado por um corte novo.

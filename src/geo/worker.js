@@ -394,7 +394,12 @@ function splitPlane(man, normal, offset, conn, label) {
     labeled = engraveJoint(st, man, fr, offset, label, pts, pinR);
     ({ pos, neg } = st);
   }
-  return { pos, neg, pins, placed, labeled, skipped };
+  // Onde ficaram os pinos (furo: centro no plano, eixo n, raio do furo e meio comprimento), para avisar
+  // quando um corte novo atravessar um deles
+  const sites = pts.map((p, i) => ({
+    p, n, r: circumR(conn.shape || 'cyl', radii[i] + conn.tolerance), half: conn.length / 2 + conn.tolerance * 2,
+  }));
+  return { pos, neg, pins, placed, labeled, skipped, sites };
 }
 
 // --- Texto e formas na superfície ---------------------------------------------------
@@ -519,13 +524,13 @@ const OPS = {
   cut({ part, normal, offset, conn, joint = 1 }) {
     const man = toManifold(part);
     const n = norm(normal);
-    const { pos, neg, pins, placed, labeled, skipped } = splitPlane(man, n, offset, conn, String(joint));
+    const { pos, neg, pins, placed, labeled, skipped, sites } = splitPlane(man, n, offset, conn, String(joint));
     const out = [];
     if (!pos.isEmpty()) out.push({ ...fromManifold(pos), paint: filterPaint(part.paint, sideFilter(n, offset, true)), suffix: 'A' });
     if (!neg.isEmpty()) out.push({ ...fromManifold(neg), paint: filterPaint(part.paint, sideFilter(n, offset, false)), suffix: 'B' });
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
-    return { parts: out, pins: placed, skipped, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled };
+    return { parts: out, pins: placed, skipped, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled, pinSites: sites };
   },
 
   /**
@@ -897,6 +902,7 @@ const OPS = {
     if (n[0] * n[1] * n[2] === 1) return { parts: [], counts: n };
     let pieces = [{ man, paint: part.paint }];
     const pins = [];
+    const pinSites = [];
     let placed = 0, cutsWithoutPins = 0, nextJoint = joint, labelMissed = 0;
     const totalCuts = (n[0] - 1) + (n[1] - 1) + (n[2] - 1);
     let done = 0;
@@ -914,6 +920,7 @@ const OPS = {
             if (!r.pos.isEmpty()) next.push({ man: r.pos, paint: filterPaint(pc.paint, sideFilter(normal, at, true)) });
             if (!r.neg.isEmpty()) next.push({ man: r.neg, paint: filterPaint(pc.paint, sideFilter(normal, at, false)) });
             pins.push(...r.pins);
+            pinSites.push(...r.sites);
             placed += r.placed;
             if (conn?.enabled && !r.placed) cutsWithoutPins++;
           } else next.push(pc);
@@ -927,7 +934,7 @@ const OPS = {
     withPos.sort((a, c) => (a.c[2] - c.c[2]) || (a.c[1] - c.c[1]) || (a.c[0] - c.c[0]));
     const parts = withPos.map(({ pc }, i) => ({ ...fromManifold(pc.man), paint: pc.paint, suffix: String(i + 1) }));
     parts.push(...pinParts(pins, b));
-    return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed };
+    return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed, pinSites };
   },
 
   /**

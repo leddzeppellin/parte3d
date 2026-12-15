@@ -9,7 +9,7 @@ import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
-import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera } from '../src/geo/cutplane.js';
+import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
 import { pickWithGroup, groupParts, groupIds, makePart } from '../src/state.js';
 
@@ -994,6 +994,19 @@ test('volume e peso: soma dos tetraedros bate com o manifold; peso = cm³ × den
   const ref = (await run('validate', { mesh: ex })).volume;
   assert(near(meshVolume(ex.positions, ex.indices), ref, ref * 1e-6), `exemplo ${meshVolume(ex.positions, ex.indices)} != ${ref}`);
   assert(near(weightOf(8000, 1.24), 9.92, 1e-9), 'peso do cubo em PLA');
+});
+
+test('pino atravessado: o corte devolve onde ficaram os pinos e um plano novo perto deles é detectado', async () => {
+  const conn = { enabled: true, shape: 'cyl', diameter: 5, length: 10, tolerance: 0.2, wall: 1.5, perArea: 0 };
+  const r = await run('cut', { part: cube(40), normal: [0, 0, 1], offset: 20, conn });
+  assert(r.pinSites?.length === r.pins && r.pins >= 1, `pinos ${r.pins}, lugares ${r.pinSites?.length}`);
+  const s = r.pinSites[0];
+  assert(near(s.p[2], 20, 1e-6) && near(s.half, 5.4, 1e-6) && s.r > 2.7, 'lugar ' + JSON.stringify(s));
+  // Furo vai de z = 14,6 a 25,4: z = 23 atravessa, z = 30 não; um plano vertical pelo centro do pino atravessa
+  assert(pinsCrossed(r.pinSites, [0, 0, 1], 23) === r.pins, 'z = 23');
+  assert(pinsCrossed(r.pinSites, [0, 0, 1], 30) === 0, 'z = 30');
+  assert(pinsCrossed(r.pinSites, [0, 0, 1], 20) === r.pins, 'no próprio plano o pino também cruza');
+  assert(pinsCrossed([s], [2, 0, 0], 2 * s.p[0]) === 1 && pinsCrossed([s], [1, 0, 0], s.p[0] + s.r + 0.5) === 0, 'vertical');
 });
 
 // --- Execução ----------------------------------------------------------------------

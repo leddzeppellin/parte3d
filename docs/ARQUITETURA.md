@@ -130,6 +130,12 @@ worker é `dir` (para dentro), e a extrusão vira um bolsão; nos outros modos �
 `offset · sin(π·t)` (t de 0 a 1) por cima da vista explodida e do arraste; em t ≥ 1 a animação some. As direções vêm de
 `splitDirections` (lado do plano pelo centro da peça, ou direção centro − centro da original no corte por curva).
 
+## Pinos atravessados (`pinsCrossed`)
+`splitPlane` devolve `sites` (centro no plano, eixo, raio do furo, meio comprimento). `toPart` leva os novos para o lugar
+de montagem da peça-base (`rigidFit(atual, home)`), soma aos `pins` herdados e guarda só os que encostam na caixa da
+peça nova. Para conferir um plano, `rigidFit(home, atual)` traz os pinos para a posição atual; um pino cruza se o
+alcance do cilindro na direção da normal do plano (|cos|·meio comprimento + |sen|·raio) passa dos dois lados.
+
 ## Grupos (`src/state.js`)
 `part.group` é um número (ou null). `pickWithGroup` troca o clique numa peça pelo grupo inteiro; `groupParts` copia as
 peças com o grupo novo (maior número em uso + 1) ou sem grupo, mantendo o id (a tela não remonta a malha).

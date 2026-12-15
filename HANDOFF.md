@@ -12,7 +12,12 @@
 
 ## Estado atual (v0.6.0)
 
-**Funciona e está testado** (65 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (66 testes automáticos em `tests/`, todos passando):
+- **Aviso de pino atravessado (I3):** o corte (manual e "Ajustar à impressora") devolve onde ficaram os pinos
+  (`pinSites`: centro, eixo, raio do furo, meio comprimento); as peças guardam isso em `part.pins`, no lugar de montagem
+  como `home` (seguem mover/girar/deitar). Ao posicionar um corte novo, o painel mostra em vermelho quantos pinos o plano
+  atravessa (`pinsCrossed`), e o status do corte repete o aviso. Conferido no exemplo: metade A a 3 mm do corte antigo →
+  aviso de 2 pinos; no meio, nada; depois de girar 90° em Z, o aviso acompanha.
 - **Volume e peso (I2):** cada peça mostra na lista o peso maciço (g) e, ao passar o mouse, o volume; abaixo da lista,
   o total das selecionadas (ou de todas). Volume pela soma dos tetraedros (`meshVolume`, guardado por peça); material
   (PLA, PETG, ABS, ASA, TPU, PC, Nylon) escolhido no painel Peças e guardado no navegador. Exemplo: 504,3 cm³, 625 g de PLA.
@@ -163,7 +168,8 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
   perfil da impressora: o slicer usa o perfil selecionado e o tamanho de mesa gravado.
 - Dividir por cor depois de muita pincelada fica mais lento: cada triângulo pintado vira um prisma (exemplo com um
   traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
-- Em cortes sucessivos, um pino de um corte anterior pode ser atravessado por um corte novo, se estiverem perto.
+- Em cortes sucessivos, o app avisa (I3) mas não impede que um corte novo atravesse um pino anterior. O aviso só vale
+  para peças que guardam a posição de montagem (simplificar, reparar etc. perdem) e não para o corte por curva.
 - Dividir por cor em modelos com muitos triângulos pintados (100 mil ou mais) pode demorar vários segundos.
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
 - Peças de um projeto com várias mesas chegam nas posições das mesas do Bambu (espalhadas); use "Enquadrar" (F).
@@ -198,7 +204,7 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 Próximo, sem ordem fechada (decidir com o usuário):
 1. Infraestrutura (em andamento, um commit cada): testes automáticos no GitHub Actions ✅; volume e peso por peça ✅;
-   aviso de pino atravessado por um corte novo; PWA offline.
+   aviso de pino atravessado por um corte novo ✅; PWA offline.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -223,6 +229,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · I3: aviso quando o plano de corte atravessa pinos de um corte anterior (`pinSites`, `part.pins`, `pinsCrossed`). 66 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I2: volume e peso (maciço) de cada peça e total, com escolha do material. 65 testes. I1: primeira execução no GitHub Actions passou (64 testes, 7 s).
 - 2026-12-14 · PC Usuario-PC (Windows) · I1: testes automáticos no GitHub Actions (Chrome sem janela, `tools/run-tests.mjs` sem dependências). v0.6.0 conferida na VPS (64/64).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.6.0: pendentes da Fase B (número na tela, área de contato, pinos em manchas curvas) e restos da Fase C (grade de encaixe, grupos, animação do corte, esboço numa face). 64 testes; C9 conferido na VPS (64/64).

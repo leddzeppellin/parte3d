@@ -10,7 +10,7 @@ import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePa
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
-import { faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
+import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.6.0';
 
@@ -650,6 +650,9 @@ function updateCutPreview() {
   const info = cutInfo();
   if (info) $('cut-mm').value = info.mm.toFixed(1);
   const show = info && $('cut-preview').checked && $('cut-preview').closest('.panel').hasAttribute('data-open');
+  const crossed = info ? crossedPins(info.part, info.normal, info.offset) : 0;
+  $('cut-warn').hidden = !crossed;
+  $('cut-warn').textContent = crossed ? `Atenção: este plano atravessa ${crossed} pino(s) de um corte anterior. Mova ou incline o plano.` : '';
   viewer.setCutPlane(show ? info : null);
   viewer.setCutHandles(show ? cutHandles(info) : null, info ? Math.max(30, info.size / 1.3) : 0);
   updatePinPick(show ? info : null);
@@ -776,12 +779,45 @@ function connSettings() {
   };
 }
 
-const toPart = (x, base) => makePart({
-  ...x,
-  name: `${base.name}.${x.suffix}`,
-  filament: x.filament ?? base.filament,
-  home: x.pin ? null : homeFor(base, x.positions),
-});
+const toPart = (x, base, sites = []) => {
+  const home = x.pin ? null : homeFor(base, x.positions);
+  return makePart({
+    ...x,
+    name: `${base.name}.${x.suffix}`,
+    filament: x.filament ?? base.filament,
+    home,
+    pins: home ? sitesNear([...(base.pins || []), ...sitesToHome(base, sites)], home) : null,
+  });
+};
+
+/** Pinos novos (na posição atual de `base`) levados para o lugar de montagem, como `home`. */
+function sitesToHome(base, sites) {
+  if (!sites?.length) return [];
+  if (!base.home) return sites;
+  const m = rigidFit(base.positions, base.home);
+  return m ? moveSites(sites, m) : [];
+}
+
+/** Aplica um movimento rígido (matriz 4×4) aos pinos: centro e eixo. */
+function moveSites(sites, m) {
+  return sites.map((s) => {
+    const q = transformPoints(new Float32Array([...s.p, s.p[0] + s.n[0], s.p[1] + s.n[1], s.p[2] + s.n[2]]), m);
+    return { ...s, p: [q[0], q[1], q[2]], n: [q[3] - q[0], q[4] - q[1], q[5] - q[2]] };
+  });
+}
+
+/** Só os pinos que encostam na caixa da peça (posições `pos`). */
+function sitesNear(sites, pos) {
+  const b = bbox(pos);
+  return sites.filter((s) => s.p.every((v, k) => v >= b.min[k] - s.half - s.r && v <= b.max[k] + s.half + s.r));
+}
+
+/** Quantos pinos de cortes anteriores da peça o plano atravessa (0 se a peça não sabe onde estão). */
+function crossedPins(part, normal, offset) {
+  if (!part?.pins?.length || !part.home) return 0;
+  const m = rigidFit(part.home, part.positions);
+  return m ? pinsCrossed(moveSites(part.pins, m), normal, offset) : 0;
+}
 
 /**
  * Posição de montagem de uma peça nova feita a partir de `base`: se a base já saiu do lugar de
@@ -806,7 +842,8 @@ $('btn-cut').addEventListener('click', () => {
     }
     const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
     cutPins = [];
-    const cutParts = r.parts.map((x) => toPart(x, info.part));
+    const crossed = crossedPins(info.part, info.normal, info.offset);
+    const cutParts = r.parts.map((x) => toPart(x, info.part, r.pinSites));
     replaceParts([info.part], cutParts, { nextJoint: state.nextJoint + r.joints });
     animateSplit(info.part, cutParts, info.normal);
     const notes = [];
@@ -814,6 +851,7 @@ $('btn-cut').addEventListener('click', () => {
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
     if (r.skipped) notes.push(r.skipped === 1 ? '1 pino escolhido ficou de fora (perto da borda ou parede fina)' : `${r.skipped} pinos escolhidos ficaram de fora (perto da borda ou parede fina)`);
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
+    if (crossed) notes.push(`atenção: o corte atravessou ${crossed} pino(s) de um corte anterior`);
     status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
     updateCutPreview();
   });
@@ -1296,7 +1334,7 @@ $('btn-fit').addEventListener('click', () => {
       noPins += r.cutsWithoutPins || 0;
       noLabel += r.labelMissed || 0;
       joint += r.joints || 0;
-      news.push(...r.parts.map((x) => toPart(x, part)));
+      news.push(...r.parts.map((x) => toPart(x, part, r.pinSites)));
     }
     if (!changed) return status('As peças selecionadas já cabem na mesa.');
     const first = state.nextJoint;

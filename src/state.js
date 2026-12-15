@@ -19,6 +19,8 @@ export function makePart(data) {
     paint: data.paint || null,
     // Posições dos vértices no lugar de montagem (ver src/geo/assemble.js); some se a malha mudar
     home: data.home && data.positions && data.home.length === data.positions.length ? data.home : null,
+    // Pinos de cortes anteriores, no lugar de montagem (como `home`): para avisar se um corte novo os atravessa
+    pins: data.pins?.length && data.home && data.positions && data.home.length === data.positions.length ? data.pins : null,
     // Grupo (número): peças do mesmo grupo são selecionadas e movidas juntas
     group: data.group ?? null,
     hidden: false,
