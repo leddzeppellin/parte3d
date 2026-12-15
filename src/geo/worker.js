@@ -933,12 +933,13 @@ const OPS = {
   /**
    * Divide por cor. `gap` = folga (mm) entre cada peça de cor e o que fica em volta dela;
    * `conn` (opcional, conn.enabled) = pino fixo saindo do fundo de cada peça de cor plana para dentro do corpo.
-   * `region` = só aquela mancha (índices da pintura).
+   * `region` = só aquela mancha (índices da pintura). `contact` (0 a 100) = % da área de cada mancha, no meio,
+   * que encosta no corpo sem folga (o resto, nas bordas, fica com o vão); só vale com `gap` > 0.
    */
-  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null }, progress) {
+  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null, contact = 0 }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
-    if (region?.length) return splitRegion(part, depth, region, gap, conn);
+    if (region?.length) return splitRegion(part, depth, region, gap, conn, contact);
     const areas = paintAreas(paint);
     // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
     // são absorvidas pelo corpo. Limite: 1 mm² ou 0,1% da área total, o que for maior.
@@ -961,7 +962,7 @@ const OPS = {
       for (let i = 0; i < paint.fil.length; i++) if (paint.fil[i] === f) idx.push(i);
       return { f, idx };
     });
-    const r = shellSplit(model, paint, groups, depth, gap, conn, progress);
+    const r = shellSplit(model, paint, groups, depth, gap, conn, progress, contact);
     const results = r.pieces.map(({ f, solid }) => ({ ...fromManifold(solid), filament: f, paint: null, suffix: `cor ${f}` }));
     if (!r.body.isEmpty()) results.unshift({ ...fromManifold(r.body), filament: base, paint: null, suffix: `cor ${base}` });
     return { parts: results, ignored, pins: r.pins, notFlat: r.notFlat };
@@ -1082,7 +1083,7 @@ function prismHulls(paint, indices, depth, grow = 0) {
  * cada cor "toma" (do corpo e das cores seguintes) são os prismas alargados: sobra um vão uniforme.
  * Devolve { pieces: [{ f, solid }], body, pins, notFlat }.
  */
-function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {}) {
+function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {}, contact = 0) {
   let claimed = null;
   const pieces = [];
   groups.forEach(({ f, idx }, k) => {
@@ -1090,7 +1091,12 @@ function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {})
     const hulls = prismHulls(paint, idx, depth);
     if (!hulls.length) return;
     const shell = batchUnion(hulls);
-    const takes = gap > 0 ? batchUnion(prismHulls(paint, idx, depth, gap)) : shell;
+    let takes = gap > 0 ? batchUnion(prismHulls(paint, idx, depth, gap)) : shell;
+    // Área de contato: um "miolo" redondo no meio da mancha fica sem folga (só a casca justa)
+    if (gap > 0 && contact > 0) {
+      const core = contactCore(paint, idx, depth + gap, Math.min(100, contact) / 100);
+      if (core) takes = track(M.Manifold.union(shell, track(takes.subtract(core))));
+    }
     let solid = track(model.intersect(shell));
     if (claimed) solid = track(solid.subtract(claimed));
     claimed = claimed ? track(M.Manifold.union(claimed, takes)) : takes;
@@ -1108,6 +1114,72 @@ function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {})
     }
   }
   return { pieces, body, pins, notFlat };
+}
+
+/**
+ * Miolo de contato de uma mancha: cilindro (com pontas redondas) ao longo da normal média, centrado no ponto da
+ * mancha mais perto do seu centro, com raio escolhido para cobrir a fração `frac` da área (por amostras
+ * espalhadas nos triângulos, então não depende de como a mancha foi triangulada). Cobre a altura da mancha ao longo
+ * da normal, de 1 mm para fora até `down` abaixo do ponto mais fundo.
+ */
+function contactCore(paint, idx, down, frac) {
+  const t = paint.tris;
+  let A = 0, cx = 0, cy = 0, cz = 0, nx = 0, ny = 0, nz = 0;
+  for (const i of idx) {
+    const o = i * 9;
+    const cr = cross([t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]], [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]]);
+    const a = Math.hypot(...cr) / 2;
+    A += a; nx += cr[0]; ny += cr[1]; nz += cr[2];
+    cx += a * (t[o] + t[o + 3] + t[o + 6]) / 3; cy += a * (t[o + 1] + t[o + 4] + t[o + 7]) / 3; cz += a * (t[o + 2] + t[o + 5] + t[o + 8]) / 3;
+  }
+  if (A < 1e-9) return null;
+  const n = norm([nx, ny, nz]);
+  // Amostras: grade baricêntrica k × k em cada triângulo, ~4000 no total
+  const cell = A / 4000;
+  const pts = [], w = [];
+  for (const i of idx) {
+    const o = i * 9;
+    const P = [0, 3, 6].map((k) => [t[o + k], t[o + k + 1], t[o + k + 2]]);
+    const cr = cross([P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]]);
+    const a = Math.hypot(...cr) / 2;
+    if (a < 1e-12) continue;
+    const k = Math.min(60, Math.max(1, Math.ceil(Math.sqrt(a / cell))));
+    // Subtriângulos da grade: k² no total, cada um representado pelo seu centro
+    for (let r = 0; r < k; r++) for (let s = 0; s < k - r; s++) {
+      for (const up of (s < k - r - 1 ? [0, 1] : [0])) {
+        const b = up ? [(r + 2 / 3) / k, (s + 2 / 3) / k] : [(r + 1 / 3) / k, (s + 1 / 3) / k];
+        const l0 = 1 - b[0] - b[1];
+        pts.push([0, 1, 2].map((d) => l0 * P[0][d] + b[0] * P[1][d] + b[1] * P[2][d]));
+        w.push(a / (k * k));
+      }
+    }
+  }
+  const g = [cx / A, cy / A, cz / A];
+  let c = pts[0], best = Infinity;
+  for (const p of pts) { const d = (p[0] - g[0]) ** 2 + (p[1] - g[1]) ** 2 + (p[2] - g[2]) ** 2; if (d < best) { best = d; c = p; } }
+  // Distância medida no plano da mancha (perpendicular à normal média), igual ao raio do cilindro
+  const dist = pts.map((p, i) => {
+    const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+    const h = dot(d, n);
+    return [Math.hypot(d[0] - h * n[0], d[1] - h * n[1], d[2] - h * n[2]), w[i]];
+  }).sort((a, b) => a[0] - b[0]);
+  let acc = 0, rho = dist[dist.length - 1][0] + 1e-3;
+  if (frac < 1) for (const [d, wi] of dist) { acc += wi; if (acc >= frac * A) { rho = d; break; } }
+  if (rho < 1e-3) return null;
+  // Raio do polígono de 64 lados com a mesma área do círculo
+  const R = rho * Math.sqrt((2 * Math.PI) / (64 * Math.sin((2 * Math.PI) / 64)));
+  // Altura ao longo da normal: cobre toda a mancha (numa calota, a borda fica bem abaixo do centro) mais a profundidade
+  let hMin = 0, hMax = 0;
+  for (const p of pts) {
+    const h = (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2];
+    if (h < hMin) hMin = h;
+    if (h > hMax) hMax = h;
+  }
+  const fr = basis(n);
+  const len = hMax - hMin + down + 2;
+  const base = track(M.Manifold.cylinder(len, R, R, 64, false));
+  const cyl = track(base.translate([0, 0, hMin - down - 1]));
+  return track(cyl.transform(frameMatrix(fr, c)));
 }
 
 /**
@@ -1173,11 +1245,11 @@ function colorPins(pc, body, paint, depth, gap, conn) {
  * Dividir por cor só numa região (índices de triângulos da pintura, todos da mesma cor):
  * devolve o resto da peça (com a pintura das outras regiões, para dividir depois) e a peça da região.
  */
-function splitRegion(part, depth, region, gap = 0, conn = null) {
+function splitRegion(part, depth, region, gap = 0, conn = null, contact = 0) {
   const paint = part.paint;
   const f = paint.fil[region[0]];
   const model = toManifold(part);
-  const r = shellSplit(model, paint, [{ f, idx: Array.from(region) }], depth, gap, conn);
+  const r = shellSplit(model, paint, [{ f, idx: Array.from(region) }], depth, gap, conn, () => {}, contact);
   if (!r.pieces.length) throw new Error('A região escolhida não forma uma peça (pintura fora da superfície?).');
   const solid = r.pieces[0].solid;
   const rest = r.body;

@@ -144,6 +144,10 @@ já está na cena. A mesa k começa em X = k·(largura + 20) − largura/2. Na r
 regiões separadas antes são reorganizadas junto com a nova (dividem a mesa da cor). "Dividir no lugar" pula tudo.
 
 ### Encaixe entre peças de cor (`shellSplit` no worker)
+Área de contato (`contactCore`): o que a cor toma do corpo passa a ser casca justa ∪ (casca alargada − miolo). O miolo é
+um cilindro ao longo da normal média da mancha, centrado no ponto da mancha mais perto do centro de área; o raio sai de
+~4 000 amostras espalhadas nos triângulos (grade baricêntrica), ordenadas pela distância no plano, até somar a fração
+pedida; a altura cobre a mancha toda mais a profundidade e a folga.
 Cada peça de cor = modelo ∩ prismas da cor − o que as cores anteriores tomaram. Com folga `g`, o que cada cor
 "toma" do corpo e das cores seguintes são prismas **alargados**: cada aresta do triângulo sai `g` mm para fora no
 plano dele e o fundo desce `g` mm a mais. Sobra um vão uniforme dos lados e no fundo. Os pinos (`colorPins`) só

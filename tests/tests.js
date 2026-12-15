@@ -455,6 +455,21 @@ test('encaixe com folga: mancha redonda, vão ≈ área × folga + perímetro ×
   assert(Math.abs(gapVol - expected) / expected < 0.25, `vão ${gapVol.toFixed(2)} longe de ${expected.toFixed(2)}`);
 });
 
+test('encaixe com folga: área de contato sem folga no meio da mancha', async () => {
+  const part = topPainted(20);
+  const gapOf = async (contact) => {
+    const r = await run('colorsplit', { part, depth: 1, gap: 0.3, contact });
+    const [vb, vc] = await Promise.all(r.parts.map(vol));
+    assert(near(vc, 400, 0.5), `peça de cor ${vc} (contato ${contact})`);
+    return 8000 - vb - vc;
+  };
+  // Topo inteiro (400 mm²) com folga 0,3: vão = (1 - contato) × 400 × 0,3
+  const g0 = await gapOf(0), g50 = await gapOf(50), g100 = await gapOf(100);
+  assert(near(g0, 120, 0.5), 'sem contato ' + g0);
+  assert(Math.abs(g50 - 60) < 2, 'contato 50% ' + g50);
+  assert(g100 < 0.5, 'contato 100% ' + g100);
+});
+
 test('pino entre peça de cor e corpo: só em mancha plana', async () => {
   const conn = { enabled: true, shape: 'cyl', diameter: 4, length: 8, tolerance: 0.2, wall: 1.5, perArea: 0 };
   const part = topPainted(30);

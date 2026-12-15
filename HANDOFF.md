@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.5.0)
 
-**Funciona e está testado** (58 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (59 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -86,6 +86,10 @@
   o corpo e as cores seguintes subtraem prismas alargados pela folga. "Pino entre a peça de cor e o corpo" põe
   pinos fixos no fundo das manchas planas (normais a menos de 10° da média), com furo no corpo conferido em 3D;
   manchas curvas ficam sem pino, com aviso. Medido: mancha de 50 mm², folga 0,2 → vão de 17 mm³ (fórmula: 15).
+  **Área de contato sem folga (%) (B8):** com folga > 0, um miolo no meio de cada mancha (cilindro ao longo da normal
+  média, raio escolhido por amostras para cobrir essa % da área, altura cobrindo a mancha toda) fica sem vão: a peça de
+  cor encosta no corpo ali e o vão fica só nas bordas. Conferido: topo de cubo 20 mm, folga 0,3: vão 120 / 60 / 0 mm³
+  com 0 / 50 / 100%; exemplo (folga 0,2): 1 323 / 613 / 1,5 mm³.
   **Depois de dividir** (padrão): cada peça é deitada na maior face do fecho convexo e vai para uma mesa da sua
   cor, à direita das mesas já ocupadas (mesa k em X = k·(largura+20)). Na região clicada o resto fica no lugar e
   as regiões já separadas são reorganizadas junto. "Dividir no lugar" deixa tudo onde estava. Exemplo: 3 peças em
@@ -123,6 +127,8 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - Juntar só reconstrói o modelo se as peças estiverem montadas no lugar (depois de "Dividir no lugar" ou num 3MF
   de peças montadas). Peças já espalhadas pelas mesas por cor viram um modelo com pedaços soltos.
 - Juntar peças com folga do encaixe (B3) deixa o vão como cavidade interna.
+- Área de contato (B8): o miolo é redondo e fica no meio da mancha; numa mancha comprida ou que dá a volta na peça (ex.:
+  a torre do exemplo, topo + lados), a % vale pela área medida no plano da normal média, então é aproximada.
 - O 3MF do Bambu/Orca é montado na página (não no worker): em modelos grandes a tela fica parada uns 10 s.
 - Ainda não aberto na interface do Bambu Studio (só no OrcaSlicer, pela linha de comando). O projeto não traz o
   perfil da impressora: o slicer usa o perfil selecionado e o tamanho de mesa gravado.
@@ -160,7 +166,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
-1. Pendentes da Fase B (em andamento, um commit cada): número da peça na tela ✅; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+1. Pendentes da Fase B (em andamento, um commit cada): número da peça na tela ✅; "área %" ✅ do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
 3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
@@ -187,6 +193,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B8: área de contato sem folga (%) no encaixe entre cores (`contactCore` no worker). 59 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · B7: número de cada peça na tela (igual ao da lista; clique seleciona; caixa para esconder). 58 testes. v0.5.0 conferida na VPS (57/57).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.5.0: Fase C (edição) completa (C5 conferido na VPS, 57/57) — alças e pinos clicados no corte, corte por curva, texto/formas/bordas, montar e soldar, esboço, voxels e suavizar fronteira de cor. 57 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C5: esboço extrudado/girado (torção, topo, dois lados; nova, soma ou tira; op `sketch`), reconstrução por voxels com suavização e cores (op `voxelize`), suavizar fronteira de cor no worker (`smoothBoundary`, `split2`; op `smoothPaint`). 57 testes. C4 conferido na VPS (54/54).

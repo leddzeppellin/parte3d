@@ -33,7 +33,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Dividir por cor (automático, todas as cores) | ✅ | v0.1 |
 | Dividir por cor clicando na região (e tecla Espaço) | ✅ | v0.4 |
 | Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
-| Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade e folga (vão uniforme); "área %" ainda não | v0.4 |
+| Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade, folga (vão uniforme) e área de contato sem folga (%) | v0.4 / v0.5.x |
 | Conectores automáticos entre peças de cor | ✅ em manchas planas (pino fixo na peça de cor, furo no corpo) | v0.4 |
 | "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | v0.4 |
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |

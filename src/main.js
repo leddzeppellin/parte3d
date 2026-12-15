@@ -1372,6 +1372,7 @@ function colorSplitOptions() {
   return {
     depth: Math.max(0.2, +$('color-depth').value || 1.5),
     gap: Math.max(0, +$('color-gap').value || 0),
+    contact: Math.max(0, Math.min(100, +$('color-contact').value || 0)),
     conn: { ...connSettings(), enabled: $('color-pins').checked },
   };
 }

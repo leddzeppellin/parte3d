@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Dividir por cor: "Área de contato sem folga (%)" deixa o meio de cada peça de cor encostado no corpo e a folga só nas bordas.
 - Número de cada peça na tela 3D, o mesmo da lista (clique no número seleciona a peça; caixa "Números das peças na tela" no painel Peças).
 
 ## [0.5.0] - 2026-12-14
