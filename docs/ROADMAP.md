@@ -69,7 +69,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 5. ✅ Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
 6. ✅ Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).
 
-### v0.5 🔜 Fase C: edição
+### v0.5 ✅ Fase C: edição (feita em 2026-12-14)
 1. ✅ Planos de corte arrastáveis na tela e conector "onde eu clicar".
 2. ✅ Corte por curva desenhada.
 3. ✅ Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.

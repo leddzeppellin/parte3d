@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.4.0)
+## Estado atual (v0.5.0)
 
 **Funciona e está testado** (57 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
@@ -156,10 +156,10 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. **Fase C, edição** (v0.5.0): C1 a C5 feitos; falta fechar a versão:
-1. Lançar a v0.5.0 (VERSION, CHANGELOG, ROADMAP).
+Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
+1. Pendentes da Fase B: número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
-Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -184,6 +184,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · v0.5.0: Fase C (edição) completa (C5 conferido na VPS, 57/57) — alças e pinos clicados no corte, corte por curva, texto/formas/bordas, montar e soldar, esboço, voxels e suavizar fronteira de cor. 57 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C5: esboço extrudado/girado (torção, topo, dois lados; nova, soma ou tira; op `sketch`), reconstrução por voxels com suavização e cores (op `voxelize`), suavizar fronteira de cor no worker (`smoothBoundary`, `split2`; op `smoothPaint`). 57 testes. C4 conferido na VPS (54/54).
 - 2026-12-14 · PC Usuario-PC (Windows) · C4: montar de volta (posição `home` por peça, `rigidFit`), encostar faces clicando (`planarPatch`, `faceMatch`) e soldar num modelo multicor. 54 testes. C3 conferido na VPS (51/51).
 - 2026-12-14 · PC Usuario-PC (Windows) · C3: texto 3D e formas aplicados clicando na peça (relevo, furo ou peça separada; op `stamp`), arredondar/chanfrar bordas (Minkowski, op `roundEdges`, limite de 20 mil triângulos). 51 testes. C2 conferido na VPS (48/48).

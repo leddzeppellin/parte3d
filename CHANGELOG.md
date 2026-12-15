@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.5.0] - 2026-12-14
 ### Adicionado
 - Painel "Esboço e reconstrução": desenhe um contorno e extrude (altura, torção, topo menor, para os dois lados) ou gire em torno de um eixo, como peça nova ou somando/tirando da peça selecionada; "Reconstruir por voxels" refaz a malha numa grade (fecha furos, junta pedaços, arredonda) mantendo as cores.
 - Pintar: "Suavizar fronteira" tira dentes e manchinhas menores que o raio escolhido na fronteira entre as cores.
