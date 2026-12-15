@@ -33,14 +33,14 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Dividir por cor (automático, todas as cores) | ✅ | v0.1 |
 | Dividir por cor clicando na região (e tecla Espaço) | ✅ | v0.4 |
 | Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
-| Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade, folga (vão uniforme) e área de contato sem folga (%) | v0.4 / v0.5.x |
+| Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade, folga (vão uniforme) e área de contato sem folga (%) | v0.4 / v0.6 |
 | Conectores automáticos entre peças de cor | ✅ em manchas planas (pino fixo na peça de cor, furo no corpo) | v0.4 |
 | "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | v0.4 |
 | Pintura: pincel (tamanho mm), ângulo de borda, preencher área, faixa de altura | ✅ | v0.4 |
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
 | Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | v0.4 |
 | Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | v0.4 |
-| Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela (lista e 3D) | v0.4 / v0.5.x |
+| Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela (lista e 3D) | v0.4 / v0.6 |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | ✅ montar de volta, encostar faces clicando, soldar | v0.5 |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
 | Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar) e animação do corte | v0.5 |
@@ -51,8 +51,8 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Esboço: extrudar / girar regiões, torção, tamanho do topo | ✅ plano de frente para a câmera ou numa face clicada | v0.5 |
 | Reconstruir malha por voxels (densidade, tamanho do voxel) | ✅ tamanho do voxel e suavização, mantém as cores | v0.5 |
 | Suavizar fronteira entre cores | ✅ raio em mm (voto da maioria) | v0.5 |
-| Grade de encaixe (snap) 1 a 10 mm | ✅ arrastar peças na mesa e seta do corte | v0.5.x |
-| Grupos de peças | ✅ agrupar/desagrupar, seleção e movimento juntos | v0.5.x |
+| Grade de encaixe (snap) 1 a 10 mm | ✅ arrastar peças na mesa e seta do corte | v0.6 |
+| Grupos de peças | ✅ agrupar/desagrupar, seleção e movimento juntos | v0.6 |
 | Contas, plano pago, anúncios, 30 idiomas | ➖ (uso interno, português) | — |
 
 ## Fases
@@ -75,6 +75,10 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 3. ✅ Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
 4. ✅ Montar peças (juntar faces de corte) e soldar em um modelo multicor.
 5. ✅ Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+
+### v0.6 ✅ Acabamento das fases B e C (feita em 2026-12-14)
+1. ✅ Número da peça na tela; área de contato sem folga no encaixe; pinos em manchas curvas.
+2. ✅ Arrastar peças com grade de encaixe; grupos de peças; animação do corte; esboço numa face escolhida.
 
 ### Infraestrutura 💡
 - Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.

@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.6.0] - 2026-12-14
 ### Adicionado
 - Esboço numa face: com "Desenhar numa face", clique na peça e a vista fica de frente para a face; o contorno é desenhado nela, e "tirar" faz um bolsão para dentro.
 - Animação do corte: depois de cortar (plano ou curva), as partes se afastam um pouco e voltam, mostrando a divisão (caixa "Animar o corte").

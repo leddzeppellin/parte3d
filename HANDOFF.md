@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.5.0)
+## Estado atual (v0.6.0)
 
 **Funciona e está testado** (64 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
@@ -188,10 +188,10 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
-1. Pendentes da Fase B: feitos (número da peça na tela, área de contato do encaixe, pinos em manchas curvas).
-2. Restos da Fase C (em andamento, um commit cada): grade de encaixe ✅; grupos de peças ✅; animação do corte ✅; esboço numa face escolhida ✅ (Fase C completa).
-3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
+Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
+Próximo, sem ordem fechada (decidir com o usuário):
+1. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça,
+   aviso de pino atravessado por um corte novo.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -216,6 +216,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · v0.6.0: pendentes da Fase B (número na tela, área de contato, pinos em manchas curvas) e restos da Fase C (grade de encaixe, grupos, animação do corte, esboço numa face). 64 testes; C9 conferido na VPS (64/64).
 - 2026-12-14 · PC Usuario-PC (Windows) · C9: esboço numa face escolhida (clique na face, câmera de frente, tirar entra na peça). 64 testes. Fase C sem pendências.
 - 2026-12-14 · PC Usuario-PC (Windows) · C8: animação do corte (as partes se afastam ao longo da normal e voltam; também no corte por curva). 63 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C7: grupos de peças (agrupar/desagrupar; clique seleciona o grupo; `pickWithGroup`, `groupParts` em `state.js`). 62 testes.
