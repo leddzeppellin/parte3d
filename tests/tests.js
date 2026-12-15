@@ -1,7 +1,7 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
-import { repairTopology, meshReport, bbox, paintAreas } from '../src/geo/mesh.js';
+import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
@@ -986,6 +986,14 @@ test('esboço numa face: câmera de frente e bolsão para dentro da peça', asyn
   // "Somar" sai da face para fora (+Z): ressalto de 5 mm
   const a = await run('sketch', { points: sq, normal: [0, 0, 1], right: [1, 0, 0], kind: 'extrude', height: 5, mode: 'add', part: cube(40) });
   assert(near(a.volume, 500, 1e-2) && near(bbox(a.parts[0].positions).max[2], 45, 1e-4), 'ressalto ' + a.volume);
+});
+
+test('volume e peso: soma dos tetraedros bate com o manifold; peso = cm³ × densidade', async () => {
+  assert(near(meshVolume(cube(20).positions, cube(20).indices), 8000, 1e-6), 'cubo');
+  const ex = await run('example');
+  const ref = (await run('validate', { mesh: ex })).volume;
+  assert(near(meshVolume(ex.positions, ex.indices), ref, ref * 1e-6), `exemplo ${meshVolume(ex.positions, ex.indices)} != ${ref}`);
+  assert(near(weightOf(8000, 1.24), 9.92, 1e-9), 'peso do cubo em PLA');
 });
 
 // --- Execução ----------------------------------------------------------------------

@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+### Adicionado
+- Peso de cada peça na lista (e volume ao passar o mouse), com o total das selecionadas; escolha do material (PLA, PETG, ABS, ASA, TPU, PC, Nylon) no painel Peças.
 
 ## [0.6.0] - 2026-12-14
 ### Adicionado

@@ -58,6 +58,17 @@
         <h2>3. Peças</h2>
         <div class="panel-body">
           <ul id="part-list" class="part-list"></ul>
+          <p id="part-totals" class="hint" title="Peso com a peça 100% cheia; impressa com preenchimento menor, pesa menos"></p>
+          <label class="inline" title="Densidade usada no peso (g/cm³)">Material
+            <select id="material">
+              <option value="1.24">PLA (1,24 g/cm³)</option>
+              <option value="1.27">PETG (1,27 g/cm³)</option>
+              <option value="1.04">ABS (1,04 g/cm³)</option>
+              <option value="1.07">ASA (1,07 g/cm³)</option>
+              <option value="1.21">TPU (1,21 g/cm³)</option>
+              <option value="1.20">PC (1,20 g/cm³)</option>
+              <option value="1.14">Nylon (1,14 g/cm³)</option>
+            </select></label>
           <div class="btn-row">
             <button id="btn-select-all" class="ghost">Selecionar todas</button>
             <button id="btn-delete" class="ghost danger">Excluir</button>

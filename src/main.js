@@ -5,7 +5,7 @@ import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart,
 import { loadFile } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
-import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
+import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
@@ -187,7 +187,29 @@ function fits(part) {
   return s[2] <= bz && ((s[0] <= bx && s[1] <= by) || (s[0] <= by && s[1] <= bx));
 }
 
+// Volume de cada peça (as peças são imutáveis: calcula uma vez por objeto)
+const volumes = new WeakMap();
+const volumeOf = (p) => {
+  if (!volumes.has(p)) volumes.set(p, Math.abs(meshVolume(p.positions, p.indices)));
+  return volumes.get(p);
+};
+const density = () => +$('material').value || 1.24;
+const fmtG = (g) => g.toLocaleString('pt-BR', { maximumFractionDigits: g < 10 ? 1 : 0 });
+const fmtCm3 = (mm3) => (mm3 / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/** Linha de resumo: volume e peso (maciço) das selecionadas, ou de todas as visíveis. */
+function renderTotals() {
+  const sel = state.parts.filter((p) => state.selected.has(p.id));
+  const list = sel.length ? sel : state.parts.filter((p) => !p.hidden);
+  if (!list.length) { $('part-totals').textContent = ''; return; }
+  const v = list.reduce((s, p) => s + volumeOf(p), 0);
+  const mat = $('material').selectedOptions[0]?.textContent.split(' ')[0] || '';
+  $('part-totals').textContent = `${sel.length ? `${sel.length} selecionada(s)` : `${list.length} peça(s)`}: `
+    + `${fmtCm3(v)} cm³ · ${fmtG(weightOf(v, density()))} g de ${mat} (maciço)`;
+}
+
 function renderParts() {
+  renderTotals();
   const ul = $('part-list');
   ul.innerHTML = '';
   if (!state.parts.length) {
@@ -197,6 +219,8 @@ function renderParts() {
     const li = document.createElement('li');
     li.classList.toggle('selected', state.selected.has(part.id));
     const s = bbox(part.positions).size.map((v) => v.toFixed(0)).join('×');
+    const vol = volumeOf(part);
+    const g = fmtG(weightOf(vol, density()));
     const ok = fits(part);
     const colors = part.paint ? [...new Set(part.paint.fil)] : [part.filament];
     const swatch = colors.length > 1
@@ -204,7 +228,7 @@ function renderParts() {
       : state.filaments[part.filament - 1]?.color || '#ccc';
     li.innerHTML = `
       <span class="swatch" style="background:${swatch}"></span>
-      <span class="name" title="${s} mm"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
+      <span class="name" title="${s} mm · ${fmtCm3(vol)} cm³ · ${g} g (maciço)"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(part.name)} <small style="color:var(--muted)">${s} · ${g} g</small></span>
       <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
       <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
@@ -241,6 +265,14 @@ $('btn-delete').addEventListener('click', () => {
 });
 
 $('explode').addEventListener('input', (e) => viewer.setExplode((+e.target.value / 100) * 1.5));
+// Material (densidade) para o peso das peças; fica guardado no navegador
+$('material').value = localStorage.getItem('parte3d.material') || '1.24';
+if (!$('material').value) $('material').value = '1.24';
+$('material').addEventListener('change', () => {
+  localStorage.setItem('parte3d.material', $('material').value);
+  renderParts();
+});
+
 // Grade de encaixe e arrastar peças selecionadas na mesa
 const snapStep = () => +$('snap').value || 0;
 $('snap').value = localStorage.getItem('parte3d.snap') ?? '0';

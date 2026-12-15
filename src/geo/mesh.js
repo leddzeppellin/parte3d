@@ -158,6 +158,22 @@ export function toFlat(mesh) {
   return out;
 }
 
+/** Volume da malha fechada (mm³), pela soma dos tetraedros com a origem (sinal pela orientação dos triângulos). */
+export function meshVolume(positions, indices) {
+  let v = 0;
+  for (let t = 0; t < indices.length; t += 3) {
+    const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3;
+    const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
+    const bx = positions[b], by = positions[b + 1], bz = positions[b + 2];
+    const cx = positions[c], cy = positions[c + 1], cz = positions[c + 2];
+    v += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+  }
+  return v / 6;
+}
+
+/** Peso (g) de `mm3` de material maciço com densidade `density` (g/cm³). */
+export const weightOf = (mm3, density) => (mm3 / 1000) * density;
+
 export function bbox(positions) {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
