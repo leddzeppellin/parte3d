@@ -70,6 +70,73 @@ document.querySelectorAll('.panel h2').forEach((h) => {
   h.addEventListener('click', () => h.parentElement.toggleAttribute('data-open'));
 });
 
+// --- Ferramentas: grade de blocos, um painel de cada vez ----------------------------------
+
+// Ícones próprios (traço de 24×24, cor do texto)
+const TOOL_ICONS = {
+  fit: '<rect x="3" y="3" width="18" height="13" rx="1.5"/><path d="M12 3v13" stroke-dasharray="2 2"/><path d="M2 20h20"/>',
+  cut: '<path d="M4 17 15 6l3 3L7 20H4z"/><path d="M13 8l3 3"/><path d="M14 20h6"/>',
+  pins: '<ellipse cx="12" cy="6" rx="4" ry="1.8"/><path d="M8 6v11c0 1 1.8 1.8 4 1.8s4-.8 4-1.8V6"/><path d="M3 12h3M18 12h3"/>',
+  paint: '<path d="M14 4l6 6-7 7-6-6z"/><path d="M7 11l-3 3c-1 1-1 3 0 4s3 1 4 0l3-3"/>',
+  colors: '<circle cx="9" cy="9" r="5"/><circle cx="15" cy="9" r="5"/><circle cx="12" cy="15" r="5"/>',
+  size: '<path d="M4 10V4h6M20 14v6h-6M4 4l7 7M20 20l-7-7"/>',
+  assemble: '<rect x="2.5" y="7" width="8" height="10" rx="1"/><rect x="13.5" y="7" width="8" height="10" rx="1"/><path d="M10.5 12h3"/>',
+  stamp: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+  sketch: '<path d="M3 21l1.5-5L16 4.5 19.5 8 8 19.5z"/><path d="M14 6.5 17.5 10"/>',
+  mesh: '<path d="M12 3 21 20H3z"/><path d="M7.5 11.5h9M12 20 7.5 11.5M12 20l4.5-8.5"/>',
+};
+// Ordem dos blocos: do uso mais comum para o menos comum
+const TOOL_ORDER = ['fit', 'cut', 'pins', 'paint', 'colors', 'size', 'assemble', 'stamp', 'sketch', 'mesh'];
+const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel]')].map((p) => [p.dataset.panel, p]));
+
+/** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
+function openTool(id) {
+  for (const [k, p] of toolPanels) {
+    const want = k === id;
+    // Abrir/fechar pelo título, para os efeitos de cada painel (pré-visualização do corte, modo pintura...) rodarem
+    if (p.hasAttribute('data-open') !== want) p.querySelector('h2').click();
+    p.hidden = !want;
+  }
+  renderToolGrid();
+}
+
+function renderToolGrid() {
+  const grid = $('tool-grid');
+  let open = null;
+  for (const [k, p] of toolPanels) if (!p.hidden) open = k;
+  if (!grid.childElementCount) {
+    for (const k of TOOL_ORDER) {
+      const p = toolPanels.get(k);
+      if (!p) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tool-tile';
+      b.dataset.panel = k;
+      b.title = p.querySelector('h2').textContent;
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k] || ''}</svg><span>${p.dataset.label}</span>`;
+      b.addEventListener('click', () => {
+        openTool(b.classList.contains('on') ? null : k);
+        // Grade no alto da barra: o painel escolhido aparece logo abaixo dela
+        if (b.classList.contains('on')) $('sidebar').scrollTop = $('tools-panel').offsetTop - $('sidebar').offsetTop - 8;
+      });
+      grid.appendChild(b);
+    }
+  }
+  for (const b of grid.children) {
+    b.classList.toggle('on', b.dataset.panel === open);
+    b.setAttribute('aria-pressed', b.dataset.panel === open);
+  }
+  $('tool-hint').hidden = !!open;
+}
+
+// Fechar o painel pelo título também tira a ferramenta da tela
+for (const p of toolPanels.values()) {
+  p.querySelector('h2').addEventListener('click', () => {
+    if (!p.hasAttribute('data-open') && !p.hidden) { p.hidden = true; renderToolGrid(); }
+  });
+}
+renderToolGrid();
+
 // --- Impressora ---------------------------------------------------------------
 
 const printer = loadPrinterChoice();
@@ -92,6 +159,7 @@ const idx = PRINTERS.findIndex((p) => p.name === printer.name);
 sel.value = idx >= 0 ? idx : PRINTERS.length - 1;
 
 function showPrinter() {
+  $('printer-name').textContent = `${printer.name.replace(/\s*\(.*\)$/, '')} · ${printer.bed.slice(0, 2).join('×')}`;
   $('bed-x').value = printer.bed[0];
   $('bed-y').value = printer.bed[1];
   $('bed-z').value = printer.bed[2];
@@ -115,6 +183,7 @@ sel.addEventListener('change', () => {
     const match = PRINTERS.findIndex((p) => p.name === printer.name && p.bed.join() === printer.bed.join());
     if (match < 0) { printer.name = PRINTERS[custom].name; sel.value = custom; }
     savePrinterChoice(printer);
+    $('printer-name').textContent = `${printer.name.replace(/\s*\(.*\)$/, '')} · ${printer.bed.slice(0, 2).join('×')}`;
     viewer.setBed(printer.bed);
     renderParts();
     renderPlates();

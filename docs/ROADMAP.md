@@ -82,7 +82,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 
 ### Visual 🚧
 - ✅ Todas as mesas na vista, numeradas, em grade; abas de mesa (Todas, Mesa N, +).
-- Menu de ferramentas em grade de ícones, um painel de cada vez.
+- ✅ Menu de ferramentas em grade de ícones, um painel de cada vez.
 
 ### Infraestrutura 💡
 - ✅ Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.

@@ -40,6 +40,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .panel h2::after { content: "▸"; color: var(--muted); }
 .panel[data-open] h2::after { content: "▾"; }
+.panel h2 .h2-sub { margin: 0 8px 0 auto; font-weight: 400; font-size: 11px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .panel-body { display: none; padding: 4px 12px 12px; flex-direction: column; gap: 8px; }
 .panel[data-open] .panel-body { display: flex; }
 
@@ -157,3 +159,15 @@ details.sub > * + * { margin-top: 6px; }
 .plate-tab .x { margin-left: -2px; padding: 0 3px; border-radius: 4px; opacity: .7; }
 .plate-tab .x:hover { background: rgba(255, 80, 80, .3); opacity: 1; }
 .plate-tab.add { font-weight: 700; font-size: 14px; padding: 3px 10px; }
+
+/* Ferramentas: grade de blocos com ícone (um painel aberto de cada vez) */
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.tool-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 66px;
+  padding: 8px 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
+  font: inherit; font-size: 11px; line-height: 1.2; text-align: center; cursor: pointer; }
+.tool-tile svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tool-tile:hover { border-color: var(--accent-2); }
+.tool-tile:hover svg { stroke: var(--accent-2); }
+.tool-tile.on { border-color: var(--accent); background: #3a2a18; color: #ffd2a6; }
+.tool-tile.on svg { stroke: var(--accent); }
+.panel.tool { border-color: var(--accent); }

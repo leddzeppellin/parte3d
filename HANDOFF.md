@@ -12,7 +12,14 @@
 
 ## Estado atual (v0.6.0)
 
-**Funciona e está testado** (68 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (69 testes automáticos em `tests/`, todos passando):
+- **Menu de ferramentas em blocos (U2):** painel "4. Ferramentas" com uma grade de blocos (ícone próprio em SVG +
+  nome): Ajustar à impressora, Cortar, Pinos, Pintar, Dividir por cor, Tamanho e posição, Montar e soldar, Texto e
+  formas, Esboço, Reparar e simplificar. Cada painel de ferramenta tem `class="panel tool" data-panel=...` e começa
+  escondido; o bloco mostra só aquele painel, logo abaixo da grade (rola a barra até ela), e fecha os outros clicando no
+  título deles (assim os efeitos de abrir/fechar continuam: pré-visualização do corte, modo pintura, carimbo, encostar
+  faces). Clicar de novo no bloco, ou no título do painel, fecha. "2. Impressora" começa recolhida e mostra a
+  impressora e a mesa no título. Arquivo, Peças, Filamentos e Exportar continuam como antes.
 - **Mesas em grade, numeradas, com abas (U1):** as mesas da cena ficam numa grade de 2 colunas (`PLATE_COLS`, vão de
   20 mm): mesa 0 na origem, 1 à direita, 2 embaixo da 0... Toda conta de mesa passa por `plateCenter`/`plateIndexAt`/
   `plateOf` (`transform.js`): organizar, cópias, dividir por cor, exportar (`platePlacements`) e o desenho. A vista
@@ -219,8 +226,9 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 Próximo, sem ordem fechada (decidir com o usuário):
 1. Visual mais amigável (pedido do usuário, inspirado no print do split3mf, com visual próprio): mesas em grade
-   numeradas com abas ✅; menu de ferramentas em grade de ícones (um painel de cada vez) — próximo.
-2. Lançar v0.7.0 (infraestrutura I1–I4 + visual) quando o menu estiver pronto.
+   numeradas com abas ✅; menu de ferramentas em grade de ícones (um painel de cada vez) ✅. Ver com o usuário se
+   quer mais (ex.: Filamentos/Exportar também em blocos, ou a barra em duas colunas em tela larga).
+2. Lançar v0.7.0 (infraestrutura I1–I4 + visual U1–U2) quando o usuário aprovar o visual.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -245,6 +253,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · U2: menu de ferramentas em grade de blocos com ícones (um painel de cada vez); Impressora recolhida com o nome no título; teste da vista com várias mesas. 69 testes. U1 conferido na VPS.
 - 2026-12-14 · PC Usuario-PC (Windows) · U1: mesas em grade de 2 colunas, todas desenhadas e numeradas, abas de mesa embaixo da vista (Todas, Mesa N, +); projeto Bambu de várias mesas abre mesa a mesa. 68 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I4: app instalável e offline (manifesto, ícones, `sw.js`, botão Instalar); `serve.ps1` aceita HEAD. 67 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I3: aviso quando o plano de corte atravessa pinos de um corte anterior (`pinSites`, `part.pins`, `pinsCrossed`). 66 testes.

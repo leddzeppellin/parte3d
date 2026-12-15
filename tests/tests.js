@@ -1064,6 +1064,37 @@ test('Mesas em grade de 2 colunas: centro, mesa de um ponto, organizar e exporta
   });
 });
 
+test('tela: todas as mesas desenhadas e numeradas; enquadrar mesa e todas cabem numa vista estreita', async () => {
+  const THREE = await import('three');
+  const { Viewer } = await import('../src/viewer.js');
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:-2000px;top:0;width:250px;height:400px'; // mais alta que larga
+  document.body.appendChild(box);
+  const v = new Viewer(box);
+  v.resize();
+  const bed = [200, 150, 100];
+  v.setBed(bed);
+  const plates = () => { const out = []; v.bedGroup.traverse((o) => { if (o.userData.plate !== undefined) out.push(o.userData.plate); }); return out; };
+  const numbers = () => { const out = []; v.bedGroup.traverse((o) => { if (o.userData.plateNumber) out.push(o.userData.plateNumber); }); return out; };
+  assert(plates().length === 1 && numbers().length === 0, 'uma mesa, sem número: ' + plates() + ' / ' + numbers());
+  v.setPlates(3, 2);
+  assert(plates().join() === '0,1,2' && numbers().join() === '1,2,3', 'três mesas numeradas: ' + plates() + ' / ' + numbers());
+  // Os quatro cantos da mesa (e de todas as mesas) aparecem na tela depois de enquadrar
+  const inView = (pts) => {
+    v.camera.updateMatrixWorld();
+    v.camera.lookAt(v.controls.target);
+    v.camera.updateMatrixWorld();
+    return pts.every(([x, y]) => { const p = new THREE.Vector3(x, y, 0).project(v.camera); return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1; });
+  };
+  const corners = (k) => { const [cx, cy] = plateCenter(k, bed); return [[cx - 100, cy - 75], [cx + 100, cy - 75], [cx - 100, cy + 75], [cx + 100, cy + 75]]; };
+  v.framePlate(2);
+  assert(inView(corners(2)), 'mesa 3 inteira na vista');
+  v.frameAllPlates();
+  assert(inView([...corners(0), ...corners(1), ...corners(2)]), 'todas as mesas na vista');
+  v.dispose();
+  box.remove();
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

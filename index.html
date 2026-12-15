@@ -46,8 +46,8 @@
         </div>
       </section>
 
-      <section class="panel" data-open>
-        <h2>2. Impressora</h2>
+      <section class="panel">
+        <h2>2. Impressora <span class="h2-sub" id="printer-name"></span></h2>
         <div class="panel-body">
           <select id="printer-select"></select>
           <div class="row3">
@@ -93,7 +93,14 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-open id="tools-panel">
+        <h2>4. Ferramentas</h2>
+        <div class="panel-body">
+          <div class="tool-grid" id="tool-grid" role="toolbar" aria-label="Ferramentas"></div>
+          <p class="hint" id="tool-hint">Escolha uma ferramenta: o painel dela aparece logo abaixo.</p>
+        </div>
+      </section>
+      <section class="panel tool" data-panel="size" data-label="Tamanho e posição" hidden>
         <h2>Tamanho e posição</h2>
         <div class="panel-body">
           <p class="hint">Vale para as peças selecionadas.</p>
@@ -125,7 +132,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="mesh" data-label="Reparar e simplificar" hidden>
         <h2>Malha: verificar e simplificar</h2>
         <div class="panel-body">
           <button id="btn-check" class="ghost">Verificar malha da peça selecionada</button>
@@ -142,7 +149,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="cut" data-label="Cortar" hidden>
         <h2>Corte manual</h2>
         <div class="panel-body">
           <div class="seg" id="cut-axis">
@@ -173,7 +180,7 @@
         </div>
       </section>
 
-      <section class="panel" id="stamp-panel">
+      <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto e formas" hidden>
         <h2>Texto, formas e bordas</h2>
         <div class="panel-body">
           <div class="seg" id="stamp-kind">
@@ -206,7 +213,7 @@
         </div>
       </section>
 
-      <section class="panel" id="assemble-panel">
+      <section class="panel tool" id="assemble-panel" data-panel="assemble" data-label="Montar e soldar" hidden>
         <h2>Montar e soldar</h2>
         <div class="panel-body">
           <button id="btn-assemble">Montar de volta (como estava no corte)</button>
@@ -221,7 +228,7 @@
         </div>
       </section>
 
-      <section class="panel" id="sketch-panel">
+      <section class="panel tool" id="sketch-panel" data-panel="sketch" data-label="Esboço" hidden>
         <h2>Esboço e reconstrução</h2>
         <div class="panel-body">
           <div class="pair">
@@ -257,7 +264,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="fit" data-label="Ajustar à impressora" hidden>
         <h2>Ajustar à impressora</h2>
         <div class="panel-body">
           <p class="hint">Corta a peça em blocos que caibam na mesa escolhida acima (descontando a margem).</p>
@@ -266,7 +273,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="pins" data-label="Pinos" hidden>
         <h2>Conectores (pinos)</h2>
         <div class="panel-body">
           <p class="hint">Usados no corte manual e no ajuste à impressora.</p>
@@ -312,7 +319,7 @@
         </div>
       </section>
 
-      <section class="panel" id="paint-panel">
+      <section class="panel tool" id="paint-panel" data-panel="paint" data-label="Pintar" hidden>
         <h2>Pintar</h2>
         <div class="panel-body">
           <label class="check"><input type="checkbox" id="paint-on"> Pintar com o mouse (Esc desliga)</label>
@@ -336,7 +343,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="colors" data-label="Dividir por cor" hidden>
         <h2>Dividir por cor</h2>
         <div class="panel-body">
           <p class="hint">Lê a pintura feita no Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge (3MF), as cores do 3MF e os materiais do OBJ. Cada cor vira uma peça.</p>

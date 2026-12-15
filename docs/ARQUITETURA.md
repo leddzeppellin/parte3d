@@ -120,6 +120,13 @@ ponto clicado; a tela só desloca os grupos (`previewDrag`, somado à vista expl
 `movePart` e `commit()`. A grade age no canto mínimo X/Y da seleção (`snapDelta`), em múltiplos do passo a partir do
 centro da mesa (o mesmo das linhas desenhadas, `gridLines`).
 
+## Ferramentas em blocos (`openTool`, `renderToolGrid`)
+Os painéis de ferramenta têm `class="panel tool" data-panel="id" data-label="nome"` e começam com `hidden`. A grade
+(`#tool-grid`) é montada em `main.js` na ordem `TOOL_ORDER`, com os ícones de `TOOL_ICONS` (SVG de traço, próprios).
+`openTool(id)` abre/fecha cada painel clicando no `<h2>` dele (para os ouvintes que olham `data-open` rodarem) e
+esconde os outros; fechar pelo título também esconde e desmarca o bloco. Painel novo de ferramenta: ponha
+`class="panel tool"`, `data-panel`, `data-label`, `hidden`, e um ícone em `TOOL_ICONS` e a posição em `TOOL_ORDER`.
+
 ## Mesas da cena (`plateCenter`, `plateIndexAt`, `plateOf`)
 As mesas ficam numa grade de `PLATE_COLS` = 2 colunas com `PLATE_GAP` = 20 mm: centro da mesa k em
 (col·(largura+20), −linha·(profundidade+20)), col = k mod 2, linha = ⌊k/2⌋. Uma peça pertence à mesa onde está o centro
