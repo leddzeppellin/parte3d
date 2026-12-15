@@ -1095,6 +1095,41 @@ test('tela: todas as mesas desenhadas e numeradas; enquadrar mesa e todas cabem 
   box.remove();
 });
 
+/** Esfera UV fechada (pólos + anéis), para testes com malha densa. */
+function uvSphere(r, rings, segs) {
+  const pos = [0, 0, r];
+  for (let i = 1; i < rings; i++) {
+    const t = (Math.PI * i) / rings;
+    for (let j = 0; j < segs; j++) {
+      const f = (2 * Math.PI * j) / segs;
+      pos.push(r * Math.sin(t) * Math.cos(f), r * Math.sin(t) * Math.sin(f), r * Math.cos(t));
+    }
+  }
+  pos.push(0, 0, -r);
+  const S = pos.length / 3 - 1;
+  const at = (i, j) => 1 + (i - 1) * segs + (j % segs);
+  const idx = [];
+  for (let j = 0; j < segs; j++) idx.push(0, at(1, j), at(1, j + 1));
+  for (let i = 1; i < rings - 1; i++) {
+    for (let j = 0; j < segs; j++) idx.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+  }
+  for (let j = 0; j < segs; j++) idx.push(S, at(rings - 1, j + 1), at(rings - 1, j));
+  return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+}
+
+test('Ajustar à impressora com número gravado numa malha densa (359 mil triângulos): todas as juntas e volume', async () => {
+  // Antes, cada tentativa de gravar o número copiava a malha inteira e só liberava no fim: em malhas de milhões de
+  // triângulos o WASM abortava ("Aborted()"). Aqui confere que a operação completa e não perde volume.
+  const sph = uvSphere(30, 300, 600);
+  assert(sph.indices.length / 3 === 2 * 600 * 299, 'triângulos ' + sph.indices.length / 3);
+  const v0 = (await run('validate', { mesh: sph })).volume;
+  const r = await run('fit', { part: { ...sph, paint: null }, bed: [40, 40, 40], margin: 0, allowRotate: false, conn: { enabled: false, labels: true } });
+  assert(r.parts.length === 8 && r.joints === 7, `blocos ${r.parts.length}, juntas ${r.joints}`);
+  let sum = 0;
+  for (const p of r.parts) sum += (await run('validate', { mesh: p })).volume;
+  assert(Math.abs(sum - v0) / v0 < 0.01, `volume ${sum.toFixed(0)} de ${v0.toFixed(0)}`);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

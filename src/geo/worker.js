@@ -38,6 +38,9 @@ self.onmessage = async (e) => {
 // e liberado no final.
 let tracked = null;
 const track = (obj) => { if (tracked && obj && obj.delete) tracked.push(obj); return obj; };
+// Libera já um objeto que não será mais usado (em laços com malhas grandes, esperar o fim da operação estoura a
+// memória do WASM). O `delete` repetido no fim da operação é ignorado.
+const free = (obj) => { try { obj?.delete?.(); } catch { /* já liberado */ } };
 function withCleanup(fn) {
   tracked = [];
   try {
@@ -250,8 +253,9 @@ function pinFits(man, fr, p, conn) {
 
 /** Ilhas da seção de corte já recuadas, com pontos candidatos para pinos. */
 function sectionIslands(man, fr, offset, inset) {
-  const local = track(man.transform(toFrameMatrix(fr)));
+  const local = man.transform(toFrameMatrix(fr));
   const section = track(local.slice(offset));
+  free(local); // cópia da malha inteira: com milhões de triângulos, guardar até o fim estoura a memória
   const shrunk = track(section.offset(-inset, 'Round'));
   if (shrunk.isEmpty()) return [];
   const out = [];
@@ -923,6 +927,7 @@ const OPS = {
             pinSites.push(...r.sites);
             placed += r.placed;
             if (conn?.enabled && !r.placed) cutsWithoutPins++;
+            free(pc.man); // o bloco inteiro não serve mais: só as duas metades
           } else next.push(pc);
         }
         pieces = next;

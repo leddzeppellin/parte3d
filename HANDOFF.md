@@ -12,7 +12,15 @@
 
 ## Estado atual (v0.7.0)
 
-**Funciona e está testado** (69 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (70 testes automáticos em `tests/`, todos passando):
+- **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
+  abre em ~22 s (conserto automático refaz 25 730 triângulos; o original tinha 265 mil arestas com mais de 2 faces e
+  777 triângulos degenerados; volume 17,64 → 17,94 cm³). Corte manual com 2 pinos e número: 17 s. "Ajustar à
+  impressora" numa mesa de 30 mm (21 blocos, pinos e números): 63 s. 3MF Bambu de 21 MB em 6 s, reabre igual.
+  **Corrigido:** o "Ajustar" com número gravado abortava o WASM (`Aborted()`) nesse modelo, porque `sectionIslands`
+  copiava a malha inteira (`man.transform`) a cada tentativa de tamanho de letra e só liberava no fim. Agora a cópia é
+  liberada na hora (`free()` no worker), e cada bloco já cortado de novo também (`fit`). Teste com esfera de 359 mil
+  triângulos.
 - **Barra lateral (U2/U3):** ordem Arquivo (compacto: área de abrir + botão "Exemplo" na mesma linha), Ferramentas,
   painel da ferramenta escolhida, Peças (lista, totais, Selecionar todas/Excluir; o resto em "Mais opções"), Impressora
   (recolhida, nome e mesa no título). Sem números nos títulos.
@@ -257,6 +265,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · Teste com STL real de 1,93 milhão de triângulos: abrir, cortar, ajustar e exportar ok; corrige abort do WASM no "Ajustar" com número gravado (cópias da malha liberadas na hora, `free()`). 70 testes. v0.7.0 conferida na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.7.0: infraestrutura (testes no GitHub Actions, volume e peso, aviso de pino atravessado, app instalável e offline) e visual novo (mesas em grade com abas, ferramentas em blocos, barra mais curta). 69 testes; U3 conferido na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · U3: ajustes do visual pedidos pelo usuário: Ferramentas logo após Arquivo, Peças com "Mais opções", blocos 4×3 menores, Filamentos e Exportar viram blocos, abas de mesa compactas com número, número no chão maior. 69 testes. U2 conferido na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · U2: menu de ferramentas em grade de blocos com ícones (um painel de cada vez); Impressora recolhida com o nome no título; teste da vista com várias mesas. 69 testes. U1 conferido na VPS.
