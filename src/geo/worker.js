@@ -5,11 +5,13 @@ import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
 import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint } from './mesh.js';
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
+import { closestDist2, PaintEditor } from './painttools.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 let FONT = null; // fonte para gravar números (carregada só quando precisa)
 const NEEDS_FONT = new Set(['testpiece', 'stamp']);
 const MAX_ROUND_TRIS = 20000;
+const MAX_VOXELS = 8e6;
 const ready = (async () => {
   const wasm = await Module();
   wasm.setup();
@@ -437,6 +439,59 @@ function keepPaint(out, part) {
   return unionPaint(out.positions, out.indices, owner, [{ paint: part.paint, filament: part.filament || 1 }]);
 }
 
+// --- Esboço e voxels ----------------------------------------------------------------
+
+const area2 = (p) => { let a = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return a / 2; };
+
+function dedupe2(pts) {
+  const out = [];
+  for (const p of pts) { const q = out[out.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-6) out.push(p); }
+  while (out.length > 2 && Math.hypot(out[0][0] - out.at(-1)[0], out[0][1] - out.at(-1)[1]) < 1e-6) out.pop();
+  return out;
+}
+
+/** Cor de cada triângulo novo = cor do triângulo pintado mais perto do centro dele. */
+function transferPaint(out, part, scale) {
+  const paint = part.paint;
+  if (!paint?.fil.length) return null;
+  const T = paint.tris, n = paint.fil.length;
+  let ext = 0;
+  for (let k = 0; k < n; k++) {
+    const o = k * 9;
+    ext += Math.max(Math.abs(T[o] - T[o + 3]), Math.abs(T[o + 1] - T[o + 4]), Math.abs(T[o + 2] - T[o + 5]));
+  }
+  const cell = Math.max(scale * 2, (ext / n) * 2, 1e-3);
+  const key = (i, j, k) => `${i},${j},${k}`;
+  const grid = new Map();
+  for (let k = 0; k < n; k++) {
+    const o = k * 9;
+    const lo = [0, 1, 2].map((a) => Math.floor(Math.min(T[o + a], T[o + 3 + a], T[o + 6 + a]) / cell));
+    const hi = [0, 1, 2].map((a) => Math.floor(Math.max(T[o + a], T[o + 3 + a], T[o + 6 + a]) / cell));
+    for (let i = lo[0]; i <= hi[0]; i++) for (let j = lo[1]; j <= hi[1]; j++) for (let m = lo[2]; m <= hi[2]; m++) {
+      const h = key(i, j, m);
+      let l = grid.get(h);
+      if (!l) grid.set(h, (l = []));
+      l.push(k);
+    }
+  }
+  const P = out.positions, I = out.indices, nt = I.length / 3;
+  const tris = new Float32Array(nt * 9), fil = new Uint8Array(nt);
+  for (let t = 0; t < nt; t++) {
+    const c = [0, 1, 2].map((a) => (P[I[t * 3] * 3 + a] + P[I[t * 3 + 1] * 3 + a] + P[I[t * 3 + 2] * 3 + a]) / 3);
+    const ci = c.map((v) => Math.floor(v / cell));
+    let best = -1, bd = Infinity;
+    for (let r = 1; r <= 4 && best < 0; r *= 2) {
+      for (let i = ci[0] - r; i <= ci[0] + r; i++) for (let j = ci[1] - r; j <= ci[1] + r; j++) for (let m = ci[2] - r; m <= ci[2] + r; m++) {
+        const l = grid.get(key(i, j, m));
+        if (l) for (const k of l) { const d = closestDist2(c[0], c[1], c[2], T, k * 9); if (d < bd) { bd = d; best = k; } }
+      }
+    }
+    for (let v = 0; v < 3; v++) for (let a = 0; a < 3; a++) tris[t * 9 + v * 3 + a] = P[I[t * 3 + v] * 3 + a];
+    fil[t] = best >= 0 ? paint.fil[best] : (part.filament || 1);
+  }
+  return new Set(fil).size > 1 ? { tris, fil } : null;
+}
+
 /** Enfileira os pinos soltos na frente do modelo (em vez de ficarem dentro dele). */
 function pinParts(pins, box) {
   let x = box.min[0] + 6;
@@ -564,6 +619,145 @@ const OPS = {
     const opened = track(inner.minkowskiSum(toolShape));
     const out = fromManifold(opened);
     return { parts: [{ ...out, paint: keepPaint(out, part), suffix: null }], before: man.volume(), after: opened.volume() };
+  },
+
+  /**
+   * Esboço desenhado na tela (`points` 3D num plano de frente para a câmera; `normal` aponta para
+   * quem olha, `right` = direita da tela). `kind` 'extrude': sobe `height` mm na direção de quem
+   * olha (ou para os dois lados), com torção (graus) e escala do topo; 'revolve': gira o perfil em
+   * torno da linha vertical da tela que passa pelo ponto mais à esquerda. `mode`: 'new', 'add', 'cut'.
+   */
+  sketch({ points, normal, right, kind = 'extrude', height = 10, twist = 0, scaleTop = 1, both = false, angle = 360, mode = 'new', part = null }) {
+    const fr = surfaceFrame(normal, right);
+    const o = points[0];
+    let poly = points.map((p) => { const d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]; return [dot(d, fr.u), dot(d, fr.v)]; });
+    poly = dedupe2(poly);
+    if (poly.length < 3) throw new Error('O esboço precisa de pelo menos 3 pontos.');
+    if (area2(poly) < 0) poly.reverse();
+    let solid, matrix;
+    if (kind === 'revolve') {
+      const minX = Math.min(...poly.map((q) => q[0]));
+      const prof = poly.map(([x, y]) => [x - minX, y]);
+      const cs = track(new M.CrossSection([prof]));
+      const deg = Math.max(1, Math.min(360, angle));
+      solid = track(cs.revolve(Math.max(24, Math.round(96 * deg / 360)), deg));
+      // Eixos da peça girada: X = raio (direita da tela), Z = eixo (vertical da tela), Y = −normal
+      const a = [o[0] + fr.u[0] * minX, o[1] + fr.u[1] * minX, o[2] + fr.u[2] * minX];
+      const ny = fr.n.map((v) => -v);
+      matrix = [fr.u[0], fr.u[1], fr.u[2], 0, ny[0], ny[1], ny[2], 0, fr.v[0], fr.v[1], fr.v[2], 0, a[0], a[1], a[2], 1];
+    } else {
+      const cs = track(new M.CrossSection([poly]));
+      const h = Math.max(0.1, height);
+      const s = Math.max(0, scaleTop);
+      const divs = twist ? Math.ceil(Math.abs(twist) / 5) : 0;
+      solid = track(cs.extrude(h, divs, twist, [s, s], !!both));
+      matrix = frameMatrix(fr, o);
+    }
+    if (solid.isEmpty()) throw new Error('O esboço não gerou sólido (confira se ele não se cruza).');
+    const placed = track(solid.transform(matrix));
+    if (mode === 'new' || !part) return { parts: [{ ...fromManifold(placed), paint: null, suffix: kind === 'revolve' ? 'giro' : 'extrusão' }], volume: placed.volume() };
+    const man = toManifold(part);
+    const result = track(mode === 'cut' ? man.subtract(placed) : man.add(placed));
+    if (result.isEmpty()) throw new Error('O corte removeu a peça inteira.');
+    if (Math.abs(result.volume() - man.volume()) < 1e-6) throw new Error(mode === 'cut' ? 'O esboço não encostou na peça.' : 'O esboço ficou dentro da peça.');
+    const out = fromManifold(result);
+    return { parts: [{ ...out, paint: keepPaint(out, part), suffix: null }], volume: result.volume() - man.volume() };
+  },
+
+  /**
+   * Reconstrói a peça por voxels: marca o que está dentro numa grade de `voxel` mm, suaviza
+   * (`smooth` passadas de média 3×3×3) e refaz a superfície (levelSet). Fecha furos e frestas,
+   * junta pedaços que se cruzam e arredonda cantos. A cor de cada triângulo novo vem do triângulo
+   * pintado mais perto.
+   */
+  voxelize({ part, voxel = 1, smooth = 1 }, progress) {
+    const P = part.positions, I = part.indices;
+    const b = bbox(P);
+    const s = Math.max(0.05, voxel);
+    const pad = s * (2 + smooth);
+    // Amostras no centro de cada voxel: uma face alinhada à grade cai exatamente na fronteira
+    const min = b.min.map((v) => v - pad + s / 2);
+    const dims = b.size.map((v) => Math.ceil((v + 2 * pad) / s) + 1);
+    const [nx, ny, nz] = dims;
+    if (nx * ny * nz > MAX_VOXELS) {
+      const sug = Math.cbrt(((b.size[0] + 2 * pad) * (b.size[1] + 2 * pad) * (b.size[2] + 2 * pad)) / MAX_VOXELS);
+      throw new Error(`Voxel pequeno demais para esta peça (${(nx * ny * nz / 1e6).toFixed(0)} milhões de voxels). Use pelo menos ${sug.toFixed(2).replace('.', ',')} mm.`);
+    }
+    progress(0.05, 'Marcando o que está dentro');
+    // Cruzamentos de cada coluna (x, y) com a superfície, ao longo de Z
+    const cols = new Array(nx * ny);
+    const jitter = s * 1e-4 * Math.SQRT2; // evita acertar exatamente arestas e vértices
+    for (let t = 0; t < I.length / 3; t++) {
+      const a = I[t * 3] * 3, bb = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+      const ax = P[a], ay = P[a + 1], bx = P[bb], by = P[bb + 1], cx = P[c], cy = P[c + 1];
+      const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      if (Math.abs(det) < 1e-14) continue;
+      const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - min[0] - jitter) / s));
+      const i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - min[0] - jitter) / s));
+      const j0 = Math.max(0, Math.ceil((Math.min(ay, by, cy) - min[1] - jitter * 0.7) / s));
+      const j1 = Math.min(ny - 1, Math.floor((Math.max(ay, by, cy) - min[1] - jitter * 0.7) / s));
+      for (let i = i0; i <= i1; i++) {
+        const x = min[0] + i * s + jitter;
+        for (let j = j0; j <= j1; j++) {
+          const y = min[1] + j * s + jitter * 0.7;
+          const v = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / det;
+          const w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / det;
+          if (v < 0 || w < 0 || v + w > 1) continue;
+          const z = P[a + 2] + v * (P[bb + 2] - P[a + 2]) + w * (P[c + 2] - P[a + 2]);
+          (cols[i * ny + j] ||= []).push(z);
+        }
+      }
+    }
+    const F = new Float32Array(nx * ny * nz).fill(-1);
+    const at = (i, j, k) => (i * ny + j) * nz + k;
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < ny; j++) {
+        const zs = cols[i * ny + j];
+        if (!zs || zs.length < 2) continue;
+        zs.sort((p, q) => p - q);
+        for (let q = 0; q + 1 < zs.length; q += 2) {
+          const k0 = Math.max(0, Math.ceil((zs[q] - min[2]) / s)), k1 = Math.min(nz - 1, Math.floor((zs[q + 1] - min[2]) / s));
+          for (let k = k0; k <= k1; k++) F[at(i, j, k)] = 1;
+        }
+      }
+    }
+    // Média 3×3×3 (separável), `smooth` vezes
+    const tmp = new Float32Array(F.length);
+    const blur = (src, dst, stride, n, count) => {
+      for (let base = 0; base < src.length; base++) {
+        const idx = Math.floor(base / stride) % n;
+        const l = idx > 0 ? src[base - stride] : src[base];
+        const r = idx < n - 1 ? src[base + stride] : src[base];
+        dst[base] = (l + src[base] + r) / 3;
+      }
+    };
+    for (let p = 0; p < smooth; p++) {
+      progress(0.2 + 0.2 * (p / Math.max(1, smooth)), 'Suavizando');
+      blur(F, tmp, ny * nz, nx); blur(tmp, F, nz, ny); blur(F, tmp, 1, nz); F.set(tmp);
+    }
+    progress(0.45, 'Refazendo a superfície');
+    const sdf = ([x, y, z]) => {
+      const fx = (x - min[0]) / s, fy = (y - min[1]) / s, fz = (z - min[2]) / s;
+      const i = Math.min(nx - 2, Math.max(0, Math.floor(fx))), j = Math.min(ny - 2, Math.max(0, Math.floor(fy))), k = Math.min(nz - 2, Math.max(0, Math.floor(fz)));
+      const u = Math.min(1, Math.max(0, fx - i)), v = Math.min(1, Math.max(0, fy - j)), w = Math.min(1, Math.max(0, fz - k));
+      const c = (di, dj, dk) => F[at(i + di, j + dj, k + dk)];
+      const x00 = c(0, 0, 0) * (1 - u) + c(1, 0, 0) * u, x10 = c(0, 1, 0) * (1 - u) + c(1, 1, 0) * u;
+      const x01 = c(0, 0, 1) * (1 - u) + c(1, 0, 1) * u, x11 = c(0, 1, 1) * (1 - u) + c(1, 1, 1) * u;
+      return ((x00 * (1 - v) + x10 * v) * (1 - w) + (x01 * (1 - v) + x11 * v) * w) * s;
+    };
+    const max = min.map((v, k) => v + (dims[k] - 1) * s);
+    const man = track(M.Manifold.levelSet(sdf, { min, max }, s, 0));
+    if (man.isEmpty()) throw new Error('A reconstrução ficou vazia: use um voxel menor.');
+    progress(0.85, 'Passando as cores');
+    const out = fromManifold(man);
+    return { parts: [{ ...out, paint: transferPaint(out, part, s), suffix: null }], tris: out.indices.length / 3, volume: man.volume() };
+  },
+
+  /** Suaviza a fronteira entre cores da pintura (ver PaintEditor.smoothBoundary). */
+  smoothPaint({ paint, radius = 1 }) {
+    const ed = new PaintEditor(paint);
+    const changed = ed.smoothBoundary(radius);
+    return { paint: changed ? ed.toPaint() : null, changed, tris: ed.n };
   },
 
   /** Seção do corte (para mostrar na tela e clicar nela): uma lâmina fina no plano, e a área. */

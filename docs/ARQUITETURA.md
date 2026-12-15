@@ -95,6 +95,20 @@ em `src/main.js` (leva as posições novas pelo movimento base → home). Movime
 para o oposto da fixa, junta os centros (por área) e escolhe o giro em torno da normal que minimiza a distância média
 entre os vértices das duas faces (nos dois sentidos), por busca em 5° e refino por bisseção.
 
+### Esboço, voxels e fronteira de cor (`sketch`, `voxelize`, `smoothPaint`)
+Esboço: os pontos 3D da curva estão num plano; o worker monta a base u = direita da tela, n = para o observador,
+v = n × u e passa o contorno para 2D (anti-horário). Extrudar: `CrossSection.extrude(h, divisões, torção, [topo, topo])`
+levado ao mundo por essa base (com "dois lados", desce h antes). Girar: o contorno é deslocado para x ≥ 0 a partir do
+ponto mais à esquerda e `revolve` (Y do 2D vira Z) é levado com colunas u, −n, v. Modo somar/tirar usa `add`/`subtract`
+com a peça. Voxels: grade com amostras nos centros dos voxels (faces alinhadas caem exatamente na fronteira),
+dentro/fora por cruzamentos em colunas Z (com um desvio pequeno para não acertar arestas) e paridade; borra
+separável 3×3×3 *n* vezes; `Manifold.levelSet` com interpolação trilinear; limite de 8 milhões de voxels. A pintura
+passa por `transferPaint` (cada triângulo novo pega a cor do triângulo pintado mais perto, `closestDist2` numa grade).
+Fronteira de cor (`PaintEditor.smoothBoundary(r)`): pontos de fronteira nos vértices "mistos" (usados por cores
+diferentes), amostrados a cada r/2 nas arestas entre dois mistos; os triângulos perto deles são subdivididos por
+bisseção da aresta maior (`split2`) até arestas < r/3, e cada folha pega a cor de maior área num raio r (normais
+parecidas, cos ≥ 0,7), lendo as cores antigas; no fim `coarsen()` reagrupa.
+
 ### Dividir por cor
 Para cada filamento (menos o de maior área): cada triângulo pintado vira um prisma convexo (`hull`) que vai de
 0,05 mm para fora até *profundidade* para dentro. A união dos prismas é intersectada com o modelo e subtraída das

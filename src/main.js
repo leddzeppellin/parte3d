@@ -721,13 +721,21 @@ $('btn-cut').addEventListener('click', () => {
 let curve = null;
 let curveDown = null; // posição na tela do último ponto posto ao arrastar
 
-const curvePts = () => (curve && $('curve-smooth').checked && curve.pts.length > 2
+const curvePts = () => (curve && $(curve.purpose === 'sketch' ? 'sketch-smooth' : 'curve-smooth').checked && curve.pts.length > 2
   ? smoothPath(curve.pts, curve.closed, 3)
   : curve?.pts || []);
 
 function showCurve() {
-  if (!curve?.pts.length) { viewer.setCurve(null); $('btn-curve-cut').disabled = true; return; }
+  $('btn-curve-cut').disabled = true;
+  $('btn-sketch-make').disabled = true;
+  if (!curve?.pts.length) { viewer.setCurve(null); return; }
   const pts = curvePts();
+  if (curve.purpose === 'sketch') {
+    // Esboço: sempre fechado, sem parede de corte
+    viewer.setCurve({ points: pts, closed: !curve.drawing, showDots: curve.drawing });
+    $('btn-sketch-make').disabled = curve.drawing || curve.pts.length < 3;
+    return;
+  }
   // Pontas prolongadas (só para mostrar): o worker prolonga até sair da peça
   const ends = [];
   if (!curve.closed && pts.length > 1) {
@@ -745,9 +753,18 @@ function showCurve() {
 function stopCurveDrawing(keep) {
   viewer.setDrawHandler(null);
   $('btn-curve-draw').classList.remove('active');
+  $('btn-sketch-draw').classList.remove('active');
   if (!curve) return;
   curve.drawing = false;
-  if (!keep || curve.pts.length < 2) { curve = null; showCurve(); return; }
+  if (!keep || curve.pts.length < (curve.purpose === 'sketch' ? 3 : 2)) { curve = null; showCurve(); return; }
+  if (curve.purpose === 'sketch') {
+    curve.closed = true;
+    const g = Math.hypot(...curve.pts[0].map((v, k) => v - curve.pts.at(-1)[k]));
+    if (curve.pts.length > 3 && g < curve.size * 0.03) curve.pts.pop();
+    showCurve();
+    status('Esboço pronto (fechado): escolha extrudar ou girar e clique em "Criar".');
+    return;
+  }
   // Termina perto do começo (3% do tamanho da peça): curva fechada
   const gap = Math.hypot(...curve.pts[0].map((v, k) => v - curve.pts.at(-1)[k]));
   curve.closed = curve.pts.length > 3 && gap < curve.size * 0.03;
@@ -768,26 +785,46 @@ function addCurvePoint(e) {
   showCurve();
 }
 
-$('btn-curve-draw').addEventListener('click', () => {
+$('btn-curve-draw').addEventListener('click', () => startCurve('cut'));
+$('btn-sketch-draw').addEventListener('click', () => startCurve('sketch'));
+
+/** Começa a desenhar: `purpose` 'cut' (corte por curva) ou 'sketch' (esboço para extrudar/girar). */
+function startCurve(purpose) {
   if (curve?.drawing) return stopCurveDrawing(true);
   const parts = selectedParts();
-  if (!parts.length) return status('Selecione a peça que quer cortar.', true);
+  if (purpose === 'cut' && !parts.length) return status('Selecione a peça que quer cortar.', true);
   if ($('paint-on').checked || $('region-on').checked) {
     $('paint-on').checked = false;
     $('region-on').checked = false;
     updatePaintMode();
   }
-  const b = bbox(parts[0].positions);
+  if ($('stamp-on').checked || $('face-on').checked) {
+    $('stamp-on').checked = false;
+    $('face-on').checked = false;
+    updateFaceMode();
+  }
+  let center, size;
+  if (parts.length) {
+    const b = bbox(parts[0].positions);
+    center = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2);
+    size = Math.max(...b.size);
+  } else {
+    // Sem peça: o plano passa pelo ponto para onde a câmera olha
+    center = viewer.controls.target.toArray();
+    size = Math.max(20, viewer.camera.position.distanceTo(viewer.controls.target) * 0.5);
+  }
   curve = {
-    partId: parts[0].id,
+    purpose,
+    partId: parts[0]?.id ?? null,
     dir: viewer.viewDir(),
-    center: [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2),
-    size: Math.max(...b.size),
+    right: viewer.viewRight(),
+    center,
+    size,
     pts: [],
     closed: false,
     drawing: true,
   };
-  $('btn-curve-draw').classList.add('active');
+  $(purpose === 'sketch' ? 'btn-sketch-draw' : 'btn-curve-draw').classList.add('active');
   viewer.setDrawHandler((phase, e) => {
     if (!curve) return;
     if (phase === 'down') addCurvePoint(e);
@@ -799,7 +836,7 @@ $('btn-curve-draw').addEventListener('click', () => {
   });
   showCurve();
   status('Desenhando: clique para pôr pontos ou arraste. Duplo clique ou Enter termina; Backspace apaga o último ponto; Esc cancela.');
-});
+}
 
 window.addEventListener('keydown', (e) => {
   if (!curve?.drawing || e.target.matches('input, select, textarea')) return;
@@ -809,10 +846,11 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 $('curve-smooth').addEventListener('input', showCurve);
+$('sketch-smooth').addEventListener('input', showCurve);
 
 $('btn-curve-cut').addEventListener('click', () => {
   const part = state.parts.find((p) => p.id === curve?.partId);
-  if (!curve || curve.pts.length < 2) return status('Desenhe a curva primeiro.', true);
+  if (!curve || curve.purpose !== 'cut' || curve.pts.length < 2) return status('Desenhe a curva primeiro.', true);
   if (!part) return status('A peça da curva não existe mais: desenhe de novo.', true);
   busy('Cortando pela curva', async () => {
     const r = await run('curvecut', { part: geom(part), points: curvePts(), normal: curve.dir, closed: curve.closed });
@@ -1026,6 +1064,85 @@ $('btn-weld').addEventListener('click', () => {
     status(`${all.length} peças soldadas num modelo` + (colors > 1 ? ` com ${colors} cores (pintura)` : '')
       + (r.moved ? `, ${r.moved} montada(s) antes` : '')
       + (pieces > 1 ? `. Atenção: o modelo ficou com ${pieces} partes soltas (peças que não se encostam).` : '.'), pieces > 1);
+  });
+});
+
+// --- Esboço e reconstrução por voxels -----------------------------------------------
+
+let sketchKind = 'extrude';
+document.querySelectorAll('#sketch-kind button').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('#sketch-kind button').forEach((x) => x.classList.toggle('active', x === btn));
+  sketchKind = btn.dataset.kind;
+  document.querySelectorAll('[data-sk]').forEach((el) => { el.hidden = el.dataset.sk !== sketchKind; });
+}));
+document.querySelectorAll('[data-sk]').forEach((el) => { el.hidden = el.dataset.sk !== sketchKind; });
+
+$('btn-sketch-make').addEventListener('click', () => {
+  if (!curve || curve.purpose !== 'sketch' || curve.pts.length < 3) return status('Desenhe o esboço primeiro.', true);
+  const mode = $('sk-mode').value;
+  const part = mode === 'new' ? null : (state.parts.find((p) => p.id === curve.partId) || selectedParts()[0]);
+  if (mode !== 'new' && !part) return status('Selecione a peça antes de desenhar o esboço (para somar ou tirar).', true);
+  const sk = curve;
+  busy(sketchKind === 'revolve' ? 'Girando o esboço' : 'Extrudando o esboço', async () => {
+    const r = await run('sketch', {
+      points: curvePts(), normal: sk.dir.map((v) => -v), right: sk.right, kind: sketchKind,
+      height: +$('sk-height').value || 10, twist: +$('sk-twist').value || 0,
+      scaleTop: Math.max(0, +$('sk-top').value) / 100, both: $('sk-both').checked,
+      angle: +$('sk-angle').value || 360, mode, part: part ? { ...geom(part), filament: part.filament } : null,
+    });
+    curve = null;
+    showCurve();
+    const x = r.parts[0];
+    const cm3 = (v) => (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    if (!part) {
+      const np = makePart({ ...x, name: `Esboço ${state.parts.filter((p) => p.name.startsWith('Esboço')).length + 1} (${x.suffix})`, filament: 1 });
+      state.selected.clear();
+      state.selected.add(np.id);
+      commit({ parts: [...state.parts, np] });
+      return status(`Peça criada pelo esboço: ${cm3(r.volume)} cm³.`);
+    }
+    replaceParts([part], [makePart({ ...part, ...x, name: part.name, filament: part.filament, home: homeFor(part, x.positions) })]);
+    status(`Esboço ${mode === 'cut' ? 'tirado da' : 'somado à'} peça: ${r.volume > 0 ? '+' : ''}${cm3(r.volume)} cm³.`);
+  });
+});
+
+$('btn-voxel').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const voxel = Math.max(0.05, +$('vox-size').value || 1);
+  const smooth = Math.max(0, Math.min(5, Math.round(+$('vox-smooth').value || 0)));
+  busy('Reconstruindo por voxels', async (onProgress) => {
+    const news = [];
+    let tris = 0;
+    for (const p of parts) {
+      const r = await run('voxelize', { part: { ...geom(p), filament: p.filament }, voxel, smooth }, onProgress);
+      tris += r.tris;
+      news.push(makePart({ ...p, ...r.parts[0], name: p.name, filament: p.filament, home: homeFor(p, r.parts[0].positions) }));
+    }
+    replaceParts(parts, news);
+    status(`Reconstruído com voxel de ${voxel.toLocaleString('pt-BR')} mm: ${tris.toLocaleString('pt-BR')} triângulos.`);
+  });
+});
+
+$('btn-smooth-paint').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  const r = Math.max(0.1, +$('smooth-r').value || 1);
+  busy('Suavizando a fronteira entre cores', async () => {
+    const map = new Map();
+    let changed = 0;
+    for (const p of parts) {
+      if (!p.paint) continue;
+      // No worker: em pele grande leva alguns segundos e não pode travar a tela
+      const res = await run('smoothPaint', { paint: p.paint, radius: r });
+      if (!res.changed) continue;
+      changed += res.changed;
+      map.set(p.id, makePart({ ...p, paint: res.paint }));
+    }
+    if (!changed) return status('Nada para suavizar (peças sem pintura ou fronteiras já lisas nesse raio).');
+    for (const [oldId, np] of map) if (state.selected.delete(oldId)) state.selected.add(np.id);
+    commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+    status(`Fronteira entre cores suavizada (raio ${r.toLocaleString('pt-BR')} mm): ${changed.toLocaleString('pt-BR')} triângulos mudaram de cor.`);
   });
 });
 

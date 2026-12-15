@@ -44,13 +44,13 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | ✅ montar de volta, encostar faces clicando, soldar | v0.5 |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
 | Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |
-| Corte por curva desenhada / por esboço | ✅ curva desenhada (aberta ou fechada, na direção do olhar); esboço no C5 | v0.5 |
+| Corte por curva desenhada / por esboço | ✅ curva desenhada (aberta ou fechada, na direção do olhar) e esboço | v0.5 |
 | Bordas: arredondar / chanfrar (mm) | ✅ todas as bordas externas, até 20 mil triângulos (Minkowski) | v0.5 |
 | Texto 3D (alto ou baixo relevo, altura e profundidade) | ✅ clicando na peça; também como peça separada | v0.5 |
 | Formas: adicionar sólido ou furo | ✅ cubo, cilindro, cone, esfera | v0.5 |
-| Esboço: extrudar / girar regiões, torção, tamanho do topo | 🔜 | C |
-| Reconstruir malha por voxels (densidade, tamanho do voxel) | 🔜 | C |
-| Suavizar fronteira entre cores | 🔜 | C |
+| Esboço: extrudar / girar regiões, torção, tamanho do topo | ✅ plano de frente para a câmera | v0.5 |
+| Reconstruir malha por voxels (densidade, tamanho do voxel) | ✅ tamanho do voxel e suavização, mantém as cores | v0.5 |
+| Suavizar fronteira entre cores | ✅ raio em mm (voto da maioria) | v0.5 |
 | Grade de encaixe (snap) 1 a 10 mm | 🔜 | C |
 | Grupos de peças | 🔜 | C |
 | Contas, plano pago, anúncios, 30 idiomas | ➖ (uso interno, português) | — |
@@ -74,7 +74,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 2. ✅ Corte por curva desenhada.
 3. ✅ Texto 3D, formas (sólido/furo), arredondar/chanfrar bordas.
 4. ✅ Montar peças (juntar faces de corte) e soldar em um modelo multicor.
-5. Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
+5. ✅ Esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor.
 
 ### Infraestrutura 💡
 - Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.

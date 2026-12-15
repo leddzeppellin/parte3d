@@ -196,6 +196,41 @@
         </div>
       </section>
 
+      <section class="panel" id="sketch-panel">
+        <h2>Esboço e reconstrução</h2>
+        <div class="panel-body">
+          <div class="pair">
+            <button id="btn-sketch-draw">Desenhar esboço</button>
+            <button id="btn-sketch-make" class="primary" disabled>Criar</button>
+          </div>
+          <label class="check"><input type="checkbox" id="sketch-smooth"> Suavizar o contorno</label>
+          <div class="seg" id="sketch-kind"><button data-kind="extrude" class="active">Extrudar</button><button data-kind="revolve">Girar</button></div>
+          <div class="row3" data-sk="extrude">
+            <label>Altura <input type="number" id="sk-height" value="10" min="0.1" step="1"></label>
+            <label title="Graus de torção do topo em relação à base">Torção ° <input type="number" id="sk-twist" value="0" step="15"></label>
+            <label title="Tamanho do topo em % da base (0 = ponta)">Topo % <input type="number" id="sk-top" value="100" min="0" step="10"></label>
+          </div>
+          <label class="check" data-sk="extrude"><input type="checkbox" id="sk-both"> Para os dois lados do plano</label>
+          <label class="inline" data-sk="revolve">Ângulo do giro (°) <input type="number" id="sk-angle" value="360" min="1" max="360" step="15"></label>
+          <select id="sk-mode">
+            <option value="new">Peça nova</option>
+            <option value="add">Somar à peça selecionada</option>
+            <option value="cut">Tirar da peça selecionada</option>
+          </select>
+          <p class="hint">Gire a vista até ver de frente o plano do esboço e desenhe um contorno fechado (cliques ou à mão livre;
+            duplo clique ou Enter termina). O plano passa pelo centro da peça selecionada (ou pelo centro da vista).
+            Extrudar sobe na sua direção; girar usa como eixo a linha vertical da tela no ponto mais à esquerda do contorno.</p>
+          <p class="sub-title">Reconstruir por voxels</p>
+          <div class="row2">
+            <label>Voxel (mm) <input type="number" id="vox-size" value="1" min="0.1" step="0.1"></label>
+            <label>Suavizar <input type="number" id="vox-smooth" value="1" min="0" max="5" step="1"></label>
+          </div>
+          <button id="btn-voxel">Reconstruir peças selecionadas</button>
+          <p class="hint">Refaz a malha numa grade: fecha furos e frestas, junta pedaços que se cruzam e arredonda os cantos
+            (mais suavização = mais redondo). Detalhes menores que o voxel somem; as cores passam para a malha nova.</p>
+        </div>
+      </section>
+
       <section class="panel">
         <h2>Ajustar à impressora</h2>
         <div class="panel-body">
@@ -266,6 +301,10 @@
             <label>Z de <input type="number" id="paint-z1" value="0" step="0.5"></label>
             <label>até <input type="number" id="paint-z2" value="5" step="0.5"></label>
             <button id="btn-paint-height" class="ghost" title="Pinta as peças selecionadas entre as duas alturas">Pintar</button>
+          </div>
+          <div class="row2">
+            <label title="Tira dentes e manchinhas menores que este raio">Suavizar fronteira, raio (mm) <input type="number" id="smooth-r" value="1" min="0.1" step="0.5"></label>
+            <button id="btn-smooth-paint" class="ghost" title="Suaviza a fronteira entre as cores das peças selecionadas">Suavizar</button>
           </div>
           <p class="hint" id="paint-hint">Arraste sobre a peça para pintar; arraste fora dela para girar a vista. Cada pincelada pode ser desfeita (Ctrl+Z).</p>
         </div>

@@ -4,6 +4,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Painel "Esboço e reconstrução": desenhe um contorno e extrude (altura, torção, topo menor, para os dois lados) ou gire em torno de um eixo, como peça nova ou somando/tirando da peça selecionada; "Reconstruir por voxels" refaz a malha numa grade (fecha furos, junta pedaços, arredonda) mantendo as cores.
+- Pintar: "Suavizar fronteira" tira dentes e manchinhas menores que o raio escolhido na fronteira entre as cores.
 - Painel "Montar e soldar": montar de volta as peças cortadas ou divididas (mesmo depois de deitar e organizar), encostar duas faces clicando nelas e soldar as peças num modelo multicor.
 - Painel "Texto, formas e bordas": texto 3D, cubo, cilindro, cone e esfera aplicados clicando na peça, em alto relevo, baixo relevo/furo ou como peça separada para outra cor; arredondar ou chanfrar as bordas externas (raio em mm).
 - Corte por curva (painel Corte manual): desenhe na tela com cliques ou à mão livre e a peça é cortada pela curva na direção em que você está olhando. Curva aberta divide em dois lados (as pontas se prolongam em linha reta); curva fechada recorta o que está dentro.

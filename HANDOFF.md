@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.4.0)
 
-**Funciona e está testado** (54 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (57 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -55,6 +55,16 @@
   soltas sobraram). Conferido no exemplo: dividir por cor (deita e espalha nas mesas) → montar → soldar volta com o
   mesmo volume (504 320 mm³) e as mesmas áreas por cor; metade de um corte com pinos girada em X e Z volta pela face
   com erro de 0,02 mm.
+- **Esboço e reconstrução (C5)**, painel novo. "Desenhar esboço" usa o mesmo desenho do corte por curva (sempre
+  fechado), num plano pelo centro da peça selecionada (ou do alvo da vista) de frente para a câmera. **Extrudar**: altura,
+  torção (°), topo em % da base, para os dois lados; **girar**: ângulo, eixo = vertical da tela no ponto mais à esquerda.
+  Vira peça nova, soma ou tira da peça selecionada (op `sketch`). **Reconstruir por voxels** (op `voxelize`): amostra
+  dentro/fora nos centros de uma grade (cruzamentos por coluna Z, paridade), borra 3×3×3 *n* vezes ("Suavizar") e refaz a
+  malha com `levelSet`; fecha furos, junta pedaços que se cruzam e arredonda (é o caminho para arredondar peças grandes).
+  As cores passam para a malha nova pelo triângulo pintado mais perto. Medido no exemplo: voxel 1 mm, 7,4 s, 226 mil
+  triângulos, volume 503 120 (original 504 320); voxel 0,7 mm, 15,6 s, 459 mil. **Suavizar fronteira de cor** (painel
+  Pintar, raio em mm; op `smoothPaint` no worker): subdivide perto da fronteira (bisseção da aresta maior) e faz voto da
+  maioria por área num raio; manchas e dentes menores que o raio somem. No exemplo (fronteiras já lisas): 4,5 s com r = 1.
 - Conectores: pino solto (furo dos dois lados) ou pino fixo; até 2 pinos por "ilha" da seção, recuados da parede.
   Cada posição é **conferida em 3D**: o furo (mais 1 mm de parede) tem de ficar inteiro dentro do material, para
   não vazar pela lateral em superfícies curvas. Se nenhum pino couber, a tela avisa.
@@ -137,11 +147,18 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
   Simplificar, reparar e remover pedaços perdem a posição guardada. Encostar faces só serve para faces planas; em seção
   simétrica (ex.: retângulo sem pinos) o giro pode sair 180° trocado. Soldar não põe os pinos soltos de volta: os furos
   viram vazios internos (pino fixo fica, porque faz parte da peça).
+- C5: o plano do esboço é sempre de frente para a câmera, pelo centro da peça/vista (não dá para escolher uma face);
+  o eixo do giro é sempre a vertical da tela no ponto mais à esquerda; o esboço não fica editável depois de criado.
+  Voxels: limite de 8 milhões de voxels (pede voxel maior), detalhes menores que o voxel somem, e cada triângulo novo
+  pega a cor do triângulo pintado mais perto (a fronteira fica em degrau do tamanho do voxel; use Suavizar fronteira).
+  Suavizar fronteira aumenta o número de triângulos da pintura perto da fronteira (orçamento de 600 mil) e usa bisseção
+  simples, que o 3MF exporta aproximando pela árvore do slicer.
 
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
-Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. Agora: **Fase C, edição** (v0.5.0), um item por commit (C1 a C4 feitos):
-1. C5: esboço com extrudar/girar; reconstrução por voxels; suavizar fronteira de cor (e arredondar peças grandes).
+Fases A (oficina, v0.3.0) e B (cores, v0.4.0) feitas. **Fase C, edição** (v0.5.0): C1 a C5 feitos; falta fechar a versão:
+1. Lançar a v0.5.0 (VERSION, CHANGELOG, ROADMAP).
+2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
 Pendentes da Fase B (quando der): número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -167,6 +184,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C5: esboço extrudado/girado (torção, topo, dois lados; nova, soma ou tira; op `sketch`), reconstrução por voxels com suavização e cores (op `voxelize`), suavizar fronteira de cor no worker (`smoothBoundary`, `split2`; op `smoothPaint`). 57 testes. C4 conferido na VPS (54/54).
 - 2026-12-14 · PC Usuario-PC (Windows) · C4: montar de volta (posição `home` por peça, `rigidFit`), encostar faces clicando (`planarPatch`, `faceMatch`) e soldar num modelo multicor. 54 testes. C3 conferido na VPS (51/51).
 - 2026-12-14 · PC Usuario-PC (Windows) · C3: texto 3D e formas aplicados clicando na peça (relevo, furo ou peça separada; op `stamp`), arredondar/chanfrar bordas (Minkowski, op `roundEdges`, limite de 20 mil triângulos). 51 testes. C2 conferido na VPS (48/48).
 - 2026-12-14 · PC Usuario-PC (Windows) · C2: corte por curva desenhada na tela (aberta divide em dois lados, fechada recorta; suavizar; op `curvecut`, `curvecut.js`). 48 testes. C1 conferido na VPS (46/46).

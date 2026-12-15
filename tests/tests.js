@@ -823,6 +823,61 @@ test('worker: soldar duas metades encostadas dá uma peça só com as duas cores
   assert(apart.pieces === 2, 'separadas deveriam dar 2 partes: ' + apart.pieces);
 });
 
+// --- Esboço, voxels e fronteira de cor -------------------------------------------------
+
+test('worker: esboço extrudado (reto, com torção e topo menor), girado e tirado de uma peça', async () => {
+  const sq = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]];
+  const up = { normal: [0, 0, 1], right: [1, 0, 0] };
+  const a = await run('sketch', { points: sq, ...up, kind: 'extrude', height: 5 });
+  const ba = bbox(a.parts[0].positions);
+  assert(near(a.volume, 500, 1e-3) && near(ba.min[2], 0, 1e-4) && near(ba.max[2], 5, 1e-4), 'reto ' + a.volume);
+  const t = await run('sketch', { points: sq, ...up, kind: 'extrude', height: 5, twist: 90, scaleTop: 0.5 });
+  const exp = (5 * 100 * (1 + 0.5 + 0.25)) / 3;
+  assert(Math.abs(t.volume - exp) < exp * 0.03, `torção ${t.volume.toFixed(1)} != ${exp.toFixed(1)}`);
+  // Girar: retângulo 5 × 4 visto de frente (-Y); eixo vertical no ponto mais à esquerda (x = 5)
+  const rect = [[5, 0, 0], [10, 0, 0], [10, 0, 4], [5, 0, 4]];
+  const r = await run('sketch', { points: rect, normal: [0, -1, 0], right: [1, 0, 0], kind: 'revolve', angle: 360 });
+  const br = bbox(r.parts[0].positions);
+  assert(Math.abs(r.volume - Math.PI * 25 * 4) < 2 && near((br.min[0] + br.max[0]) / 2, 5, 0.05) && near(br.max[2], 4, 1e-3), 'giro ' + r.volume);
+  // Tirar: quadrado 10 × 10 a 5 mm do topo de um cubo de 40, subindo 10 mm → tira 10 × 10 × 5
+  const pocket = sq.map(([x, y]) => [x + 15, y + 15, 35]);
+  const c = await run('sketch', { points: pocket, ...up, kind: 'extrude', height: 10, mode: 'cut', part: cube(40) });
+  assert(near(c.volume, -500, 1e-2), 'bolsão ' + c.volume);
+});
+
+test('worker: reconstrução por voxels mantém a peça, arredonda com suavização e passa as cores', async () => {
+  const flat = await run('voxelize', { part: cube(20), voxel: 1, smooth: 0 });
+  assert(Math.abs(flat.volume - 8000) < 80, 'cubo ' + flat.volume);
+  const round = await run('voxelize', { part: cube(20), voxel: 1, smooth: 2 });
+  assert(round.volume < flat.volume - 50 && round.volume > 7000, 'suavizado ' + round.volume);
+  const ex = await run('example');
+  const before = areasOf(ex.paint);
+  const v = await run('voxelize', { part: { ...ex, filament: 1 }, voxel: 2, smooth: 1 });
+  const after = areasOf(v.parts[0].paint);
+  for (const f of [2, 3]) assert(after[f] > before[f] * 0.6 && after[f] < before[f] * 1.6, `cor ${f}: ${after[f]?.toFixed(0)} x ${before[f].toFixed(0)}`);
+});
+
+test('fronteira de cor: mancha pequena some e a região grande mantém a área', () => {
+  // Pele plana 20 × 20 mm de quadrados de 1 mm; metade esquerda cor 2 em dentes de serra; um pontinho cor 2 isolado
+  const tris = [], fil = [];
+  for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) {
+    const f = i < 10 + (j % 2) || (i === 16 && j === 15) ? 2 : 1;
+    tris.push(i, j, 0, i + 1, j, 0, i + 1, j + 1, 0, i, j, 0, i + 1, j + 1, 0, i, j + 1, 0);
+    fil.push(f, f);
+  }
+  const ed = new PaintEditor({ tris: new Float32Array(tris), fil: Uint8Array.from(fil) });
+  const before = ed.areas();
+  const changed = ed.smoothBoundary(2);
+  const after = ed.areas();
+  const a2 = (m) => (m instanceof Map ? m.get(2) : m[2]) || 0;
+  assert(changed > 0, 'nada mudou');
+  // Antes: 10,5 × 20 = 210 da serra + 1 do ponto; depois: o ponto some e a serra fica perto de 210
+  assert(Math.abs(a2(after) - 210) < 12 && a2(before) === 211, `área cor 2: ${a2(before)} -> ${a2(after).toFixed(1)}`);
+  // O ponto isolado (16,5; 15,5) voltou para a cor 1
+  const k = ed.nearest([16.5, 15.5, 0]);
+  assert(ed.fil[k] === 1, 'ponto isolado continua');
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');
