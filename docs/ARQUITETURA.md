@@ -11,6 +11,7 @@ index.html ── src/main.js ──┬── src/state.js        peças, filame
                             ├── src/io/export.js    3MF (padrão e Bambu/Orca) / STL / zip
                             │   src/io/painttree.js pintura do app → paint_color por triângulo
                             ├── src/geo/painttools.js  pincel, preencher, faixa Z (edita a pintura)
+                            ├── src/geo/colorparts.js  manchas de cor e divisas entre peças (dividir por cor para produção)
                             └── src/geo/client.js ──(postMessage)──▶ src/geo/worker.js ── manifold-3d (WASM)
                                                                       src/geo/mesh.js (utilitários sem dependência)
 ```

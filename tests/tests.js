@@ -1189,6 +1189,80 @@ test('maior filamento: peça com 1 milhão de triângulos pintados não estoura 
   assert(maxFilament([]) === 1, 'lista vazia');
 });
 
+// --- Dividir por cor para produção ---------------------------------------------------
+
+// Cilindro em pé (raio r, altura H) pintado por faixas de altura: [[z0, z1, cor]...]
+const bandedCylinder = (r, H, bands, segs = 48) => {
+  const zs = [...new Set([0, H, ...bands.flatMap((b) => [b[0], b[1]])])].sort((a, b) => a - b);
+  const pos = [], idx = [];
+  for (const z of zs) for (let s = 0; s < segs; s++) pos.push(r * Math.cos((2 * Math.PI * s) / segs), r * Math.sin((2 * Math.PI * s) / segs), z);
+  for (let l = 0; l + 1 < zs.length; l++) for (let s = 0; s < segs; s++) {
+    const a = l * segs + s, b = l * segs + ((s + 1) % segs);
+    idx.push(a, b, b + segs, a, b + segs, a + segs);
+  }
+  const c0 = pos.length / 3, top = (zs.length - 1) * segs;
+  pos.push(0, 0, 0, 0, 0, H);
+  for (let s = 0; s < segs; s++) { const n = (s + 1) % segs; idx.push(c0, n, s, c0 + 1, top + s, top + n); }
+  const positions = new Float32Array(pos), indices = new Uint32Array(idx);
+  const paint = paintFromMesh(positions, indices, 1);
+  for (let i = 0; i < paint.fil.length; i++) {
+    const z = (paint.tris[i * 9 + 2] + paint.tris[i * 9 + 5] + paint.tris[i * 9 + 8]) / 3;
+    for (const [z0, z1, f] of bands) if (z > z0 && z < z1) paint.fil[i] = f;
+  }
+  return { positions, indices, paint };
+};
+const sizeOf = (p) => bbox(p.positions).size;
+
+test('produção: faixa em volta do cilindro vira um disco inteiro de faces planas (não uma casca)', async () => {
+  const part = bandedCylinder(10, 40, [[16, 24, 2]]);
+  const r = await run('colorsplit', { part, depth: 1.5, method: 'producao' });
+  assert(r.parts.length === 3, 'peças ' + r.parts.length);
+  const total = await vol(part), v = await Promise.all(r.parts.map(vol));
+  assert(near(v.reduce((a, b) => a + b, 0), total, total * 1e-3), 'a soma dos volumes não bate');
+  const k = r.parts.findIndex((p) => p.filament === 2);
+  assert(near(v[k], total * 0.2, total * 0.01), `disco ${v[k]} (esperado ≈ ${total * 0.2})`);
+  assert(near(sizeOf(r.parts[k])[2], 8, 0.3), 'altura do disco ' + sizeOf(r.parts[k])[2]);
+});
+
+test('produção: mancha plana vira embutido com a profundidade e a folga pedidas', async () => {
+  const c = cube(30);
+  const ed = new PaintEditor(paintFromMesh(c.positions, c.indices, 1));
+  ed.brush([15, 15, 30], 7, 2);
+  ed.coarsen();
+  const part = { ...c, paint: ed.toPaint() };
+  const A = areaOf(part.paint)(2), gap = 0.2, d = 1.5;
+  const r = await run('colorsplit', { part, depth: d, gap, method: 'producao' });
+  assert(r.parts.length === 2, 'peças ' + r.parts.length);
+  const [vb, vc] = await Promise.all(r.parts.map(vol));
+  assert(near(sizeOf(r.parts[1])[2], d, 0.05), 'espessura ' + sizeOf(r.parts[1])[2]);
+  assert(near(vc, A * d, A * d * 0.04), `embutido ${vc} (esperado ≈ ${A * d})`);
+  const R = Math.sqrt(A / Math.PI), want = Math.PI * (R + gap) ** 2 * (d + gap) - A * d;
+  assert(near(27000 - vb - vc, want, want * 0.15), `vão ${27000 - vb - vc} (esperado ≈ ${want})`);
+});
+
+test('produção: pinos soltos entre blocos, furos nas duas peças e nenhuma peça invade a outra', async () => {
+  const conn = { enabled: true, mode: 'separate', shape: 'cyl', diameter: 5, length: 12, tolerance: 0.2, wall: 2, perArea: 0 };
+  const part = bandedCylinder(10, 40, [[20, 40, 2]]);
+  for (const t of [0, 1, 2]) part.paint.fil[part.paint.fil.length - 1 - 2 * t] = part.paint.fil[part.paint.fil.length - 1];
+  const r = await run('colorsplit', { part, depth: 1.5, gap: 0.2, conn, method: 'producao' });
+  const solid = r.parts.filter((p) => !p.pin), pins = r.parts.filter((p) => p.pin);
+  assert(r.pins >= 1 && pins.length === r.pins && r.notFlat === 0, `pinos ${r.pins}, sem pino ${r.notFlat}`);
+  const v = await Promise.all(solid.map(vol));
+  const u = await run('union', { parts: solid.map((p) => ({ ...p, paint: null })) });
+  assert(near(u.volume, v.reduce((a, b) => a + b, 0), 0.05), 'as peças se invadem');
+});
+
+test('produção: só a região clicada, e o resto continua pintado', async () => {
+  const part = bandedCylinder(10, 60, [[10, 20, 2], [40, 50, 2]]);
+  const ed = new PaintEditor(part.paint);
+  const region = ed.regionOf(ed.nearest([10, 0, 15]));
+  const r = await run('colorsplit', { part, depth: 1.5, region, method: 'producao' });
+  const rest = r.parts.find((p) => p.suffix === 'resto'), piece = r.parts.find((p) => p.suffix === 'região cor 2');
+  assert(rest && piece, 'peças: ' + r.parts.map((p) => p.suffix).join());
+  assert(near(sizeOf(piece)[2], 10, 0.3), 'altura da região ' + sizeOf(piece)[2]);
+  assert(rest.paint.fil.includes(2), 'o resto perdeu a outra faixa');
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

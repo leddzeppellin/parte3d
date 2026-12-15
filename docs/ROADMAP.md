@@ -32,7 +32,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Simplificar (% de triângulos) | ✅ | v0.3 |
 | Dividir por cor (automático, todas as cores) | ✅ | v0.1 |
 | Dividir por cor clicando na região (e tecla Espaço) | ✅ | v0.4 |
-| Métodos de fechamento do corte por cor (patch, película, CDT...) | 🔜 um método bom (casca) já existe; avaliar outros | B |
+| Métodos de fechamento do corte por cor (patch, película, CDT...) | ✅ peças para montar (v0.8.0: embutidos e blocos com divisas lisas) e casca | B |
 | Encaixe entre peças de cor (área %, profundidade, folga) | ✅ profundidade, folga (vão uniforme) e área de contato sem folga (%) | v0.4 / v0.6 |
 | Conectores automáticos entre peças de cor | ✅ em manchas planas (pino fixo na peça de cor, furo no corpo) | v0.4 |
 | "Dividir no lugar" e deitar cada peça na melhor face após dividir | ✅ (e uma mesa por cor) | v0.4 |

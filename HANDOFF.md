@@ -10,9 +10,23 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.7.3)
+## Estado atual (v0.8.0)
 
-**Funciona e está testado** (73 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (77 testes automáticos em `tests/`, todos passando):
+- **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
+  manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
+  - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
+    cada uma dá a volta na peça (`blocked`). Menos de 5% = **embutido** (profundidade escolhida; embutido dentro de embutido
+    fica mais raso); o resto = **bloco inteiro**. A maior mancha é o corpo. Cada mancha é uma peça (cor 4-1, cor 4-2...).
+  - `separationField`: numa grade (0,2 a 0,35 mm ou mais), cada ponto é da mancha cuja pele está mais perto. Quinas para dentro
+    são resolvidas pela bissetriz das normais; contorno plano vira face plana (`flatten`); `relax` alisa a divisa presa no
+    contorno; `isoMesh` gera a malha fechada. A folga é a mesma superfície deslocada.
+  - Ordem: embutidos (juntos), depois blocos das pontas para o centro. Cada peça sai do modelo original e o corpo é cortado
+    uma vez só no fim (tirar do modelo inteiro é o passo caro). Pinos no fim (`interfaces`, `holeFits`), paralelos à direção
+    de montagem, conferidos nas duas peças.
+  - Tigela multicor (852 mil triângulos pintados): 18 peças, 5 pinos, de 1,5 a 6 min conforme a memória livre do PC (antes não terminava). Conferido
+    com booleanas: todas fechadas, sem pedaço solto, nenhuma invade a outra. **Ainda não impresso.**
+  - O método antigo continua como "Casca fina" (`method: 'casca'`, o padrão da op para os testes antigos).
 - **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
   abre em ~22 s (conserto automático refaz 25 730 triângulos; o original tinha 265 mil arestas com mais de 2 faces e
   777 triângulos degenerados; volume 17,64 → 17,94 cm³). Corte manual com 2 pinos e número: 17 s. "Ajustar à
@@ -194,7 +208,7 @@
 - **Arquivo real multicor** (tigela de Natal, formato Bambu, 14 MB, 4 cores, 852 mil triângulos, todos pintados; PC do
   serviço, `modelos/original.3mf`): abre em ~12 s com as cores certas; exportar em 3MF Bambu (9 s, 11 MB) e reabrir volta
   com as mesmas cores, áreas e triângulos. Antes dava "Maximum call stack size exceeded" (pintura inteira passada para
-  `Math.max(...)`; agora `maxFilament` em `mesh.js`). **"Dividir por cor" nele não é utilizável** (ver Limitações).
+  `Math.max(...)`; agora `maxFilament` em `mesh.js`).
 - **Ainda não testado:** 3MF do Orca-Flashforge.
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
@@ -217,9 +231,11 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
   traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
 - Em cortes sucessivos, o app avisa (I3) mas não impede que um corte novo atravesse um pino anterior. O aviso só vale
   para peças que guardam a posição de montagem (simplificar, reparar etc. perdem) e não para o corte por curva.
-- **Dividir por cor em modelos muito pintados trava na prática:** cada triângulo pintado vira um prisma (fecho convexo)
-  e todos são unidos. Na tigela multicor (158 mil + 69 mil + 4 mil triângulos fora da cor do corpo) passou de 5 minutos
-  ainda na 1ª cor, sem terminar. Precisa de outro método para manchas grandes.
+- Dividir por cor (produção): leva 1 a 2 min em modelos de ~850 mil triângulos e vários minutos se o PC estiver sem memória
+  livre. Peças embutidas muito pequenas (garras e brilhos de ~2 mm) saem certas mas são difíceis de imprimir: o app avisa.
+  Divisa muito curva pode ficar sem pino ou com aviso de que pode travar. Embutido em superfície côncava pode ter parede
+  levemente em contra-saída.
+- O método "Casca fina" ainda trava em modelos muito pintados (um prisma por triângulo).
 - Os perfis de impressora usam o volume anunciado pelo fabricante; confira na sua máquina.
 - Peças de um projeto com várias mesas chegam nas posições das mesas do Bambu (espalhadas); use "Enquadrar" (F).
 - Peças com paredes finas (ex.: o braço do urso) podem não receber pino nenhum; a tela avisa.
@@ -252,9 +268,9 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura. No ROADMAP resta um item: métodos de fechamento do corte por cor. Próximo:
-1. **Dividir por cor rápido em modelos muito pintados** (casa com o item aberto do ROADMAP): trocar a união de um prisma por
-   triângulo por um método que trate a mancha inteira de uma vez. Caso de teste: `modelos/original.3mf`.
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção. Próximo:
+1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
+   padrões de folga com o resultado.
 2. Testes com arquivos reais (abaixo) e o que aparecer deles.
 Em paralelo, quando o usuário mandar: testar 3MF do Orca-Flashforge (Creality Print: feito) e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -280,6 +296,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC do serviço (Windows) · v0.8.0: "Dividir por cor" refeito para produção (embutidos, blocos inteiros, divisas lisas e planas, pinos conferidos, avisos). 77 testes.
 - 2026-12-15 · PC do serviço (Windows) · v0.7.3: abrir 3MF com centenas de milhares de triângulos pintados não estoura mais a pilha (`maxFilament`). Primeiro modelo multicor real testado; "Dividir por cor" nele é lento demais (próximo passo). 73 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · Testado um 3MF real do Creality Print 7.3 (Pokéball, 7 mesas, 33 partes): abre certo sem mudar o leitor. Teste novo com o mesmo formato (cores #RRGGBBAA, face_property, filamento herdado, mesas). 72 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · v0.7.2: mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer. 71 testes.

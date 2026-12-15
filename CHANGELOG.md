@@ -4,6 +4,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.8.0] - 2026-12-15
+### Adicionado
+- "Dividir por cor" refeito para produção (método "Peças para montar", agora o padrão): cada mancha vira uma peça que dá para imprimir e encaixar. Mancha que olha para um lado só vira um embutido; mancha que dá a volta no modelo vira um bloco inteiro. As divisas são lisas e, quando o contorno permite, planas.
+- Pinos entre os blocos, conferidos nas duas peças; se o pino escolhido não couber, o app tenta um mais fino (até 2,5 mm).
+- Avisos de peças pequenas demais para imprimir e de encaixes que podem travar; opção "Ignorar manchas menores que (mm²)".
+### Mudado
+- Folga do encaixe passa a vir em 0,15 mm e os pinos vêm ligados. O método antigo continua em "Casca fina".
+### Corrigido
+- Dividir por cor em modelos muito pintados (centenas de milhares de triângulos) agora termina; antes ficava preso na primeira cor.
+
 ## [0.7.3] - 2026-12-15
 ### Corrigido
 - Abrir um 3MF com muita pintura (centenas de milhares de triângulos pintados) não dá mais o erro "Maximum call stack size exceeded".

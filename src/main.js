@@ -12,7 +12,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.7.3';
+export const VERSION = '0.8.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -1475,7 +1475,7 @@ $('btn-colorsplit').addEventListener('click', () => {
   busy('Dividindo por cor', async (onProgress) => {
     let news = [];
     const made = new Set();
-    let ignored = 0, pins = 0, notFlat = 0;
+    let ignored = 0, pins = 0, notFlat = 0, pieces = 0, small = 0, tight = 0;
     for (const part of parts) {
       if (!part.paint) { news.push(part); continue; }
       const r = await run('colorsplit', { part: geom(part), ...colorSplitOptions() }, onProgress);
@@ -1483,15 +1483,18 @@ $('btn-colorsplit').addEventListener('click', () => {
       ps.forEach((p) => made.add(p.id));
       news.push(...ps);
       ignored += r.ignored.length;
+      pieces += r.parts.filter((x) => !x.pin).length;
+      small += r.small || 0;
+      tight += r.tight || 0;
       pins += r.pins || 0;
       notFlat += r.notFlat || 0;
     }
     const lay = await layoutSplit(news.filter((p) => made.has(p.id)), parts);
     news = news.map((p) => lay.map.get(p.id) || p);
     replaceParts(parts, news);
-    status(`Dividido em ${made.size} peça(s), uma por cor.`
+    status(`Dividido em ${pieces} peça(s).`
       + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : '')
-      + pinNote(pins, notFlat) + lay.note);
+      + pinNote(pins, notFlat) + makeNote({ small, tight }) + lay.note);
     if (lay.map.size) viewer.frame(news);
   });
 });
@@ -1654,6 +1657,8 @@ function colorSplitOptions() {
     depth: Math.max(0.2, +$('color-depth').value || 1.5),
     gap: Math.max(0, +$('color-gap').value || 0),
     contact: Math.max(0, Math.min(100, +$('color-contact').value || 0)),
+    method: $('color-method').value,
+    minColorArea: Math.max(0, +$('color-min').value || 0),
     conn: { ...connSettings(), enabled: $('color-pins').checked },
   };
 }
@@ -1684,9 +1689,17 @@ async function layoutSplit(parts, replaced, stay = [], again = []) {
   return { map, note: ` Peças deitadas e organizadas em ${r.plates} mesa(s) por cor: ${list}.` };
 }
 
+$('color-method').addEventListener('change', () => { $('color-contact-row').hidden = $('color-method').value !== 'casca'; });
+
+/** Avisos de produção: peças pequenas demais e encaixes que travam. */
+function makeNote({ small = 0, tight = 0 }) {
+  return (small ? ` Atenção: ${small} peça(s) com menos de 2,5 mm, difíceis de imprimir e colar; aumente "Ignorar manchas menores que" ou pinte à mão.` : '')
+    + (tight ? ` ${tight} encaixe(s) com partes que podem travar ao montar: confira e aumente a folga se precisar.` : '');
+}
+
 function pinNote(pins, notFlat) {
   if (!$('color-pins').checked) return '';
-  return ` ${pins} pino(s) entre cor e corpo.` + (notFlat ? ` ${notFlat} mancha(s) sem lugar para pino (curva demais ou fina demais).` : '');
+  return ` ${pins} pino(s) entre as peças.` + (notFlat ? ` ${notFlat} divisa(s) sem lugar para pino (curva ou fina demais).` : '');
 }
 
 // --- Dividir por cor: só a região clicada ------------------------------------------
@@ -1734,7 +1747,7 @@ function confirmRegion() {
     const lay = await layoutSplit(news.filter((p) => !rest.includes(p)), [pick.part], rest, again);
     news = [...news, ...(lay.map.size ? again : [])].map((p) => lay.map.get(p.id) || p);
     replaceParts(lay.map.size ? [pick.part, ...again] : [pick.part], news);
-    status(`Região separada: ${r.parts.length} peça(s).` + pinNote(r.pins, r.notFlat) + lay.note + ' Clique em outra região para continuar (Esc sai).');
+    status(`Região separada: ${r.parts.filter((x) => !x.pin).length} peça(s).` + pinNote(r.pins, r.notFlat) + makeNote(r) + lay.note + ' Clique em outra região para continuar (Esc sai).');
   });
 }
 

@@ -6,6 +6,7 @@ import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
+import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 let FONT = null; // fonte para gravar números (carregada só quando precisa)
@@ -948,9 +949,10 @@ const OPS = {
    * `region` = só aquela mancha (índices da pintura). `contact` (0 a 100) = % da área de cada mancha, no meio,
    * que encosta no corpo sem folga (o resto, nas bordas, fica com o vão); só vale com `gap` > 0.
    */
-  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null, contact = 0 }, progress) {
+  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null, contact = 0, method = 'casca' }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
+    if (method === 'producao') return splitForPrint(part, { depth, gap, conn, minColorArea, region: region?.length ? region : null }, progress);
     if (region?.length) return splitRegion(part, depth, region, gap, conn, contact);
     const areas = paintAreas(paint);
     // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
@@ -1378,4 +1380,272 @@ function batchUnion(list) {
     level = next;
   }
   return level[0];
+}
+
+// --- Dividir por cor para produção ---------------------------------------------------
+
+const MAX_GRID = 1.8e6; // nós da grade de separação de cada mancha
+
+/**
+ * Cada mancha de cor vira uma peça que dá para imprimir e montar. Mancha que olha para um lado só vira um embutido
+ * com a profundidade escolhida; mancha que dá a volta na peça vira um bloco inteiro (uma casca em volta de um miolo não
+ * teria como ser montada). As paredes entre as peças saem perpendiculares à superfície e lisas.
+ * As peças são tiradas do modelo uma a uma: embutidos dentro de embutidos, embutidos, blocos do menor para o maior; o
+ * que sobra é o corpo. Com folga, cada retirada leva `gap` mm a mais do que a peça.
+ */
+function splitPieces(part, { depth, gap, conn, minColorArea = 1, region = null }, progress) {
+  progress(0.02, 'Lendo as manchas de cor');
+  const tris = part.paint.tris;
+  let fil = part.paint.fil;
+  if (region) { fil = new Uint8Array(fil.length); for (const i of region) fil[i] = 1; }
+  const { label, patches, absorbed, corners } = findPatches({ tris, fil }, region ? 0 : minColorArea);
+  if (patches.length < 2) throw new Error('A peça tem uma cor só.');
+  let base = 0;
+  patches.forEach((p, i) => { if (p.area > patches[base].area) base = i; });
+  const steps = [];
+  patches.forEach((p, i) => {
+    p.box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+    p.inlay = p.blocked < 0.05;
+    let best = -1;
+    for (const [j, w] of p.near) if (patches[j].area > p.area && (best < 0 || w > p.near.get(best))) best = j;
+    p.host = best < 0 ? base : best;
+    if (region ? i === label[region[0]] : i !== base) steps.push(i);
+  });
+  const chosen = new Set(steps);
+  for (let i = 0; i < label.length; i++) {
+    const b = patches[label[i]].box;
+    for (let k = 0; k < 9; k++) { const v = tris[i * 9 + k], d = k % 3; if (v < b.min[d]) b.min[d] = v; if (v > b.max[d]) b.max[d] = v; }
+  }
+  const level = (i) => (patches[i].inlay && chosen.has(i) ? 1 + level(patches[i].host) : 0);
+  for (const i of steps) patches[i].level = level(i);
+  steps.sort((a, b) => patches[b].level - patches[a].level || patches[a].area - patches[b].area);
+  // Blocos: primeiro os das pontas (com uma vizinha só). Assim pompom, gorro e aba saem nessa ordem e cada divisa é um
+  // contorno único, que pode virar uma face plana
+  const blocks = steps.filter((i) => !patches[i].inlay);
+  steps.length -= blocks.length;
+  const left = new Set([...blocks, base]);
+  while (left.size > 1) {
+    let pick = -1, pd = 0;
+    for (const i of left) {
+      if (i === base) continue;
+      let d = 0;
+      for (const j of patches[i].near.keys()) if (left.has(j)) d++;
+      if (pick < 0 || d < pd || (d === pd && patches[i].area < patches[pick].area)) { pick = i; pd = d; }
+    }
+    left.delete(pick);
+    steps.push(pick);
+  }
+
+  const cur = label.slice();
+  const done = new Set();
+  const model = toManifold(part);
+  const sceneBox = model.boundingBox();
+  const pieces = [], pins = [], notes = { tight: 0, noPin: 0 };
+  const takes = []; // o que já saiu do modelo (peças com a folga e furos dos pinos)
+  const bores = [];
+  let pinCount = 0;
+  // Tirar do modelo inteiro é caro (o custo é o tamanho do que sobra): cada peça sai direto do original, menos o que
+  // já foi tomado ali perto, e o corpo é recortado uma vez só, no fim
+  const near = (m, list) => {
+    const a = m.boundingBox();
+    const hit = list.filter((t) => { const b = t.boundingBox(); return [0, 1, 2].every((k) => b.min[k] < a.max[k] && b.max[k] > a.min[k]); });
+    return hit.length ? track(m.subtract(hit.length === 1 ? hit[0] : track(M.Manifold.union(hit)))) : m;
+  };
+  // Embutidos do mesmo nível não se tocam: saem do modelo juntos. Blocos saem um a um.
+  const groups = [];
+  for (const id of steps) {
+    const g = groups[groups.length - 1];
+    if (g && patches[id].inlay && patches[g[0]].inlay && patches[g[0]].level === patches[id].level) g.push(id);
+    else groups.push([id]);
+  }
+  const P = part.positions, I = part.indices;
+  const paintIndex = triIndex(label.length, (i, v, k) => tris[i * 9 + v * 3 + k]);
+  const meshIndex = triIndex(I.length / 3, (i, v, k) => P[I[i * 3 + v] * 3 + k]);
+  const around = (b) => {
+    const w = { min: b.min.map((v) => v - 3), max: b.max.map((v) => v + 3) };
+    return { mesh: part, near: paintIndex.query(w), columns: meshIndex.query(w, true) };
+  };
+  let s = 0;
+  for (const group of groups) {
+    const items = [];
+    for (const id of group) {
+      const p = patches[id];
+      progress(0.05 + 0.8 * (s++ / steps.length), `Peça ${s} de ${steps.length}`);
+      const d = p.inlay ? (p.level > 1 ? Math.max(0.6, depth * 0.6 ** (p.level - 1)) : depth) : null;
+      const mine = new Uint8Array(label.length);
+      for (let i = 0; i < mine.length; i++) if (cur[i] === id || (!p.inlay && done.has(cur[i]))) mine[i] = 1;
+      // O bloco pode ir, por dentro do modelo, além da caixa da mancha: uma grade grossa acha o tamanho certo
+      const boxOf = (pad) => ({
+        min: p.box.min.map((v, k) => Math.max(sceneBox.min[k] - 2, v - pad)),
+        max: p.box.max.map((v, k) => Math.min(sceneBox.max[k] + 2, v + pad)),
+      });
+      const stepOf = (b, nodes) => Math.cbrt(((b.max[0] - b.min[0]) * (b.max[1] - b.min[1]) * (b.max[2] - b.min[2])) / nodes);
+      let pad = p.inlay ? d + gap + 1.5 : conn?.enabled ? Math.max(4, conn.length / 2 + 3) : 4;
+      for (let round = 0; !p.inlay && round < 6; round++, pad *= 1.7) {
+        const b = boxOf(pad);
+        const c = separationField(tris, mine, b, Math.max(0.6, stepOf(b, 2e5)), around(b));
+        if (!touchesBorder(c, c.inside)) break;
+      }
+      const box = boxOf(pad + (p.inlay ? 0 : 1));
+      const step = p.inlay ? Math.min(d / 4, 0.35, Math.max(0.2, Math.sqrt(p.area) / 170)) : 0.35;
+      const field = separationField(tris, mine, box, Math.max(step, stepOf(box, p.inlay ? 1.5e6 : MAX_GRID)), {
+        ...around(box), shift: s, depth: d, owned: p.inlay ? null : (t) => !done.has(cur[t]), loops: p.inlay ? null : borderLoops(tris, corners, mine),
+      });
+      const it = { id, p, field, cut: toManifold(isoMesh(field, 0)) };
+      it.take = gap > 0 ? toManifold(isoMesh(field, -gap)) : it.cut;
+      items.push(it);
+    }
+    const one = items.length === 1;
+    const got = track(model.intersect(one ? items[0].cut : track(M.Manifold.union(items.map((x) => x.cut)))));
+    const taken = takes.slice();
+    for (const it of items) takes.push(it.take);
+    got.numTri();
+    for (const { id, p, field, cut } of items) {
+      const solid = dropCrumbs(near(one ? got : track(got.intersect(cut)), taken));
+      // Embutido passa a valer como parte de quem o recebe; bloco retirado não disputa mais espaço com ninguém
+      if (p.inlay) { for (let i = 0; i < cur.length; i++) if (cur[i] === id) cur[i] = p.host; } else done.add(id);
+      if (!solid.isEmpty()) pieces.push({ fil: region ? part.paint.fil[region[0]] : p.fil, solid, field, inlay: p.inlay });
+    }
+  }
+
+  // De qual peça é cada ponto: a primeira retirada que o contém; o que sobra é o corpo (-1)
+  progress(0.86, 'Colocando os pinos');
+  const owner = (x) => {
+    let within = false;
+    for (let i = 0; i < pieces.length; i++) {
+      const { F, min, dims, h, inside } = pieces[i].field;
+      const a = Math.round((x[0] - min[0]) / h), b = Math.round((x[1] - min[1]) / h), c = Math.round((x[2] - min[2]) / h);
+      if (a < 1 || b < 1 || c < 1 || a > dims[0] - 2 || b > dims[1] - 2 || c > dims[2] - 2) continue;
+      const n = (a * dims[1] + b) * dims[2] + c;
+      if (!inside[n]) return null;
+      within = true;
+      if (F[n] > 0) return i;
+    }
+    return within ? -1 : null;
+  };
+  const busy = (x) => bores.some((b) => {
+    const w = x.map((v, k) => v - b.p[k]), e = Math.max(-b.half, Math.min(b.half, dot(w, b.n)));
+    return Math.hypot(...w.map((v, k) => v - b.n[k] * e)) < b.r + 1;
+  });
+  pieces.forEach((it, i) => {
+    const faces = interfaces(it.field, (x, n, step) => {
+      if (owner(x.map((v, k) => v + n[k] * step)) !== i) return null;
+      const o = owner(x.map((v, k) => v - n[k] * step));
+      return o === i ? null : o;
+    });
+    for (const f of faces) {
+      if (f.area < 2) continue;
+      if (f.blocked > 0.1) notes.tight++;
+      const other = pieces[f.partner];
+      if (it.inlay || other?.inlay || !conn?.enabled || f.area < 12) continue;
+      const r = piecePins(it.solid, f, conn, (q, R, half) => holeFits(owner, busy, i, f.partner, q, f.dir, R, half));
+      it.solid = r.solid;
+      if (r.holes.length) {
+        if (other) other.solid = track(other.solid.subtract(r.holes.length > 1 ? track(M.Manifold.union(r.holes)) : r.holes[0]));
+        else takes.push(...r.holes);
+      }
+      bores.push(...r.bores); pins.push(...r.pins); pinCount += r.count;
+      if (!r.count) notes.noPin++;
+    }
+  });
+  progress(0.9, 'Recortando o corpo');
+  const body = dropCrumbs(near(model, takes));
+  return { pieces, body, baseFil: region ? part.filament : patches[base].fil, pins: pinParts(pins, sceneBox), pinCount, absorbed, notes };
+}
+
+/** Separa os pedaços soltos e joga fora farelos (menos de 0,2 mm³ ou película mais fina que 0,05 mm). */
+function solidPieces(m) {
+  if (m.isEmpty()) return [];
+  const comps = m.decompose().map(track);
+  return comps.filter((c) => { const v = c.volume(); return v > 0.2 && (2 * v) / c.surfaceArea() > 0.05; });
+}
+function dropCrumbs(m) {
+  if (m.isEmpty()) return m;
+  const comps = m.decompose().map(track);
+  if (comps.length < 2) return m;
+  const keep = comps.filter((c) => { const v = c.volume(); return v > 0.2 && (2 * v) / c.surfaceArea() > 0.05; });
+  if (keep.length === comps.length || !keep.length) return m;
+  return keep.length === 1 ? keep[0] : track(M.Manifold.union(keep));
+}
+
+/**
+ * Pinos na divisa entre dois blocos, todos paralelos à direção de montagem. Procura do ponto mais fundo para fora e,
+ * se o pino escolhido não couber, tenta mais finos (até 2,5 mm). `fits(centro, raio, meio comprimento)` confere em 3D se
+ * o furo com a parede fica dentro do material das duas peças.
+ */
+function piecePins(solid, f, conn, fits) {
+  const shape = conn.shape || 'cyl', tol = conn.tolerance;
+  const fixed = conn.mode === 'fixed' || shape === 'pyr';
+  const skin = Math.min(conn.wall, 1);
+  const out = { solid, count: 0, pins: [], holes: [], bores: [] };
+  const fr = basis(f.dir);
+  const cands = f.pts.filter((q) => dot(q.n, f.dir) > 0.75).slice(0, 4000);
+  if (!cands.length || cands[0].c < circumR(shape, 1.25 + tol) + skin) return out;
+  for (const k of [1, 0.8, 0.6, 0.4]) {
+    const dia = Math.max(2.5, conn.diameter * k), half = Math.max(3, (conn.length / 2) * k);
+    const R = circumR(shape, dia / 2 + tol);
+    const spots = [];
+    let tries = 0;
+    for (const q of cands) {
+      if (q.c < R + skin || tries >= 4000 || spots.length >= (f.area > 250 ? 2 : 1)) break;
+      if (spots.some((s) => Math.hypot(...[0, 1, 2].map((i) => s[i] - q.p[i])) < Math.max(dia * 2.5, Math.sqrt(f.area) * 0.4))) continue;
+      tries++;
+      if (!fits(q.p, R + skin, half + tol * 2 + skin)) continue;
+      spots.push(q.p);
+    }
+    if (!spots.length) { if (dia <= 2.5) break; continue; }
+    for (const p of spots) {
+      if (fixed) {
+        out.solid = track(out.solid.add(halfAlong(fr, p, shape, dia / 2, half, -1, 1)));
+        out.holes.push(halfAlong(fr, p, shape, dia / 2 + tol, half + tol * 2, -1, 1));
+      } else {
+        const hole = connectorAlong(fr, p, shape, dia / 2 + tol, half + tol * 2);
+        out.solid = track(out.solid.subtract(hole));
+        out.holes.push(hole);
+        out.pins.push(halfConnector(shape, dia / 2, half * 2));
+      }
+      out.bores.push({ p, n: f.dir, r: R, half: half + tol * 2 });
+      out.count++;
+    }
+    break;
+  }
+  return out;
+}
+
+/** Resultado do método de produção no formato do colorsplit. */
+function splitForPrint(part, opts, progress) {
+  const r = splitPieces(part, opts, progress);
+  const list = [];
+  let small = 0;
+  const add = (man, fil, extra = {}) => {
+    for (const c of solidPieces(man)) {
+      const b = c.boundingBox();
+      const s = [0, 1, 2].map((k) => b.max[k] - b.min[k]).sort((x, y) => x - y);
+      if (s[1] < 2.5 || s[0] < 0.6) small++;
+      list.push({ ...fromManifold(c), filament: fil, paint: null, ...extra });
+    }
+  };
+  if (opts.region) {
+    if (!r.pieces.length) throw new Error('A região escolhida não forma uma peça (pintura fora da superfície?).');
+    const drop = new Uint8Array(part.paint.fil.length);
+    for (const i of opts.region) drop[i] = 1;
+    const keep = [];
+    for (let i = 0; i < drop.length; i++) if (!drop[i]) keep.push(i);
+    const paint = { tris: new Float32Array(keep.length * 9), fil: new Uint8Array(keep.length) };
+    keep.forEach((i, k) => { paint.tris.set(part.paint.tris.subarray(i * 9, i * 9 + 9), k * 9); paint.fil[k] = part.paint.fil[i]; });
+    const parts = [{ ...fromManifold(r.body), paint, suffix: 'resto' }];
+    add(r.pieces[0].solid, r.pieces[0].fil, { suffix: `região cor ${r.pieces[0].fil}` });
+    parts.push(...list, ...r.pins);
+    return { parts, ignored: [], pins: r.pinCount, notFlat: r.notes.noPin, small, tight: r.notes.tight };
+  }
+  add(r.body, r.baseFil);
+  for (const p of r.pieces) add(p.solid, p.fil);
+  const total = new Map(), seen = new Map();
+  for (const x of list) total.set(x.filament, (total.get(x.filament) || 0) + 1);
+  for (const x of list) {
+    const k = (seen.get(x.filament) || 0) + 1;
+    seen.set(x.filament, k);
+    x.suffix = `cor ${x.filament}${total.get(x.filament) > 1 ? `-${k}` : ''}`;
+  }
+  return { parts: [...list, ...r.pins], ignored: new Array(r.absorbed).fill({}), pins: r.pinCount, notFlat: r.notes.noPin, small, tight: r.notes.tight };
 }

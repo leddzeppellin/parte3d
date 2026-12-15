@@ -10,7 +10,7 @@ const APP = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'src/main.js', 'src/state.js', 'src/viewer.js', 'src/printers.js',
   'src/io/load.js', 'src/io/threemf.js', 'src/io/paint.js', 'src/io/painttree.js', 'src/io/export.js',
-  'src/geo/worker.js', 'src/geo/client.js', 'src/geo/mesh.js', 'src/geo/transform.js', 'src/geo/painttools.js',
+  'src/geo/worker.js', 'src/geo/client.js', 'src/geo/mesh.js', 'src/geo/transform.js', 'src/geo/painttools.js', 'src/geo/colorparts.js',
   'src/geo/assemble.js', 'src/geo/curvecut.js', 'src/geo/cutplane.js', 'src/geo/font.js',
 ];
 const CDN = [
