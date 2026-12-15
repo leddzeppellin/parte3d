@@ -9,7 +9,7 @@ import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
-import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane } from '../src/geo/cutplane.js';
+import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
 import { pickWithGroup, groupParts, groupIds, makePart } from '../src/state.js';
 
@@ -963,6 +963,13 @@ test('grupos: clicar numa peça seleciona o grupo; agrupar numera e desagrupar s
   parts = groupParts(parts, [2], false);
   assert(groupIds(parts, 3).join() === '3' && groupIds(parts, 2).join() === '2', 'desagrupar');
   assert(makePart({ positions: new Float32Array(9), indices: new Uint32Array(3), group: 5 }).group === 5, 'makePart guarda o grupo');
+});
+
+test('animação do corte: cada peça se afasta para o seu lado do plano (ou da original, na curva)', () => {
+  const d = splitDirections([[0, 0, -5], [0, 3, 7], [1, 1, 0]], [0, 0, 0], [0, 0, 2]);
+  assert(d[0].join() === '0,0,-1' && d[1].join() === '0,0,1' && d[2].join() === '0,0,0', 'plano ' + JSON.stringify(d));
+  const c = splitDirections([[3, 4, 0], [0, 0, 0]], [0, 0, 0]);
+  assert(near(c[0][0], 0.6) && near(c[0][1], 0.8) && c[1].join() === '0,0,0', 'curva ' + JSON.stringify(c));
 });
 
 // --- Execução ----------------------------------------------------------------------

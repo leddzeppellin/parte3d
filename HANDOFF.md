@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.5.0)
 
-**Funciona e está testado** (62 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (63 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -28,6 +28,10 @@
   seleção cair na grade (Alt solta), arredonda a posição da seta do plano de corte e desenha a mesa nesse passo, a partir
   do centro. Mover é rígido: a posição de montagem (`home`) continua valendo. Conferido no exemplo: canto (−100, −35) →
   (−70, −30) com grade de 10 mm.
+- **Animação do corte (C8):** depois do corte manual ou por curva, as partes (menos pinos soltos) se afastam e voltam
+  em 1 s (seno de 0 a π), só na tela: no corte por plano, cada uma para o seu lado da normal; na curva, na direção do
+  seu centro (`splitDirections` em `cutplane.js`, `Viewer.animateApart`). Distância = 12% da diagonal da peça (5 a
+  40 mm). Caixa "Animar o corte" no painel Corte manual. Conferido no exemplo: metades a ±25,8 mm no meio, 0 no fim.
 - **Grupos de peças (C7):** "Agrupar" (2 ou mais selecionadas) dá um número de grupo (`part.group`, G1, G2... na
   lista); clicar numa peça do grupo seleciona o grupo todo (Ctrl liga/desliga o grupo inteiro), então arrastar move
   todas juntas. "Desagrupar" tira as selecionadas. A malha não muda (a peça é copiada com o grupo, mesmo id).
@@ -157,7 +161,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - Uma peça de cor com várias manchas soltas é deitada como um bloco só (não separa as manchas antes).
 - Só a primeira mesa é desenhada na tela; as mesas por cor ficam à direita, sem grade (igual a "Organizar").
 - C1: as alças não giram junto com a vista explodida; a seção amarela é desenhada por cima de tudo (some enquanto o
-  plano se move). Animação do corte (o split3mf mostra as metades se afastando) ainda não. Pinos escolhidos valem só
+  plano se move). Pinos escolhidos valem só
   para a peça em que foram clicados e somem ao trocar a seleção. Em peça muito grande a seção leva ~1 a 2 s.
 - C2: o corte por curva não põe pinos nem grava o número da junta (a face é curva). As pontas da curva seguem a direção
   do último trecho: numa curva que termina inclinada, o prolongamento sai inclinado (a parede azul mostra onde vai).
@@ -181,7 +185,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
 1. Pendentes da Fase B: feitos (número da peça na tela, área de contato do encaixe, pinos em manchas curvas).
-2. Restos da Fase C (em andamento, um commit cada): grade de encaixe ✅; grupos de peças ✅; animação do corte; esboço numa face escolhida.
+2. Restos da Fase C (em andamento, um commit cada): grade de encaixe ✅; grupos de peças ✅; animação do corte ✅; esboço numa face escolhida.
 3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -207,6 +211,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C8: animação do corte (as partes se afastam ao longo da normal e voltam; também no corte por curva). 63 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C7: grupos de peças (agrupar/desagrupar; clique seleciona o grupo; `pickWithGroup`, `groupParts` em `state.js`). 62 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C6: arrastar peças selecionadas na mesa com grade de encaixe (1 a 10 mm; também na seta do corte; grade da mesa no passo). 61 testes. B9 conferido na VPS (60/60).
 - 2026-12-14 · PC Usuario-PC (Windows) · B9: pinos em manchas curvas no dividir por cor (`curvedPins`, normal local e flecha); descarta lascas de volume zero (`dropSlivers`). 60 testes. B7 e B8 conferidos na VPS.

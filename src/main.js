@@ -10,7 +10,7 @@ import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePa
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
-import { planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
+import { splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.5.0';
 
@@ -286,6 +286,21 @@ $('show-labels').addEventListener('change', (e) => {
 });
 
 /** Troca as peças `olds` pelas `news`, na mesma posição da lista. */
+/**
+ * Animação do corte: as peças novas (menos pinos soltos) se afastam da posição da original e voltam.
+ * `normal` = corte por plano (afasta ao longo dela); sem normal, cada uma vai na direção do seu centro.
+ */
+function animateSplit(original, news, normal = null) {
+  if (!$('cut-anim').checked || news.length < 2) return;
+  const ob = bbox(original.positions);
+  const origin = ob.min.map((v, k) => (v + ob.max[k]) / 2);
+  const parts = news.filter((p) => !p.name.includes('pino'));
+  const centers = parts.map((p) => { const b = bbox(p.positions); return b.min.map((v, k) => (v + b.max[k]) / 2); });
+  const dist = Math.min(40, Math.max(5, Math.hypot(...ob.size) * 0.12));
+  const dirs = splitDirections(centers, origin, normal);
+  viewer.animateApart(parts.map((p, i) => [p.id, dirs[i].map((v) => v * dist)]), 1000);
+}
+
 function replaceParts(olds, news, extra = {}) {
   const oldIds = new Set(olds.map((p) => p.id));
   const out = [];
@@ -759,7 +774,9 @@ $('btn-cut').addEventListener('click', () => {
     }
     const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
     cutPins = [];
-    replaceParts([info.part], r.parts.map((x) => toPart(x, info.part)), { nextJoint: state.nextJoint + r.joints });
+    const cutParts = r.parts.map((x) => toPart(x, info.part));
+    replaceParts([info.part], cutParts, { nextJoint: state.nextJoint + r.joints });
+    animateSplit(info.part, cutParts, info.normal);
     const notes = [];
     if (conn.enabled) notes.push(r.pins ? `${r.pins} pino(s)` : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
@@ -913,6 +930,7 @@ $('btn-curve-cut').addEventListener('click', () => {
     curve = null;
     showCurve();
     replaceParts([part], news);
+    animateSplit(part, news);
     status(`Corte pela curva: 2 peças (${r.volumes.map((v) => (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })).join(' e ')} cm³).`);
   });
 });

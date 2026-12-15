@@ -50,6 +50,7 @@ export class Viewer {
     this.dragIds = new Set();
     this.dragOffset = new THREE.Vector3();
     this.gridStep = 10;
+    this.anim = null; // animação do corte: { start, ms, offsets: Map(id -> Vector3) }
     // Números das peças (etiquetas HTML por cima da tela, iguais aos da lista)
     this.labelLayer = document.createElement('div');
     this.labelLayer.className = 'part-labels';
@@ -74,6 +75,7 @@ export class Viewer {
     const loop = () => {
       if (this.disposed) return;
       this.controls.update();
+      if (this.anim) this.applyExplode();
       this.renderer.render(this.scene, this.camera);
       this.updateLabels();
       requestAnimationFrame(loop);
@@ -249,6 +251,18 @@ export class Viewer {
       entry.group.position.copy(entry.center).sub(this.sceneCenter).multiplyScalar(this.explode);
       if (this.dragIds.has(id)) entry.group.position.add(this.dragOffset);
     }
+    if (this.anim) {
+      // Sai e volta: seno de 0 a π (no meio do tempo, as peças estão no ponto mais afastado)
+      const t = (performance.now() - this.anim.start) / this.anim.ms;
+      const k = t >= 1 ? 0 : Math.sin(Math.PI * Math.max(0, t));
+      for (const [id, off] of this.anim.offsets) this.cache.get(id)?.group.position.addScaledVector(off, k);
+      if (t >= 1) this.anim = null;
+    }
+  }
+
+  /** Animação do corte: cada peça `id` se afasta `off` (mm, xyz) e volta, em `ms` milissegundos. */
+  animateApart(offsets, ms = 1000) {
+    this.anim = { start: performance.now(), ms, offsets: new Map([...offsets].map(([id, v]) => [id, new THREE.Vector3(...v)])) };
   }
 
   /** Passo da grade desenhada na mesa (mm; 0 = 10 mm, sem encaixe). */

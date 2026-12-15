@@ -43,7 +43,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela (lista e 3D) | v0.4 / v0.5.x |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | ✅ montar de volta, encostar faces clicando, soldar | v0.5 |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
-| Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |
+| Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar) e animação do corte | v0.5 |
 | Corte por curva desenhada / por esboço | ✅ curva desenhada (aberta ou fechada, na direção do olhar) e esboço | v0.5 |
 | Bordas: arredondar / chanfrar (mm) | ✅ todas as bordas externas, até 20 mil triângulos (Minkowski) | v0.5 |
 | Texto 3D (alto ou baixo relevo, altura e profundidade) | ✅ clicando na peça; também como peça separada | v0.5 |

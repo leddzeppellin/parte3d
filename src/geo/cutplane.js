@@ -76,3 +76,21 @@ export function projectToPlane(p, normal, offset) {
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return a.map((v) => v / l); };
+
+/**
+ * Animação do corte: para onde cada peça nova se afasta. Com `normal` (corte por plano), cada peça vai para o lado do
+ * plano em que está o seu centro (±normal); sem normal (curva), na direção centro da peça − centro da original.
+ * Peças sem direção clara (centro em cima do plano ou da origem) ficam paradas ([0, 0, 0]).
+ */
+export function splitDirections(centers, origin, normal = null) {
+  return centers.map((c) => {
+    const d = [c[0] - origin[0], c[1] - origin[1], c[2] - origin[2]];
+    if (normal) {
+      const l = Math.hypot(...normal) || 1;
+      const s = (d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) / l;
+      return Math.abs(s) < 1e-6 ? [0, 0, 0] : normal.map((v) => (Math.sign(s) * v) / l);
+    }
+    const l = Math.hypot(...d);
+    return l < 1e-6 ? [0, 0, 0] : d.map((v) => v / l);
+  });
+}

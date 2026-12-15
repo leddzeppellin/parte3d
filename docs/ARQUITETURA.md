@@ -120,6 +120,11 @@ ponto clicado; a tela só desloca os grupos (`previewDrag`, somado à vista expl
 `movePart` e `commit()`. A grade age no canto mínimo X/Y da seleção (`snapDelta`), em múltiplos do passo a partir do
 centro da mesa (o mesmo das linhas desenhadas, `gridLines`).
 
+## Animação do corte (`Viewer.animateApart`)
+`anim = { start, ms, offsets }`; enquanto existe, o laço de desenho chama `applyExplode`, que soma a cada grupo
+`offset · sin(π·t)` (t de 0 a 1) por cima da vista explodida e do arraste; em t ≥ 1 a animação some. As direções vêm de
+`splitDirections` (lado do plano pelo centro da peça, ou direção centro − centro da original no corte por curva).
+
 ## Grupos (`src/state.js`)
 `part.group` é um número (ou null). `pickWithGroup` troca o clique numa peça pelo grupo inteiro; `groupParts` copia as
 peças com o grupo novo (maior número em uso + 1) ou sem grupo, mantendo o id (a tela não remonta a malha).
