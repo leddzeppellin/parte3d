@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { bbox } from './geo/mesh.js';
-import { gridLines } from './geo/transform.js';
+import { gridLines, plateCenter } from './geo/transform.js';
 
 // Raio acelerado (BVH): acertar a peça com o mouse fica rápido mesmo com milhões de triângulos
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -50,6 +50,8 @@ export class Viewer {
     this.dragIds = new Set();
     this.dragOffset = new THREE.Vector3();
     this.gridStep = 10;
+    this.plateCount = 1; // mesas desenhadas (grade de plateCenter)
+    this.activePlate = -1; // mesa em destaque (-1 = todas)
     this.anim = null; // animação do corte: { start, ms, offsets: Map(id -> Vector3) }
     // Números das peças (etiquetas HTML por cima da tela, iguais aos da lista)
     this.labelLayer = document.createElement('div');
@@ -91,33 +93,94 @@ export class Viewer {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Desenha a mesa e o volume de impressão, centrados na origem. */
+  /**
+   * Desenha as mesas (grade de plateCenter: a mesa 0 centrada na origem), cada uma com seu número e a grade de
+   * encaixe. A mesa ativa fica mais clara e com o volume de impressão; sem mesa ativa, todas mostram o volume.
+   */
   setBed([x, y, z]) {
     this.bed = [x, y, z];
+    this.bedGroup.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
     this.bedGroup.clear();
-    const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(x, y),
-      new THREE.MeshStandardMaterial({ color: 0x2a2e37, roughness: 0.95 }),
-    );
-    plate.position.z = -0.05;
-    this.bedGroup.add(plate);
-    // Grade no passo da grade de encaixe (10 mm sem encaixe), linhas a partir do centro da mesa
     const step = this.gridStep > 0 ? this.gridStep : 10;
+    // Linhas da grade (iguais em toda mesa; cada mesa usa uma cópia deslocada)
     const pos = [];
     const strong = [];
     for (const gx of gridLines(x / 2, step)) (Math.abs(gx) < 1e-9 ? strong : pos).push(gx, -y / 2, 0, gx, y / 2, 0);
     for (const gy of gridLines(y / 2, step)) (Math.abs(gy) < 1e-9 ? strong : pos).push(-x / 2, gy, 0, x / 2, gy, 0);
-    for (const [arr, color] of [[pos, 0x343945], [strong, 0x4a5060]]) {
+    const lines = [[pos, 0x343945], [strong, 0x4a5060]].map(([arr, color]) => {
       const lg = new THREE.BufferGeometry();
       lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3));
-      this.bedGroup.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color })));
+      return [lg, new THREE.LineBasicMaterial({ color })];
+    });
+    const plateGeo = new THREE.PlaneGeometry(x, y);
+    const boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(x, y, z));
+    const n = Math.max(1, this.plateCount);
+    const many = n > 1;
+    for (let k = 0; k < n; k++) {
+      const [cx, cy] = plateCenter(k, this.bed);
+      const active = this.activePlate === k;
+      const g = new THREE.Group();
+      g.position.set(cx, cy, 0);
+      const plate = new THREE.Mesh(plateGeo, new THREE.MeshStandardMaterial({ color: active ? 0x343a46 : 0x2a2e37, roughness: 0.95 }));
+      plate.position.z = -0.05;
+      plate.userData.plate = k;
+      g.add(plate);
+      for (const [lg, mat] of lines) g.add(new THREE.LineSegments(lg, mat));
+      if (active || this.activePlate < 0) {
+        const box = new THREE.LineSegments(boxGeo, new THREE.LineBasicMaterial({
+          color: active ? 0xf28c28 : 0x5b6475, transparent: true, opacity: active ? 0.7 : 0.55,
+        }));
+        box.position.z = z / 2;
+        g.add(box);
+      }
+      if (many) g.add(this.plateNumber(k + 1, x, y, active));
+      this.bedGroup.add(g);
     }
-    const box = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(x, y, z)),
-      new THREE.LineBasicMaterial({ color: 0x5b6475, transparent: true, opacity: 0.55 }),
-    );
-    box.position.z = z / 2;
-    this.bedGroup.add(box);
+  }
+
+  /** Número grande deitado no canto de trás à direita da mesa (o último a receber peças ao organizar). */
+  plateNumber(num, x, y, active) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = active ? 'rgba(242,140,40,0.9)' : 'rgba(255,255,255,0.35)';
+    ctx.font = 'bold 96px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), 64, 70);
+    const tex = new THREE.CanvasTexture(c);
+    const size = Math.min(x, y) * 0.22;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.position.set(x / 2 - size * 0.6, y / 2 - size * 0.6, 0.02);
+    m.userData.plateNumber = num;
+    return m;
+  }
+
+  /** Quantas mesas desenhar e qual destacar (-1 = nenhuma: vista de todas). */
+  setPlates(count, active = -1) {
+    if (count === this.plateCount && active === this.activePlate) return;
+    this.plateCount = Math.max(1, count);
+    this.activePlate = active;
+    if (this.bed) this.setBed(this.bed);
+  }
+
+  /** Enquadra a mesa `k` inteira. */
+  framePlate(k) {
+    const [cx, cy] = plateCenter(k, this.bed);
+    const [x, y, z] = this.bed;
+    this.frameBox([cx - x / 2, cy - y / 2, 0], [cx + x / 2, cy + y / 2, z * 0.4]);
+  }
+
+  /** Enquadra todas as mesas desenhadas. */
+  frameAllPlates() {
+    const min = [Infinity, Infinity, 0], max = [-Infinity, -Infinity, this.bed[2] * 0.4];
+    for (let k = 0; k < this.plateCount; k++) {
+      const [cx, cy] = plateCenter(k, this.bed);
+      min[0] = Math.min(min[0], cx - this.bed[0] / 2); max[0] = Math.max(max[0], cx + this.bed[0] / 2);
+      min[1] = Math.min(min[1], cy - this.bed[1] / 2); max[1] = Math.max(max[1], cy + this.bed[1] / 2);
+    }
+    // Quase de cima (como uma planta), para ver todas as mesas e seus números de uma vez
+    this.frameBox(min, max, [0, -0.45, 1], 1.15);
   }
 
   buildPart(part) {
@@ -324,10 +387,19 @@ export class Viewer {
         for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], b.min[k]); max[k] = Math.max(max[k], b.max[k]); }
       }
     }
+    this.frameBox(min, max);
+  }
+
+  /** Enquadra a caixa min..max; `dir` é a direção da câmera a partir do centro, `dist` multiplica a distância. */
+  frameBox(min, max, dir = [0.75, -1.25, 0.9], dist = 1.1) {
     const center = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
     const radius = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 50);
     this.controls.target.copy(center);
-    this.camera.position.copy(center).add(new THREE.Vector3(0.75, -1.25, 0.9).multiplyScalar(radius * 1.1));
+    // Distância pelo menor ângulo de visão (vista mais alta que larga: a largura é que limita)
+    const aspect = this.camera.aspect || 1;
+    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * Math.min(1, aspect));
+    const d = (radius * dist * 0.62) / Math.tan(half) * (aspect < 1 ? 1.25 : 1);
+    this.camera.position.copy(center).add(new THREE.Vector3(...dir).normalize().multiplyScalar(d));
     this.camera.updateProjectionMatrix();
   }
 

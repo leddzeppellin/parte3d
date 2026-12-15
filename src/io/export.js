@@ -1,6 +1,7 @@
 // Exportação: STL binário (soltos em .zip) e 3MF com todas as peças distribuídas na mesa.
 import { zipSync, strToU8 } from 'fflate';
 import { bbox } from '../geo/mesh.js';
+import { plateCenter, plateIndexAt } from '../geo/transform.js';
 import { paintStrings } from './painttree.js';
 
 export function download(name, data, mime) {
@@ -133,20 +134,21 @@ ${items}</build>
 // --- 3MF no formato do Bambu Studio / OrcaSlicer ----------------------------------
 
 /**
- * Mesa de cada peça. Se as peças já estão dentro das mesas da cena (mesa k em
- * X = k·(largura + 20) − largura/2, como deixam "Organizar" e "Dividir por cor"), mantém essas
- * mesas e posições; senão distribui de novo (layoutOnBeds) na área útil (mesa menos a margem).
+ * Mesa de cada peça. Se as peças já estão dentro das mesas da cena (grade de plateCenter, como deixam
+ * "Organizar", "Dividir por cor" e o arrastar), mantém essas mesas e posições; senão distribui de novo (layoutOnBeds) na área útil (mesa menos a margem).
  * Devolve [{ plate, dx, dy, dz }] com o deslocamento até as coordenadas da mesa (origem no canto).
  */
 export function platePlacements(parts, bed, margin = 0) {
-  const stride = bed[0] + 20, tol = 1e-3;
+  const tol = 1e-3;
   const boxes = parts.map((p) => bbox(p.positions));
   const scene = boxes.map((b) => {
-    const k = Math.floor((b.min[0] + bed[0] / 2 + tol) / stride);
-    const x0 = k * stride - bed[0] / 2;
-    const fits = k >= 0 && b.min[0] >= x0 - tol && b.max[0] <= x0 + bed[0] + tol
-      && b.min[1] >= -bed[1] / 2 - tol && b.max[1] <= bed[1] / 2 + tol;
-    return fits ? { plate: k, dx: -x0, dy: bed[1] / 2, dz: -b.min[2] } : null;
+    const k = plateIndexAt((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, bed);
+    if (k < 0) return null;
+    const [cx, cy] = plateCenter(k, bed);
+    const x0 = cx - bed[0] / 2, y0 = cy - bed[1] / 2;
+    const fits = b.min[0] >= x0 - tol && b.max[0] <= x0 + bed[0] + tol
+      && b.min[1] >= y0 - tol && b.max[1] <= y0 + bed[1] + tol;
+    return fits ? { plate: k, dx: -x0, dy: -y0, dz: -b.min[2] } : null;
   });
   if (scene.every(Boolean)) {
     // Peças da mesma mesa descem juntas (pela mais baixa), para não desmontar um conjunto montado

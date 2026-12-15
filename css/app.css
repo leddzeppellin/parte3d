@@ -144,3 +144,16 @@ details.sub > * + * { margin-top: 6px; }
 [hidden] { display: none !important; }
 .sub-title { margin: 12px 0 4px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-weight: 600; font-size: 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+/* Abas de mesa, embaixo da vista */
+.plate-tabs { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; flex-wrap: wrap;
+  justify-content: center; gap: 4px; width: max-content; max-width: calc(100% - 20px); padding: 4px; background: rgba(21, 23, 28, .82);
+  border: 1px solid var(--line); border-radius: 10px; }
+.plate-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px;
+  border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.plate-tab:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+.plate-tab.on { background: #3a2a18; border-color: var(--accent); color: #ffd2a6; }
+.plate-tab .n { font-size: 10px; min-width: 1.4em; padding: 0 4px; border-radius: 6px; background: rgba(255, 255, 255, .1); text-align: center; }
+.plate-tab .x { margin-left: -2px; padding: 0 3px; border-radius: 4px; opacity: .7; }
+.plate-tab .x:hover { background: rgba(255, 80, 80, .3); opacity: 1; }
+.plate-tab.add { font-weight: 700; font-size: 14px; padding: 3px 10px; }

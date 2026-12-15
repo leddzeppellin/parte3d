@@ -120,6 +120,15 @@ ponto clicado; a tela só desloca os grupos (`previewDrag`, somado à vista expl
 `movePart` e `commit()`. A grade age no canto mínimo X/Y da seleção (`snapDelta`), em múltiplos do passo a partir do
 centro da mesa (o mesmo das linhas desenhadas, `gridLines`).
 
+## Mesas da cena (`plateCenter`, `plateIndexAt`, `plateOf`)
+As mesas ficam numa grade de `PLATE_COLS` = 2 colunas com `PLATE_GAP` = 20 mm: centro da mesa k em
+(col·(largura+20), −linha·(profundidade+20)), col = k mod 2, linha = ⌊k/2⌋. Uma peça pertence à mesa onde está o centro
+da sua caixa (`plateOf`; −1 fora da grade). `arrangeOnBed(..., firstPlate)` começa na mesa escolhida e continua nas
+seguintes; `platesUsed` = maior mesa com peça + 1. Na vista, `setPlates(n, ativa)` redesenha n mesas (número em
+textura de canvas, volume de impressão laranja na ativa); `framePlate`/`frameAllPlates` enquadram. As abas
+(`renderPlates` em `main.js`, a cada `onChange`) mostram max(mesas usadas, mesas criadas com "+", ativa + 1).
+Ao abrir um 3MF com `part.plate` (Bambu/Orca), `placeOnPlates` centraliza cada mesa do arquivo na mesa de mesmo número.
+
 ## Esboço numa face (`faceCamera`)
 O clique dá ponto e normal (locais da peça); a câmera vai para ponto + normal · distância olhando para o ponto, e a curva
 usa `dir = −normal` e `center = ponto`, então `rayPlane` põe os pontos no plano da face. No "tirar", a normal mandada ao
@@ -176,7 +185,7 @@ O `PaintEditor` edita a camada `paint` em arrays que crescem, sem refazer a peç
 Cada peça nova passa pela operação `layflat` do worker (maior face do fecho convexo) e por
 `applyAroundCenter(alignDownMatrix(normal))`. Depois `arrangeByFilament` (`src/geo/transform.js`) chama
 `arrangeOnBed` uma vez por filamento, a partir da mesa `platesUsed(outras peças)`, para não cair em cima do que
-já está na cena. A mesa k começa em X = k·(largura + 20) − largura/2. Na região clicada, o resto fica no lugar e as
+já está na cena. A mesa k tem centro `plateCenter(k)` (veja "Mesas da cena"). Na região clicada, o resto fica no lugar e as
 regiões separadas antes são reorganizadas junto com a nova (dividem a mesa da cor). "Dividir no lugar" pula tudo.
 
 ### Encaixe entre peças de cor (`shellSplit` no worker)
@@ -206,7 +215,7 @@ onde faces de peças diferentes coincidiam) são descartados. A cor de maior ár
 - `Metadata/model_settings.config`: nome e `extruder` por objeto e parte; `<plate>` com os `model_instance`.
 - `Metadata/project_settings.config`: só `filament_colour`, `filament_type` e `printable_area`/`printable_height`
   (sem o tamanho da mesa o Orca usa 200 mm e empurra as peças).
-- Mesas: se todas as peças estão dentro das mesas da cena (mesa k em X = k·(largura+20) − largura/2), cada mesa
+- Mesas: se todas as peças estão dentro das mesas da cena (grade de `plateCenter`, pelo centro da caixa), cada mesa
   da cena vira uma mesa do projeto, na mesma posição; senão `layoutOnBeds` distribui de novo na área útil.
   No Bambu/Orca a mesa i fica numa grade de ceil(√n) colunas, origem (col·1,2·largura, −linha·1,2·profundidade).
 - Pintura (`painttree.js`): para cada triângulo da malha, os triângulos pintados no mesmo plano que se sobrepõem

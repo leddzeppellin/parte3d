@@ -3,9 +3,9 @@ import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
 import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
-import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines } from '../src/geo/transform.js';
+import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
-import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
+import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
@@ -526,12 +526,12 @@ test('depois de dividir: peça em pé é deitada e cada cor vai para a sua mesa'
   const a = arrangeByFilament(flat, bed, 5, first);
   assert(a.plates === 2 && a.byFilament.map((g) => g.filament).join() === '1,2', 'mesas ' + JSON.stringify(a.byFilament));
   const boxes = a.parts.map((p) => bbox(p.positions));
-  const plateOf = (b) => Math.floor((b.min[0] + bed[0] / 2) / (bed[0] + 20));
   boxes.forEach((b, i) => {
+    const k = plateOf(a.parts[i], bed);
     assert(near(b.min[2], 0, 1e-4), `peça ${i} fora da mesa em Z: ${b.min[2]}`);
-    assert(plateOf(b) === first + (flat[i].filament - 1), `peça ${i} (F${flat[i].filament}) na mesa ${plateOf(b)}`);
-    const x0 = plateOf(b) * (bed[0] + 20) - bed[0] / 2;
-    assert(b.min[0] >= x0 - 1e-4 && b.max[0] <= x0 + bed[0] + 1e-4 && b.min[1] >= -50 - 1e-4 && b.max[1] <= 50 + 1e-4, `peça ${i} sai da mesa`);
+    assert(k === first + (flat[i].filament - 1), `peça ${i} (F${flat[i].filament}) na mesa ${k}`);
+    const [cx, cy] = plateCenter(k, bed);
+    assert(b.min[0] >= cx - 50 - 1e-4 && b.max[0] <= cx + 50 + 1e-4 && b.min[1] >= cy - 50 - 1e-4 && b.max[1] <= cy + 50 + 1e-4, `peça ${i} sai da mesa`);
   });
   // As duas peças da cor 2 não se sobrepõem
   const [p, q] = [boxes[1], boxes[2]];
@@ -1030,6 +1030,38 @@ test('app instalável: manifesto, ícones e todos os arquivos que o service work
   // As bibliotecas do CDN têm as mesmas versões do importmap dos testes
   const cdn = list('CDN');
   for (const u of ['three@0.170.0', 'manifold-3d@4.0.0', 'fflate@0.8.2', 'three-mesh-bvh@0.8.3']) assert(cdn.some((x) => x.includes(u)), 'CDN sem ' + u);
+});
+
+test('Mesas em grade de 2 colunas: centro, mesa de um ponto, organizar e exportar mantendo a mesa', () => {
+  const bed = [100, 80, 100];
+  // Mesa 0 na origem, 1 à direita, 2 embaixo da 0, 3 embaixo da 1 (vão de 20 mm)
+  const c = [0, 1, 2, 3].map((k) => plateCenter(k, bed));
+  assert(JSON.stringify(c) === JSON.stringify([[0, 0], [120, 0], [0, -100], [120, -100]]), 'centros ' + JSON.stringify(c));
+  assert(plateIndexAt(0, 0, bed) === 0 && plateIndexAt(125, 5, bed) === 1 && plateIndexAt(-10, -95, bed) === 2
+    && plateIndexAt(110, -130, bed) === 3, 'mesa de um ponto');
+  assert(plateIndexAt(-100, 0, bed) === -1 && plateIndexAt(240, 0, bed) === -1 && plateIndexAt(0, 100, bed) === -1, 'fora da grade');
+  // 5 cubos de 45 mm: 2 por mesa (fileira de 100 mm), começando na mesa 1 -> mesas 1, 2 e 3
+  const cubes = [0, 1, 2, 3, 4].map(() => cube(45));
+  const r = arrangeOnBed(cubes, bed, 3, true, 1);
+  assert(r.plates === 3, 'mesas ' + r.plates);
+  const ks = r.parts.map((p) => plateOf(p, bed)).sort().join();
+  assert(ks === '1,1,2,2,3', 'mesas das peças ' + ks);
+  r.parts.forEach((p, i) => {
+    const b = bbox(p.positions);
+    const [cx, cy] = plateCenter(plateOf(p, bed), bed);
+    assert(b.min[0] >= cx - 50 - 1e-4 && b.max[0] <= cx + 50 + 1e-4 && b.min[1] >= cy - 40 - 1e-4 && b.max[1] <= cy + 40 + 1e-4, `peça ${i} sai da mesa`);
+  });
+  assert(platesUsed(r.parts, bed) === 4, 'mesas usadas ' + platesUsed(r.parts, bed));
+  // Exportar: mantém as mesas da cena (a mesa 0 vazia some) e a posição dentro de cada mesa
+  const pp = platePlacements(r.parts, bed);
+  assert(pp.kept && pp.plates === 3, `exportação: ${pp.plates} mesas, mantidas ${pp.kept}`);
+  r.parts.forEach((p, i) => {
+    const b = bbox(p.positions);
+    const s = pp.placements[i];
+    const [cx, cy] = plateCenter(plateOf(p, bed), bed);
+    assert(s.plate === plateOf(p, bed) - 1, `peça ${i}: mesa exportada ${s.plate}`);
+    assert(near(b.min[0] + s.dx, b.min[0] - (cx - 50), 1e-4) && near(b.min[1] + s.dy, b.min[1] - (cy - 40), 1e-4), `peça ${i}: posição na mesa`);
+  });
 });
 
 // --- Execução ----------------------------------------------------------------------

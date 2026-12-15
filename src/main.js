@@ -6,7 +6,7 @@ import { loadFile } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf } from './geo/mesh.js';
-import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta } from './geo/transform.js';
+import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
@@ -98,6 +98,7 @@ function showPrinter() {
   $('bed-margin').value = printer.margin ?? 5;
   viewer.setBed(printer.bed);
   renderParts();
+  renderPlates();
 }
 sel.addEventListener('change', () => {
   const p = PRINTERS[+sel.value];
@@ -116,6 +117,7 @@ sel.addEventListener('change', () => {
     savePrinterChoice(printer);
     viewer.setBed(printer.bed);
     renderParts();
+    renderPlates();
   });
 });
 
@@ -136,6 +138,30 @@ function placeOnBed(parts) {
   }));
 }
 
+/**
+ * Projeto com várias mesas (Bambu/Orca): cada mesa do arquivo vai para a mesa de mesmo número na cena,
+ * centrada nela e apoiada em Z=0 (as peças de uma mesa mantêm a posição entre si).
+ */
+function placeOnPlates(parts) {
+  const byPlate = new Map();
+  for (const p of parts) {
+    const k = Math.max(1, p.plate || 1);
+    if (!byPlate.has(k)) byPlate.set(k, []);
+    byPlate.get(k).push(p);
+  }
+  if (byPlate.size < 2) return placeOnBed(parts);
+  const out = new Map();
+  for (const [k, list] of byPlate) {
+    const [cx, cy] = plateCenter(k - 1, printer.bed);
+    placeOnBed(list).forEach((p, i) => out.set(list[i], {
+      ...p,
+      positions: translatePoints(p.positions, cx, cy, 0),
+      paint: p.paint ? { tris: translatePoints(p.paint.tris, cx, cy, 0), fil: p.paint.fil } : null,
+    }));
+  }
+  return parts.map((p) => out.get(p));
+}
+
 async function openFiles(files) {
   for (const file of files) {
     await busy(`Abrindo ${file.name}`, async () => {
@@ -154,7 +180,7 @@ async function openFiles(files) {
       const parts = [];
       const problems = [];
       const repaired = [];
-      for (const p of placeOnBed(loaded.parts)) {
+      for (const p of placeOnPlates(loaded.parts)) {
         try {
           const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices } });
           parts.push(makePart({ ...p, ...v.mesh }));
@@ -167,7 +193,7 @@ async function openFiles(files) {
       const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
       state.selected.clear();
       commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : loaded.parts[0]?.name || file.name });
-      viewer.frame(state.parts);
+      if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
       const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
       status(problems.length
         ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
@@ -540,7 +566,7 @@ $('btn-fill').addEventListener('click', () => {
   for (let k = 1; k <= 300; k++) {
     const list = [];
     for (let i = 0; i <= k; i++) list.push(...parts);
-    if (arrangeOnBed(list, printer.bed, gap).plates > 1) break;
+    if (arrangeOnBed(list, printer.bed, gap, true, targetPlate()).plates > 1) break;
     n = k;
   }
   if (!n) return status('Não cabe nenhuma cópia a mais nesta mesa.', true);
@@ -554,7 +580,7 @@ function addCopies(parts, n) {
     for (const p of parts) copies.push(makePart({ ...p, name: `${p.name} (${i + 1})` }));
   }
   const group = [...parts, ...copies];
-  const { parts: placed, plates } = arrangeOnBed(group, printer.bed, Math.max(0, +$('arrange-gap').value || 5));
+  const { parts: placed, plates } = arrangeOnBed(group, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, targetPlate());
   const byId = new Map(group.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
   const kept = state.parts.map((p) => byId.get(p.id) || p);
   const added = copies.map((c) => byId.get(c.id));
@@ -568,13 +594,16 @@ function addCopies(parts, n) {
 $('btn-arrange').addEventListener('click', () => {
   const parts = selectedParts().length ? selectedParts() : state.parts.filter((p) => !p.hidden);
   if (!parts.length) return status('Nenhuma peça para organizar.', true);
-  const { parts: placed, plates } = arrangeOnBed(parts, printer.bed, Math.max(0, +$('arrange-gap').value || 5));
+  const first = targetPlate();
+  const { parts: placed, plates } = arrangeOnBed(parts, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, first);
   const byId = new Map(parts.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
   state.selected.clear();
   [...byId.values()].forEach((p) => state.selected.add(p.id));
   commit({ parts: state.parts.map((p) => byId.get(p.id) || p) });
   viewer.frame(selectedParts());
-  status(`Organizado em ${plates} mesa(s)${plates > 1 ? ' (as mesas extras ficam à direita)' : ''}.`);
+  status(plates > 1
+    ? `Organizado nas mesas ${first + 1} a ${first + plates} (use as abas embaixo da vista para ver cada uma).`
+    : `Organizado na mesa ${first + 1}.`);
 });
 
 // --- Malha: verificar, limpar, simplificar ----------------------------------------------
@@ -1725,10 +1754,79 @@ window.addEventListener('keydown', (e) => {
   else if (!mod && e.key.toLowerCase() === 'f') frameSelection();
 });
 
+// --- Mesas: abas embaixo da vista ---------------------------------------------------
+
+let activePlate = -1; // mesa escolhida nas abas (-1 = todas)
+let extraPlates = 0; // mesas vazias criadas com "+"
+
+/** Mesa onde "Organizar" e as cópias começam: a da aba escolhida (ou a 1). */
+const targetPlate = () => Math.max(0, activePlate);
+
+function plateCount() {
+  return Math.max(1, platesUsed(state.parts.filter((p) => !p.hidden), printer.bed), extraPlates, activePlate + 1);
+}
+
+function renderPlates() {
+  const n = plateCount();
+  if (activePlate >= n) activePlate = -1;
+  viewer.setPlates(n, activePlate);
+  const count = new Array(n).fill(0);
+  for (const p of state.parts) {
+    if (p.hidden) continue;
+    const k = plateOf(p, printer.bed);
+    if (k >= 0 && k < n) count[k]++;
+  }
+  const nav = $('plate-tabs');
+  nav.textContent = '';
+  const tab = (label, title, on, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `plate-tab ${cls}${on ? ' on' : ''}`;
+    b.innerHTML = label;
+    b.title = title;
+    b.addEventListener('click', fn);
+    nav.appendChild(b);
+    return b;
+  };
+  tab('Todas', 'Ver todas as mesas', activePlate < 0, () => { activePlate = -1; renderPlates(); viewer.frameAllPlates(); });
+  for (let k = 0; k < n; k++) {
+    const last = k === n - 1 && k > 0 && !count[k];
+    const b = tab(`Mesa ${k + 1} <span class="n">${count[k]}</span>`,
+      `Ver só a mesa ${k + 1} (${count[k]} peça(s)). "Organizar" e as cópias vão para a mesa escolhida. Duplo clique seleciona as peças dela.`,
+      activePlate === k, () => { activePlate = k; renderPlates(); viewer.framePlate(k); });
+    b.addEventListener('dblclick', () => {
+      state.selected.clear();
+      state.parts.forEach((p) => { if (!p.hidden && plateOf(p, printer.bed) === k) state.selected.add(p.id); });
+      touch();
+    });
+    if (last) {
+      const x = document.createElement('span');
+      x.className = 'x';
+      x.textContent = '×';
+      x.title = 'Remover esta mesa vazia';
+      x.addEventListener('click', (e) => {
+        e.stopPropagation();
+        extraPlates = k;
+        if (activePlate >= k) activePlate = k - 1;
+        renderPlates();
+        if (activePlate >= 0) viewer.framePlate(activePlate); else viewer.frameAllPlates();
+      });
+      b.appendChild(x);
+    }
+  }
+  tab('+', 'Nova mesa vazia', false, () => {
+    extraPlates = n + 1;
+    activePlate = n;
+    renderPlates();
+    viewer.framePlate(n);
+  }, 'add');
+}
+
 // --- Atualização geral ------------------------------------------------------------
 
 onChange(() => {
   viewer.setParts(state.parts, state.filaments, state.selected);
+  renderPlates();
   renderParts();
   renderFilaments();
   renderPaintColors();

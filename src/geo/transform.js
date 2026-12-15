@@ -84,12 +84,38 @@ export function gridLines(half, step) {
   return out;
 }
 
+// --- Mesas da cena -----------------------------------------------------------------------
+// As mesas ficam numa grade de PLATE_COLS colunas, com PLATE_GAP mm entre elas: a mesa 0 é centrada na
+// origem, a 1 à direita dela, a 2 embaixo da 0 (Y negativo), e assim por diante. Toda conta de "em que
+// mesa está" passa por aqui (organizar, dividir por cor, exportar e o desenho da vista).
+export const PLATE_COLS = 2;
+export const PLATE_GAP = 20;
+
+/** Centro [x, y] da mesa `k` (0, 1, 2...) na cena. */
+export function plateCenter(k, bed) {
+  return [(k % PLATE_COLS) * (bed[0] + PLATE_GAP), -Math.floor(k / PLATE_COLS) * (bed[1] + PLATE_GAP)];
+}
+
+/** Número da mesa cuja área (com metade do vão em volta) contém o ponto (x, y), ou -1 se fica fora da grade. */
+export function plateIndexAt(x, y, bed) {
+  const c = Math.round(x / (bed[0] + PLATE_GAP));
+  const r = Math.round(-y / (bed[1] + PLATE_GAP));
+  if (c < 0 || c >= PLATE_COLS || r < 0) return -1;
+  return r * PLATE_COLS + c;
+}
+
+/** Mesa em que a peça está (pelo centro da caixa), ou -1. */
+export function plateOf(part, bed) {
+  const b = bbox(part.positions);
+  return plateIndexAt((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, bed);
+}
+
 /**
- * Organiza peças em fileiras na mesa (centrada na origem). Peças que não cabem vão para mesas
- * extras, à direita da primeira. Gira 90° em Z as peças mais compridas em Y, para as fileiras
+ * Organiza peças em fileiras na mesa `firstPlate` (a 0 é centrada na origem). Peças que não cabem vão
+ * para as mesas seguintes da grade (plateCenter). Gira 90° em Z as peças mais compridas em Y, para as fileiras
  * ficarem baixas e caber mais por mesa. Devolve { parts: [dados novos], plates }.
  */
-export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true) {
+export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true, firstPlate = 0) {
   const prepared = parts.map((p) => {
     let data = p;
     let b = bbox(p.positions);
@@ -102,13 +128,13 @@ export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true) {
   const order = prepared.map((_, i) => i).sort((i, j) => prepared[j].b.size[1] - prepared[i].b.size[1]);
   const out = new Array(parts.length);
   let plate = 0, x = gap, y = gap, rowH = 0;
-  const plateX = (k) => k * (bed[0] + 20);
   for (const i of order) {
     const { data, b } = prepared[i];
     const w = b.size[0], d = b.size[1];
     if (x + w + gap > bed[0] && x > gap) { x = gap; y += rowH + gap; rowH = 0; }
     if (y + d + gap > bed[1] && y > gap) { plate++; x = gap; y = gap; rowH = 0; }
-    out[i] = movePart(data, plateX(plate) + x - bed[0] / 2 - b.min[0], y - bed[1] / 2 - b.min[1], -b.min[2]);
+    const [cx, cy] = plateCenter(firstPlate + plate, bed);
+    out[i] = movePart(data, cx + x - bed[0] / 2 - b.min[0], cy + y - bed[1] / 2 - b.min[1], -b.min[2]);
     x += w + gap;
     rowH = Math.max(rowH, d);
   }
@@ -116,15 +142,12 @@ export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true) {
 }
 
 /**
- * Quantas mesas as peças já ocupam (mesa k vai de k·(largura+20) − largura/2 em X).
+ * Quantas mesas as peças já ocupam (a maior mesa com peça + 1; peça fora da grade conta como mesa 0).
  * Serve para colocar peças novas nas mesas seguintes, sem cair em cima das que já existem.
  */
 export function platesUsed(parts, bed) {
   let n = 0;
-  for (const p of parts) {
-    const b = bbox(p.positions);
-    n = Math.max(n, Math.floor((b.max[0] - 1e-6 + bed[0] / 2) / (bed[0] + 20)) + 1);
-  }
+  for (const p of parts) n = Math.max(n, Math.max(0, plateOf(p, bed)) + 1);
   return n;
 }
 
@@ -145,9 +168,8 @@ export function arrangeByFilament(parts, bed, gap = 5, firstPlate = 0) {
   let plate = firstPlate;
   for (const f of [...groups.keys()].sort((a, b) => a - b)) {
     const idx = groups.get(f);
-    const r = arrangeOnBed(idx.map((i) => parts[i]), bed, gap);
-    const dx = plate * (bed[0] + 20);
-    idx.forEach((i, k) => { out[i] = movePart(r.parts[k], dx, 0, 0); });
+    const r = arrangeOnBed(idx.map((i) => parts[i]), bed, gap, true, plate);
+    idx.forEach((i, k) => { out[i] = r.parts[k]; });
     byFilament.push({ filament: f, plates: r.plates });
     plate += r.plates;
   }

@@ -12,7 +12,15 @@
 
 ## Estado atual (v0.6.0)
 
-**Funciona e está testado** (67 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (68 testes automáticos em `tests/`, todos passando):
+- **Mesas em grade, numeradas, com abas (U1):** as mesas da cena ficam numa grade de 2 colunas (`PLATE_COLS`, vão de
+  20 mm): mesa 0 na origem, 1 à direita, 2 embaixo da 0... Toda conta de mesa passa por `plateCenter`/`plateIndexAt`/
+  `plateOf` (`transform.js`): organizar, cópias, dividir por cor, exportar (`platePlacements`) e o desenho. A vista
+  desenha todas as mesas usadas com o número grande no canto de trás à direita; embaixo da vista, abas "Todas",
+  "Mesa N (peças)" e "+": a aba enquadra a mesa (Todas = quase de cima), destaca em laranja e vira o destino de
+  "Organizar"/cópias; duplo clique seleciona as peças da mesa; "+" cria mesa vazia (× remove a última vazia). Projeto
+  Bambu/Orca com várias mesas abre com cada mesa do arquivo na mesa de mesmo número. O enquadramento agora considera a
+  proporção da vista (vista estreita afasta a câmera).
 - **App instalável e offline (I4):** `manifest.webmanifest` + ícones (`icons/`) + `sw.js`. O service worker guarda
   na instalação a página, os módulos de `src/` (lista `APP`) e as bibliotecas do CDN (lista `CDN`, versões fixas);
   arquivos do app vêm da rede primeiro (push na VPS aparece na hora) e do cache sem rede; o CDN vem do cache primeiro.
@@ -210,8 +218,9 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 Próximo, sem ordem fechada (decidir com o usuário):
-1. Infraestrutura (em andamento, um commit cada): testes automáticos no GitHub Actions ✅; volume e peso por peça ✅;
-   aviso de pino atravessado por um corte novo ✅; PWA offline ✅ (infraestrutura completa).
+1. Visual mais amigável (pedido do usuário, inspirado no print do split3mf, com visual próprio): mesas em grade
+   numeradas com abas ✅; menu de ferramentas em grade de ícones (um painel de cada vez) — próximo.
+2. Lançar v0.7.0 (infraestrutura I1–I4 + visual) quando o menu estiver pronto.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -236,6 +245,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · U1: mesas em grade de 2 colunas, todas desenhadas e numeradas, abas de mesa embaixo da vista (Todas, Mesa N, +); projeto Bambu de várias mesas abre mesa a mesa. 68 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I4: app instalável e offline (manifesto, ícones, `sw.js`, botão Instalar); `serve.ps1` aceita HEAD. 67 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I3: aviso quando o plano de corte atravessa pinos de um corte anterior (`pinSites`, `part.pins`, `pinsCrossed`). 66 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I2: volume e peso (maciço) de cada peça e total, com escolha do material. 65 testes. I1: primeira execução no GitHub Actions passou (64 testes, 7 s).

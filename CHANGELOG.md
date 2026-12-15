@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Mesas: todas aparecem na vista, numeradas, numa grade de 2 colunas; abas embaixo da vista ("Todas", "Mesa 1", "Mesa 2"..., "+") para ver uma mesa, escolher onde "Organizar" e as cópias vão, criar uma mesa vazia (duplo clique numa aba seleciona as peças daquela mesa). Projetos do Bambu/Orca com várias mesas abrem cada mesa no seu lugar.
 - O app pode ser instalado (botão "Instalar" no topo, quando o navegador oferece) e abre sem internet depois da primeira visita.
 - Corte manual: aviso em vermelho quando o plano atravessa pinos de um corte anterior (também depois de mover ou girar a peça).
 - Peso de cada peça na lista (e volume ao passar o mouse), com o total das selecionadas; escolha do material (PLA, PETG, ABS, ASA, TPU, PC, Nylon) no painel Peças.
