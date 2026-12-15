@@ -77,8 +77,10 @@ button.danger { color: var(--danger); }
 .hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .hint.warn { color: var(--danger); }
 
+.file-row { display: flex; gap: 6px; align-items: stretch; }
+.file-row .dropzone { flex: 1; }
 .dropzone {
-  border: 2px dashed var(--line); border-radius: var(--radius); padding: 18px 10px; text-align: center;
+  border: 2px dashed var(--line); border-radius: var(--radius); padding: 9px 8px; text-align: center; gap: 1px;
   cursor: pointer; color: var(--text); align-items: center;
 }
 .dropzone span { color: var(--muted); }
@@ -148,24 +150,28 @@ details.sub > * + * { margin-top: 6px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
 /* Abas de mesa, embaixo da vista */
-.plate-tabs { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; flex-wrap: wrap;
-  justify-content: center; gap: 4px; width: max-content; max-width: calc(100% - 20px); padding: 4px; background: rgba(21, 23, 28, .82);
-  border: 1px solid var(--line); border-radius: 10px; }
-.plate-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px;
-  border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.plate-tab:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+.plate-tabs { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-wrap: wrap;
+  justify-content: center; gap: 4px; width: max-content; max-width: calc(100% - 24px); padding: 5px;
+  background: rgba(21, 23, 28, .9); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
+.plate-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px;
+  border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.plate-tab:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
 .plate-tab.on { background: #3a2a18; border-color: var(--accent); color: #ffd2a6; }
-.plate-tab .n { font-size: 10px; min-width: 1.4em; padding: 0 4px; border-radius: 6px; background: rgba(255, 255, 255, .1); text-align: center; }
-.plate-tab .x { margin-left: -2px; padding: 0 3px; border-radius: 4px; opacity: .7; }
+.plate-tab .pn { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font-weight: 700;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text); }
+.plate-tab.on .pn { background: var(--accent); border-color: var(--accent); color: #1b1e24; }
+.plate-tab .n { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(255, 255, 255, .08); }
+.plate-tab .x { margin-left: -2px; padding: 0 4px; border-radius: 4px; opacity: .7; }
 .plate-tab .x:hover { background: rgba(255, 80, 80, .3); opacity: 1; }
-.plate-tab.add { font-weight: 700; font-size: 14px; padding: 3px 10px; }
+.plate-tab.add { font-weight: 700; font-size: 16px; padding: 4px 12px; }
 
 /* Ferramentas: grade de blocos com ícone (um painel aberto de cada vez) */
-.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
-.tool-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 66px;
-  padding: 8px 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
+.tool-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.tool-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 52px;
+  padding: 6px 2px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
   font: inherit; font-size: 11px; line-height: 1.2; text-align: center; cursor: pointer; }
-.tool-tile svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tool-tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-tile svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tool-tile:hover { border-color: var(--accent-2); }
 .tool-tile:hover svg { stroke: var(--accent-2); }
 .tool-tile.on { border-color: var(--accent); background: #3a2a18; color: #ffd2a6; }

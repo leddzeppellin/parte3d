@@ -84,9 +84,11 @@ const TOOL_ICONS = {
   stamp: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   sketch: '<path d="M3 21l1.5-5L16 4.5 19.5 8 8 19.5z"/><path d="M14 6.5 17.5 10"/>',
   mesh: '<path d="M12 3 21 20H3z"/><path d="M7.5 11.5h9M12 20 7.5 11.5M12 20l4.5-8.5"/>',
+  filaments: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v6M5 17l4-3M19 17l-4-3"/>',
+  export: '<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
 };
 // Ordem dos blocos: do uso mais comum para o menos comum
-const TOOL_ORDER = ['fit', 'cut', 'pins', 'paint', 'colors', 'size', 'assemble', 'stamp', 'sketch', 'mesh'];
+const TOOL_ORDER = ['fit', 'cut', 'pins', 'paint', 'colors', 'filaments', 'size', 'assemble', 'stamp', 'sketch', 'mesh', 'export'];
 const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel]')].map((p) => [p.dataset.panel, p]));
 
 /** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
@@ -1857,10 +1859,10 @@ function renderPlates() {
     nav.appendChild(b);
     return b;
   };
-  tab('Todas', 'Ver todas as mesas', activePlate < 0, () => { activePlate = -1; renderPlates(); viewer.frameAllPlates(); });
+  tab(n > 1 ? `Todas <span class="n">${n}</span>` : 'Todas', 'Ver todas as mesas', activePlate < 0, () => { activePlate = -1; renderPlates(); viewer.frameAllPlates(); });
   for (let k = 0; k < n; k++) {
     const last = k === n - 1 && k > 0 && !count[k];
-    const b = tab(`Mesa ${k + 1} <span class="n">${count[k]}</span>`,
+    const b = tab(`<span class="pn">${k + 1}</span><span class="n">${count[k]}</span>`,
       `Ver só a mesa ${k + 1} (${count[k]} peça(s)). "Organizar" e as cópias vão para a mesa escolhida. Duplo clique seleciona as peças dela.`,
       activePlate === k, () => { activePlate = k; renderPlates(); viewer.framePlate(k); });
     b.addEventListener('dblclick', () => {

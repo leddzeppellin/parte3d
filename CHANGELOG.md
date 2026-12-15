@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Barra lateral mais curta: Ferramentas logo abaixo de Arquivo, blocos menores (4 por linha), Filamentos e Exportar também viram blocos, e as opções menos usadas de Peças ficam em "Mais opções". Abas de mesa mais compactas, com o número da mesa em destaque, e número no chão da mesa maior.
 - Ferramentas em blocos com ícone (Ajustar à impressora, Cortar, Pinos, Pintar, Dividir por cor, Tamanho e posição, Montar e soldar, Texto e formas, Esboço, Reparar e simplificar): um clique mostra só o painel daquela ferramenta. O painel Impressora começa recolhido, com a impressora escolhida no título.
 - Mesas: todas aparecem na vista, numeradas, numa grade de 2 colunas; abas embaixo da vista ("Todas", "Mesa 1", "Mesa 2"..., "+") para ver uma mesa, escolher onde "Organizar" e as cópias vão, criar uma mesa vazia (duplo clique numa aba seleciona as peças daquela mesa). Projetos do Bambu/Orca com várias mesas abrem cada mesa no seu lugar.
 - O app pode ser instalado (botão "Instalar" no topo, quando o navegador oferece) e abre sem internet depois da primeira visita.

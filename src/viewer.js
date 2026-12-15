@@ -143,13 +143,13 @@ export class Viewer {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = active ? 'rgba(242,140,40,0.9)' : 'rgba(255,255,255,0.35)';
-    ctx.font = 'bold 96px system-ui, sans-serif';
+    ctx.fillStyle = active ? 'rgba(242,140,40,0.95)' : 'rgba(255,255,255,0.5)';
+    ctx.font = 'bold 104px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(num), 64, 70);
     const tex = new THREE.CanvasTexture(c);
-    const size = Math.min(x, y) * 0.22;
+    const size = Math.min(x, y) * 0.3;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     m.position.set(x / 2 - size * 0.6, y / 2 - size * 0.6, 0.02);
     m.userData.plateNumber = num;
@@ -180,7 +180,7 @@ export class Viewer {
       min[1] = Math.min(min[1], cy - this.bed[1] / 2); max[1] = Math.max(max[1], cy + this.bed[1] / 2);
     }
     // Quase de cima (como uma planta), para ver todas as mesas e seus números de uma vez
-    this.frameBox(min, max, [0, -0.45, 1], 1.15);
+    this.frameBox(min, max, [0, -0.55, 1], 0.95);
   }
 
   buildPart(part) {

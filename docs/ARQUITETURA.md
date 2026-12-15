@@ -125,7 +125,9 @@ Os painéis de ferramenta têm `class="panel tool" data-panel="id" data-label="n
 (`#tool-grid`) é montada em `main.js` na ordem `TOOL_ORDER`, com os ícones de `TOOL_ICONS` (SVG de traço, próprios).
 `openTool(id)` abre/fecha cada painel clicando no `<h2>` dele (para os ouvintes que olham `data-open` rodarem) e
 esconde os outros; fechar pelo título também esconde e desmarca o bloco. Painel novo de ferramenta: ponha
-`class="panel tool"`, `data-panel`, `data-label`, `hidden`, e um ícone em `TOOL_ICONS` e a posição em `TOOL_ORDER`.
+`class="panel tool"`, `data-panel`, `data-label` (nome curto do bloco), `hidden`, e um ícone em `TOOL_ICONS` e a posição em
+`TOOL_ORDER`. Ordem da barra: Arquivo, Ferramentas, painéis de ferramenta (inclusive Filamentos e Exportar), Peças,
+Impressora.
 
 ## Mesas da cena (`plateCenter`, `plateIndexAt`, `plateOf`)
 As mesas ficam numa grade de `PLATE_COLS` = 2 colunas com `PLATE_GAP` = 20 mm: centro da mesa k em

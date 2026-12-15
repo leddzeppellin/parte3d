@@ -35,72 +35,27 @@
     <aside class="sidebar" id="sidebar">
 
       <section class="panel" data-open>
-        <h2>1. Arquivo</h2>
+        <h2>Arquivo</h2>
         <div class="panel-body">
+          <div class="file-row">
           <label class="dropzone" id="dropzone">
             <input type="file" id="file-input" accept=".stl,.3mf,.obj" multiple hidden>
             <strong>Abrir STL, 3MF ou OBJ</strong>
             <span>ou arraste o arquivo para cá</span>
           </label>
-          <button id="btn-example" class="ghost">Carregar exemplo</button>
-        </div>
-      </section>
-
-      <section class="panel">
-        <h2>2. Impressora <span class="h2-sub" id="printer-name"></span></h2>
-        <div class="panel-body">
-          <select id="printer-select"></select>
-          <div class="row3">
-            <label>X <input type="number" id="bed-x" min="10" step="1"></label>
-            <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
-            <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
+          <button id="btn-example" class="ghost" title="Abre um modelo de exemplo (200 mm, 3 cores)">Exemplo</button>
           </div>
-          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
-        </div>
-      </section>
-
-      <section class="panel" data-open>
-        <h2>3. Peças</h2>
-        <div class="panel-body">
-          <ul id="part-list" class="part-list"></ul>
-          <p id="part-totals" class="hint" title="Peso com a peça 100% cheia; impressa com preenchimento menor, pesa menos"></p>
-          <label class="inline" title="Densidade usada no peso (g/cm³)">Material
-            <select id="material">
-              <option value="1.24">PLA (1,24 g/cm³)</option>
-              <option value="1.27">PETG (1,27 g/cm³)</option>
-              <option value="1.04">ABS (1,04 g/cm³)</option>
-              <option value="1.07">ASA (1,07 g/cm³)</option>
-              <option value="1.21">TPU (1,21 g/cm³)</option>
-              <option value="1.20">PC (1,20 g/cm³)</option>
-              <option value="1.14">Nylon (1,14 g/cm³)</option>
-            </select></label>
-          <div class="btn-row">
-            <button id="btn-select-all" class="ghost">Selecionar todas</button>
-            <button id="btn-delete" class="ghost danger">Excluir</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-union" class="ghost" title="Une as peças selecionadas em uma só">Unir</button>
-            <button id="btn-decompose" class="ghost" title="Separa partes soltas em peças diferentes">Separar soltas</button>
-          </div>
-          <div class="btn-row">
-            <button id="btn-group" class="ghost" title="Junta as peças selecionadas num grupo: clicar numa seleciona todas e elas se movem juntas (a malha não muda)">Agrupar</button>
-            <button id="btn-ungroup" class="ghost" title="Tira as peças selecionadas do grupo">Desagrupar</button>
-          </div>
-          <label class="inline">Vista explodida <input type="range" id="explode" min="0" max="100" value="0"></label>
-          <label class="inline" title="Arraste uma peça selecionada para mover as selecionadas na mesa; o canto delas cai na grade (segure Alt para soltar). Vale também para a seta do plano de corte.">Grade de encaixe
-            <select id="snap"><option value="0">Desligada</option><option value="1">1 mm</option><option value="2">2 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
-          <label class="check" title="Mostra na tela o número de cada peça (o mesmo da lista); clicar no número seleciona a peça"><input type="checkbox" id="show-labels" checked> Números das peças na tela</label>
         </div>
       </section>
 
       <section class="panel" data-open id="tools-panel">
-        <h2>4. Ferramentas</h2>
+        <h2>Ferramentas</h2>
         <div class="panel-body">
           <div class="tool-grid" id="tool-grid" role="toolbar" aria-label="Ferramentas"></div>
           <p class="hint" id="tool-hint">Escolha uma ferramenta: o painel dela aparece logo abaixo.</p>
         </div>
       </section>
-      <section class="panel tool" data-panel="size" data-label="Tamanho e posição" hidden>
+      <section class="panel tool" data-panel="size" data-label="Tamanho" hidden>
         <h2>Tamanho e posição</h2>
         <div class="panel-body">
           <p class="hint">Vale para as peças selecionadas.</p>
@@ -131,8 +86,7 @@
           </div>
         </div>
       </section>
-
-      <section class="panel tool" data-panel="mesh" data-label="Reparar e simplificar" hidden>
+      <section class="panel tool" data-panel="mesh" data-label="Reparar" hidden>
         <h2>Malha: verificar e simplificar</h2>
         <div class="panel-body">
           <button id="btn-check" class="ghost">Verificar malha da peça selecionada</button>
@@ -148,7 +102,6 @@
           <p class="hint">Simplificar deixa o arquivo menor e as operações mais rápidas; acima de 30% quase não se vê diferença na peça impressa.</p>
         </div>
       </section>
-
       <section class="panel tool" data-panel="cut" data-label="Cortar" hidden>
         <h2>Corte manual</h2>
         <div class="panel-body">
@@ -179,8 +132,7 @@
             Terminando perto do começo, a curva fecha e recorta o que está dentro dela. Este corte não põe pinos.</p>
         </div>
       </section>
-
-      <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto e formas" hidden>
+      <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto" hidden>
         <h2>Texto, formas e bordas</h2>
         <div class="panel-body">
           <div class="seg" id="stamp-kind">
@@ -212,8 +164,7 @@
             Detalhes menores que o raio somem. Em peças com muitos triângulos pode demorar.</p>
         </div>
       </section>
-
-      <section class="panel tool" id="assemble-panel" data-panel="assemble" data-label="Montar e soldar" hidden>
+      <section class="panel tool" id="assemble-panel" data-panel="assemble" data-label="Montar" hidden>
         <h2>Montar e soldar</h2>
         <div class="panel-body">
           <button id="btn-assemble">Montar de volta (como estava no corte)</button>
@@ -227,7 +178,6 @@
             pintura. Pinos soltos ficam de fora; os furos deles viram vazios internos.</p>
         </div>
       </section>
-
       <section class="panel tool" id="sketch-panel" data-panel="sketch" data-label="Esboço" hidden>
         <h2>Esboço e reconstrução</h2>
         <div class="panel-body">
@@ -263,8 +213,7 @@
             (mais suavização = mais redondo). Detalhes menores que o voxel somem; as cores passam para a malha nova.</p>
         </div>
       </section>
-
-      <section class="panel tool" data-panel="fit" data-label="Ajustar à impressora" hidden>
+      <section class="panel tool" data-panel="fit" data-label="Ajustar" hidden>
         <h2>Ajustar à impressora</h2>
         <div class="panel-body">
           <p class="hint">Corta a peça em blocos que caibam na mesa escolhida acima (descontando a margem).</p>
@@ -272,7 +221,6 @@
           <button id="btn-fit" class="primary">Ajustar peças selecionadas</button>
         </div>
       </section>
-
       <section class="panel tool" data-panel="pins" data-label="Pinos" hidden>
         <h2>Conectores (pinos)</h2>
         <div class="panel-body">
@@ -318,7 +266,6 @@
           </details>
         </div>
       </section>
-
       <section class="panel tool" id="paint-panel" data-panel="paint" data-label="Pintar" hidden>
         <h2>Pintar</h2>
         <div class="panel-body">
@@ -342,8 +289,7 @@
           <p class="hint" id="paint-hint">Arraste sobre a peça para pintar; arraste fora dela para girar a vista. Cada pincelada pode ser desfeita (Ctrl+Z).</p>
         </div>
       </section>
-
-      <section class="panel tool" data-panel="colors" data-label="Dividir por cor" hidden>
+      <section class="panel tool" data-panel="colors" data-label="Dividir cor" hidden>
         <h2>Dividir por cor</h2>
         <div class="panel-body">
           <p class="hint">Lê a pintura feita no Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge (3MF), as cores do 3MF e os materiais do OBJ. Cada cor vira uma peça.</p>
@@ -358,7 +304,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel tool" data-panel="filaments" data-label="Filamentos" hidden>
         <h2>Filamentos</h2>
         <div class="panel-body">
           <ul id="filament-list" class="filament-list"></ul>
@@ -366,7 +312,7 @@
         </div>
       </section>
 
-      <section class="panel" data-open>
+      <section class="panel tool" data-panel="export" data-label="Exportar" hidden>
         <h2>Exportar</h2>
         <div class="panel-body">
           <label class="inline">Formato do 3MF
@@ -381,6 +327,56 @@
             <button id="btn-export-stl" class="ghost">Baixar STLs (.zip)</button>
           </div>
           <p class="hint">Bambu/Orca: abre como projeto, com a pintura, o filamento de cada peça, as cores e uma mesa para cada mesa da cena (ou distribuídas de novo, se alguma peça estiver fora). O 3MF padrão abre em qualquer slicer, sem pintura.</p>
+        </div>
+      </section>
+
+      <section class="panel" data-open>
+        <h2>Peças</h2>
+        <div class="panel-body">
+          <ul id="part-list" class="part-list"></ul>
+          <p id="part-totals" class="hint" title="Peso com a peça 100% cheia; impressa com preenchimento menor, pesa menos"></p>
+          <div class="btn-row">
+            <button id="btn-select-all" class="ghost">Selecionar todas</button>
+            <button id="btn-delete" class="ghost danger">Excluir</button>
+          </div>
+          <details class="sub" id="parts-more">
+            <summary title="Unir, separar, grupos, vista explodida, grade de encaixe, números na tela, material">Mais opções</summary>
+          <div class="btn-row">
+            <button id="btn-union" class="ghost" title="Une as peças selecionadas em uma só">Unir</button>
+            <button id="btn-decompose" class="ghost" title="Separa partes soltas em peças diferentes">Separar soltas</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-group" class="ghost" title="Junta as peças selecionadas num grupo: clicar numa seleciona todas e elas se movem juntas (a malha não muda)">Agrupar</button>
+            <button id="btn-ungroup" class="ghost" title="Tira as peças selecionadas do grupo">Desagrupar</button>
+          </div>
+          <label class="inline">Vista explodida <input type="range" id="explode" min="0" max="100" value="0"></label>
+          <label class="inline" title="Arraste uma peça selecionada para mover as selecionadas na mesa; o canto delas cai na grade (segure Alt para soltar). Vale também para a seta do plano de corte.">Grade de encaixe
+            <select id="snap"><option value="0">Desligada</option><option value="1">1 mm</option><option value="2">2 mm</option><option value="5">5 mm</option><option value="10">10 mm</option></select></label>
+          <label class="check" title="Mostra na tela o número de cada peça (o mesmo da lista); clicar no número seleciona a peça"><input type="checkbox" id="show-labels" checked> Números das peças na tela</label>
+          <label class="inline" title="Densidade usada no peso (g/cm³)">Material
+            <select id="material">
+              <option value="1.24">PLA (1,24 g/cm³)</option>
+              <option value="1.27">PETG (1,27 g/cm³)</option>
+              <option value="1.04">ABS (1,04 g/cm³)</option>
+              <option value="1.07">ASA (1,07 g/cm³)</option>
+              <option value="1.21">TPU (1,21 g/cm³)</option>
+              <option value="1.20">PC (1,20 g/cm³)</option>
+              <option value="1.14">Nylon (1,14 g/cm³)</option>
+            </select></label>
+          </details>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Impressora <span class="h2-sub" id="printer-name"></span></h2>
+        <div class="panel-body">
+          <select id="printer-select"></select>
+          <div class="row3">
+            <label>X <input type="number" id="bed-x" min="10" step="1"></label>
+            <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
+            <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
+          </div>
+          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
         </div>
       </section>
     </aside>
