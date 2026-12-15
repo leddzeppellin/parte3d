@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.7.0)
+## Estado atual (v0.7.1)
 
 **Funciona e está testado** (70 testes automáticos em `tests/`, todos passando):
 - **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
@@ -237,7 +237,8 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
-A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário). O ROADMAP não tem mais itens
+A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
+memória do "Ajustar" com número gravado em modelos de milhões de triângulos. O ROADMAP não tem mais itens
 abertos. Próximo, sem ordem fechada (decidir com o usuário):
 1. Testes com arquivos reais (abaixo) e o que aparecer deles.
 2. Ideias soltas para propor: mesas criadas com "+" entrarem no desfazer; instalar o app num Chrome de verdade (PWA).
@@ -265,6 +266,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · v0.7.1: correção do abort do WASM no "Ajustar" com número gravado em modelos muito grandes. 70 testes; correção conferida na VPS (70/70).
 - 2026-12-14 · PC Usuario-PC (Windows) · Teste com STL real de 1,93 milhão de triângulos: abrir, cortar, ajustar e exportar ok; corrige abort do WASM no "Ajustar" com número gravado (cópias da malha liberadas na hora, `free()`). 70 testes. v0.7.0 conferida na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.7.0: infraestrutura (testes no GitHub Actions, volume e peso, aviso de pino atravessado, app instalável e offline) e visual novo (mesas em grade com abas, ferramentas em blocos, barra mais curta). 69 testes; U3 conferido na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · U3: ajustes do visual pedidos pelo usuário: Ferramentas logo após Arquivo, Peças com "Mais opções", blocos 4×3 menores, Filamentos e Exportar viram blocos, abas de mesa compactas com número, número no chão maior. 69 testes. U2 conferido na VPS (69/69).

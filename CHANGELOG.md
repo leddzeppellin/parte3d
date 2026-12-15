@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.7.1] - 2026-12-14
 ### Corrigido
 - "Ajustar à impressora" com o número da junta gravado não trava mais (erro "Aborted()") em modelos muito grandes, de milhões de triângulos.
 
