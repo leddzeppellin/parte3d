@@ -51,6 +51,8 @@
   servidor derrubado, a página recarregou pelo cache (33 arquivos) e o exemplo abriu e rodou no worker (504 320 mm³).
   O painel de navegador do Claude não aceita service worker (erro ao registrar até com o servidor do Python): teste o
   offline no Chrome. `tools/serve.ps1` agora responde HEAD e não cai num pedido com erro.
+  **Instalado num Chrome de verdade (2026-12-15, Windows):** o botão "Instalar" apareceu, o usuário instalou e o app
+  abriu em janela própria.
 - **Aviso de pino atravessado (I3):** o corte (manual e "Ajustar à impressora") devolve onde ficaram os pinos
   (`pinSites`: centro, eixo, raio do furo, meio comprimento); as peças guardam isso em `part.pins`, no lugar de montagem
   como `home` (seguem mover/girar/deitar). Ao posicionar um corte novo, o painel mostra em vermelho quantos pinos o plano
@@ -244,7 +246,7 @@ A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pe
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos. O ROADMAP não tem mais itens
 abertos. Próximo, sem ordem fechada (decidir com o usuário):
 1. Testes com arquivos reais (abaixo) e o que aparecer deles.
-2. Ideias soltas para propor: instalar o app num Chrome de verdade (PWA). (Mesas do "+" no desfazer: feito.)
+2. Sem ideias soltas pendentes (mesas do "+" no desfazer e instalação num Chrome de verdade: feitos).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -269,6 +271,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC Usuario-PC (Windows) · PWA conferido no Chrome do usuário (v0.7.1): service worker ativo, 33 arquivos em cache, botão Instalar; instalado e aberto em janela própria.
 - 2026-12-15 · PC Usuario-PC (Windows) · Mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer (`state.extraPlates`). 71 testes. v0.7.1 conferida na VPS (70/70).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.7.1: correção do abort do WASM no "Ajustar" com número gravado em modelos muito grandes. 70 testes; correção conferida na VPS (70/70).
 - 2026-12-14 · PC Usuario-PC (Windows) · Teste com STL real de 1,93 milhão de triângulos: abrir, cortar, ajustar e exportar ok; corrige abort do WASM no "Ajustar" com número gravado (cópias da malha liberadas na hora, `free()`). 70 testes. v0.7.0 conferida na VPS (69/69).
