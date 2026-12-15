@@ -80,11 +80,15 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 1. ✅ Número da peça na tela; área de contato sem folga no encaixe; pinos em manchas curvas.
 2. ✅ Arrastar peças com grade de encaixe; grupos de peças; animação do corte; esboço numa face escolhida.
 
-### Visual 🚧
+### v0.7 ✅ Infraestrutura e visual (feita em 2026-12-14)
+1. ✅ Testes no GitHub Actions; volume e peso; aviso de pino atravessado; app instalável e offline.
+2. ✅ Mesas em grade numeradas com abas; ferramentas em blocos com ícone; barra lateral mais curta.
+
+### Visual ✅
 - ✅ Todas as mesas na vista, numeradas, em grade; abas de mesa (Todas, Mesa N, +).
 - ✅ Menu de ferramentas em grade de ícones, um painel de cada vez.
 
-### Infraestrutura 💡
+### Infraestrutura ✅
 - ✅ Rodar os testes automaticamente no GitHub (Actions com navegador headless) a cada push.
 - ✅ Versão instalável (PWA) para funcionar offline.
 - ✅ Mostrar o volume e o peso estimado (g) de cada peça.
