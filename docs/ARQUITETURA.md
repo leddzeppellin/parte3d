@@ -120,6 +120,11 @@ ponto clicado; a tela só desloca os grupos (`previewDrag`, somado à vista expl
 `movePart` e `commit()`. A grade age no canto mínimo X/Y da seleção (`snapDelta`), em múltiplos do passo a partir do
 centro da mesa (o mesmo das linhas desenhadas, `gridLines`).
 
+## Esboço numa face (`faceCamera`)
+O clique dá ponto e normal (locais da peça); a câmera vai para ponto + normal · distância olhando para o ponto, e a curva
+usa `dir = −normal` e `center = ponto`, então `rayPlane` põe os pontos no plano da face. No "tirar", a normal mandada ao
+worker é `dir` (para dentro), e a extrusão vira um bolsão; nos outros modos é `−dir` (para fora).
+
 ## Animação do corte (`Viewer.animateApart`)
 `anim = { start, ms, offsets }`; enquanto existe, o laço de desenho chama `applyExplode`, que soma a cada grupo
 `offset · sin(π·t)` (t de 0 a 1) por cima da vista explodida e do arraste; em t ≥ 1 a animação some. As direções vêm de

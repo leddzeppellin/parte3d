@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- Esboço numa face: com "Desenhar numa face", clique na peça e a vista fica de frente para a face; o contorno é desenhado nela, e "tirar" faz um bolsão para dentro.
 - Animação do corte: depois de cortar (plano ou curva), as partes se afastam um pouco e voltam, mostrando a divisão (caixa "Animar o corte").
 - Grupos de peças (botões "Agrupar" e "Desagrupar" no painel Peças): clicar numa peça do grupo seleciona todas, e elas se movem juntas.
 - Arrastar uma peça selecionada move as selecionadas na mesa; "Grade de encaixe" (1, 2, 5 ou 10 mm, Alt solta) alinha a posição e também a seta do plano de corte.

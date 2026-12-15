@@ -94,3 +94,15 @@ export function splitDirections(centers, origin, normal = null) {
     return l < 1e-6 ? [0, 0, 0] : d.map((v) => v / l);
   });
 }
+
+/**
+ * Câmera de frente para uma face: olha para `point` de `dist` mm ao longo da `normal` (para fora). Numa face virada
+ * para cima ou para baixo, desloca a câmera um fio em -Y para o "para cima" da tela (Z) não ficar indefinido.
+ */
+export function faceCamera(point, normal, dist) {
+  const l = Math.hypot(...normal) || 1;
+  const n = normal.map((v) => v / l);
+  const position = point.map((v, k) => v + n[k] * dist);
+  if (Math.abs(n[2]) > 0.999) position[1] -= dist * 1e-3;
+  return { position, target: point.slice() };
+}

@@ -9,7 +9,7 @@ import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
-import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections } from '../src/geo/cutplane.js';
+import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
 import { pickWithGroup, groupParts, groupIds, makePart } from '../src/state.js';
 
@@ -970,6 +970,22 @@ test('animação do corte: cada peça se afasta para o seu lado do plano (ou da 
   assert(d[0].join() === '0,0,-1' && d[1].join() === '0,0,1' && d[2].join() === '0,0,0', 'plano ' + JSON.stringify(d));
   const c = splitDirections([[3, 4, 0], [0, 0, 0]], [0, 0, 0]);
   assert(near(c[0][0], 0.6) && near(c[0][1], 0.8) && c[1].join() === '0,0,0', 'curva ' + JSON.stringify(c));
+});
+
+test('esboço numa face: câmera de frente e bolsão para dentro da peça', async () => {
+  const cam = faceCamera([5, 5, 40], [0, 0, 2], 100);
+  assert(near(cam.position[2], 140) && near(cam.position[0], 5) && cam.position[1] < 5 && cam.position[1] > 4.8, 'câmera ' + cam.position);
+  const side = faceCamera([40, 10, 10], [1, 0, 0], 50);
+  assert(side.position.join() === '90,10,10' && side.target.join() === '40,10,10', 'lado ' + side.position);
+  // Quadrado 10 × 10 na face de cima (z = 40) de um cubo de 40; "tirar" usa a normal para dentro (-Z)
+  const sq = [[15, 15, 40], [25, 15, 40], [25, 25, 40], [15, 25, 40]];
+  const c = await run('sketch', { points: sq, normal: [0, 0, -1], right: [1, 0, 0], kind: 'extrude', height: 5, mode: 'cut', part: cube(40) });
+  assert(near(c.volume, -500, 1e-2), 'bolsão ' + c.volume);
+  const b = bbox(c.parts[0].positions);
+  assert(near(b.max[2], 40, 1e-4), 'o topo continua em 40');
+  // "Somar" sai da face para fora (+Z): ressalto de 5 mm
+  const a = await run('sketch', { points: sq, normal: [0, 0, 1], right: [1, 0, 0], kind: 'extrude', height: 5, mode: 'add', part: cube(40) });
+  assert(near(a.volume, 500, 1e-2) && near(bbox(a.parts[0].positions).max[2], 45, 1e-4), 'ressalto ' + a.volume);
 });
 
 // --- Execução ----------------------------------------------------------------------

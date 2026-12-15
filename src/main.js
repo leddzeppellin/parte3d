@@ -10,7 +10,7 @@ import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePa
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
-import { splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
+import { faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
 export const VERSION = '0.5.0';
 
@@ -858,10 +858,29 @@ function addCurvePoint(e) {
 }
 
 $('btn-curve-draw').addEventListener('click', () => startCurve('cut'));
-$('btn-sketch-draw').addEventListener('click', () => startCurve('sketch'));
+$('btn-sketch-draw').addEventListener('click', () => {
+  if (curve?.drawing || !$('sketch-face').checked) return startCurve('sketch');
+  // Esboço numa face: primeiro clique escolhe a face; a câmera vira de frente para ela e o desenho fica no plano dela
+  $('btn-sketch-draw').classList.add('active');
+  viewer.onSurfaceClick((hit) => {
+    viewer.onSurfaceClick(null);
+    $('btn-sketch-draw').classList.remove('active');
+    const part = state.parts.find((p) => p.id === hit.partId);
+    if (!part || !hit.normal) return status('Não deu para ler a face: tente de novo.', true);
+    state.selected.clear();
+    state.selected.add(part.id);
+    touch();
+    const b = bbox(part.positions);
+    const dist = Math.max(60, Math.max(...b.size) * 1.6);
+    const cam = faceCamera(hit.point, hit.normal, dist);
+    viewer.lookFrom(cam.position, cam.target);
+    startCurve('sketch', { center: hit.point, normal: hit.normal });
+  });
+  status('Clique na face da peça onde quer desenhar o esboço.');
+});
 
 /** Começa a desenhar: `purpose` 'cut' (corte por curva) ou 'sketch' (esboço para extrudar/girar). */
-function startCurve(purpose) {
+function startCurve(purpose, face = null) {
   if (curve?.drawing) return stopCurveDrawing(true);
   const parts = selectedParts();
   if (purpose === 'cut' && !parts.length) return status('Selecione a peça que quer cortar.', true);
@@ -876,7 +895,12 @@ function startCurve(purpose) {
     updateFaceMode();
   }
   let center, size;
-  if (parts.length) {
+  if (face) {
+    // Plano da face clicada (a câmera já está de frente para ela)
+    const b = bbox(parts[0].positions);
+    center = face.center;
+    size = Math.max(...b.size);
+  } else if (parts.length) {
     const b = bbox(parts[0].positions);
     center = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2);
     size = Math.max(...b.size);
@@ -888,8 +912,9 @@ function startCurve(purpose) {
   curve = {
     purpose,
     partId: parts[0]?.id ?? null,
-    dir: viewer.viewDir(),
+    dir: face ? face.normal.map((v) => -v) : viewer.viewDir(),
     right: viewer.viewRight(),
+    face: !!face,
     center,
     size,
     pts: [],
@@ -911,7 +936,7 @@ function startCurve(purpose) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (!curve?.drawing || e.target.matches('input, select, textarea')) return;
+  if (!curve?.drawing || e.target.matches?.('input, select, textarea')) return;
   if (e.key === 'Enter') { e.preventDefault(); stopCurveDrawing(true); }
   else if (e.key === 'Escape') { e.preventDefault(); stopCurveDrawing(false); status('Curva cancelada.'); }
   else if (e.key === 'Backspace') { e.preventDefault(); curve.pts.pop(); showCurve(); }
@@ -1158,7 +1183,8 @@ $('btn-sketch-make').addEventListener('click', () => {
   const sk = curve;
   busy(sketchKind === 'revolve' ? 'Girando o esboço' : 'Extrudando o esboço', async () => {
     const r = await run('sketch', {
-      points: curvePts(), normal: sk.dir.map((v) => -v), right: sk.right, kind: sketchKind,
+      // Numa face, "tirar" extruda para dentro da peça (bolsão); o resto sai da face para fora
+      points: curvePts(), normal: sk.face && mode === 'cut' ? sk.dir : sk.dir.map((v) => -v), right: sk.right, kind: sketchKind,
       height: +$('sk-height').value || 10, twist: +$('sk-twist').value || 0,
       scaleTop: Math.max(0, +$('sk-top').value) / 100, both: $('sk-both').checked,
       angle: +$('sk-angle').value || 360, mode, part: part ? { ...geom(part), filament: part.filament } : null,

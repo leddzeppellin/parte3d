@@ -632,6 +632,14 @@ export class Viewer {
     this.renderer.domElement.style.cursor = fn ? 'copy' : '';
   }
 
+  /** Põe a câmera em `position` olhando para `target` (e já atualiza as matrizes, para viewDir/viewRight). */
+  lookFrom(position, target) {
+    this.controls.target.set(...target);
+    this.camera.position.set(...position);
+    this.controls.update();
+    this.camera.updateMatrixWorld();
+  }
+
   /** Direção em que a câmera olha (unitária). */
   viewDir() {
     const d = new THREE.Vector3();

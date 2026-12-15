@@ -48,7 +48,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Bordas: arredondar / chanfrar (mm) | ✅ todas as bordas externas, até 20 mil triângulos (Minkowski) | v0.5 |
 | Texto 3D (alto ou baixo relevo, altura e profundidade) | ✅ clicando na peça; também como peça separada | v0.5 |
 | Formas: adicionar sólido ou furo | ✅ cubo, cilindro, cone, esfera | v0.5 |
-| Esboço: extrudar / girar regiões, torção, tamanho do topo | ✅ plano de frente para a câmera | v0.5 |
+| Esboço: extrudar / girar regiões, torção, tamanho do topo | ✅ plano de frente para a câmera ou numa face clicada | v0.5 |
 | Reconstruir malha por voxels (densidade, tamanho do voxel) | ✅ tamanho do voxel e suavização, mantém as cores | v0.5 |
 | Suavizar fronteira entre cores | ✅ raio em mm (voto da maioria) | v0.5 |
 | Grade de encaixe (snap) 1 a 10 mm | ✅ arrastar peças na mesa e seta do corte | v0.5.x |
