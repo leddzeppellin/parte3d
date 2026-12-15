@@ -1100,20 +1100,34 @@ function shellSplit(model, paint, groups, depth, gap, conn, progress = () => {},
     let solid = track(model.intersect(shell));
     if (claimed) solid = track(solid.subtract(claimed));
     claimed = claimed ? track(M.Manifold.union(claimed, takes)) : takes;
+    solid = dropSlivers(solid);
     if (!solid.isEmpty()) pieces.push({ f, idx, solid });
   });
-  let body = claimed ? track(model.subtract(claimed)) : model;
+  let body = claimed ? dropSlivers(track(model.subtract(claimed))) : model;
   let pins = 0, notFlat = 0;
   if (conn?.enabled && !body.isEmpty()) {
     for (const pc of pieces) {
-      const r = colorPins(pc, body, paint, depth, gap, conn);
-      if (r.notFlat) { notFlat++; continue; }
+      let r = colorPins(pc, body, paint, depth, gap, conn);
+      // Mancha curva: pinos onde a superfície é quase plana no tamanho do pino, na normal local
+      if (r.notFlat) r = curvedPins(pc, body, paint, depth, gap, conn);
+      if (!r.count) { notFlat++; continue; }
       pc.solid = r.piece;
       body = r.body;
       pins += r.count;
     }
   }
   return { pieces, body, pins, notFlat };
+}
+
+/** Tira pedaços soltos de volume ~zero (lascas que sobram nas emendas das booleanas). */
+function dropSlivers(m) {
+  if (m.isEmpty()) return m;
+  const comps = m.decompose().map(track);
+  if (comps.length < 2) return m;
+  const total = Math.abs(m.volume());
+  const keep = comps.filter((c) => Math.abs(c.volume()) > Math.max(1e-3, total * 1e-9));
+  if (!keep.length || keep.length === comps.length) return m;
+  return keep.length === 1 ? keep[0] : track(M.Manifold.union(keep));
 }
 
 /**
@@ -1183,7 +1197,8 @@ function contactCore(paint, idx, down, frac) {
 }
 
 /**
- * Pinos entre uma peça de cor e o corpo: só em manchas planas (todas as normais a menos de 10° da média).
+ * Pinos entre uma peça de cor e o corpo, em manchas planas (todas as normais a menos de 10° da média);
+ * as curvas vão para `curvedPins`.
  * O pino fica preso no fundo da peça de cor (perpendicular à mancha) e entra no corpo, que ganha um furo
  * com a folga dos conectores. Cada posição é conferida: o furo (mais 1 mm de parede) fica inteiro no corpo.
  */
@@ -1237,6 +1252,77 @@ function colorPins(pc, body, paint, depth, gap, conn) {
       placed++;
       count++;
     }
+  }
+  return { piece, body, count };
+}
+
+/**
+ * Pinos numa mancha curva: cada candidato é o centro de um triângulo da mancha; a normal local é a média (por área)
+ * dos triângulos a menos de (raio do furo + parede) dele, e todos esses têm de estar a menos de 20° dela (senão a
+ * superfície curva demais ali). O pino sai do fundo da peça de cor (profundidade abaixo do ponto) ao longo da normal
+ * local, com a mesma conferência 3D do furo das manchas planas. Os candidatos mais perto do centro vêm primeiro.
+ */
+function curvedPins(pc, body, paint, depth, gap, conn) {
+  const t = paint.tris;
+  const tri = [];
+  let A = 0;
+  const g = [0, 0, 0];
+  for (const i of pc.idx) {
+    const o = i * 9;
+    const cr = cross([t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]], [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]]);
+    const a = Math.hypot(...cr) / 2;
+    if (a < 1e-9) continue;
+    const c = [(t[o] + t[o + 3] + t[o + 6]) / 3, (t[o + 1] + t[o + 4] + t[o + 7]) / 3, (t[o + 2] + t[o + 5] + t[o + 8]) / 3];
+    tri.push({ c, n: [cr[0] / (2 * a), cr[1] / (2 * a), cr[2] / (2 * a)], a, o });
+    A += a;
+    for (let k = 0; k < 3; k++) g[k] += a * c[k];
+  }
+  if (!tri.length) return { piece: pc.solid, body, count: 0 };
+  for (let k = 0; k < 3; k++) g[k] /= A;
+  const shape = conn.shape || 'cyl';
+  const r = conn.diameter / 2, tol = conn.tolerance;
+  const len = conn.length / 2;
+  const R = circumR(shape, r + tol);
+  const skin = Math.min(conn.wall, 1);
+  const reach = R + conn.wall;
+  const cos20 = Math.cos((20 * Math.PI) / 180);
+  const d2 = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+  // Tamanho da mancha (maior distância ao centro) decide 1 ou 2 pinos, como nas ilhas planas
+  let ext = 0;
+  for (const x of tri) ext = Math.max(ext, Math.sqrt(d2(x.c, g)));
+  const want = conn.perArea > 0 ? Math.min(9, Math.max(1, Math.round(A / (conn.perArea * 100)))) : (A > 900 && ext > 20 ? 2 : 1);
+  const minSep = want > 1 ? Math.max(ext * 0.9, conn.diameter * 2.5) : 0;
+  const order = tri.slice().sort((p, q) => d2(p.c, g) - d2(q.c, g));
+  let piece = pc.solid;
+  let count = 0, attempts = 0;
+  const done = [];
+  for (const cand of order) {
+    if (count >= want || attempts >= 30 + want * 10) break;
+    if (done.some((d) => Math.sqrt(d2(d, cand.c)) < Math.max(minSep, 2 * (R + skin) + conn.wall))) continue;
+    // Normal local e conferência de curvatura no raio do furo
+    const near = tri.filter((x) => d2(x.c, cand.c) <= reach * reach);
+    let n = [0, 0, 0];
+    for (const x of near) for (let k = 0; k < 3; k++) n[k] += x.n[k] * x.a;
+    n = norm(n);
+    if (near.some((x) => dot(x.n, n) < cos20)) continue;
+    // Flecha: quanto a superfície desce abaixo do plano tangente dentro do raio (superfície convexa). O furo e o
+    // pino começam essa medida mais fundo, para a borda do furo não sair da casca e o pino ficar preso na peça.
+    let sag = 0;
+    for (const x of near) for (let k = 0; k < 9; k += 3) {
+      sag = Math.max(sag, (cand.c[0] - t[x.o + k]) * n[0] + (cand.c[1] - t[x.o + k + 1]) * n[1] + (cand.c[2] - t[x.o + k + 2]) * n[2]);
+    }
+    if (sag > depth / 2) continue;
+    attempts++;
+    const fr = basis(n);
+    const at = (off) => [cand.c[0] + n[0] * off, cand.c[1] + n[1] * off, cand.c[2] + n[2] * off];
+    const testLen = len + tol * 2 + skin;
+    const test = cylinderAlong(fr, at(-depth - sag - gap - 0.01 - testLen / 2), R + skin, testLen);
+    if (track(test.intersect(body)).volume() < test.volume() * 0.985) continue;
+    const p = at(-depth - sag);
+    piece = track(piece.add(halfAlong(fr, p, shape, r, len, -1, Math.min(0.4, depth / 2) + sag)));
+    body = track(body.subtract(halfAlong(fr, p, shape, r + tol, len + tol * 2, -1, 0.1 + sag)));
+    done.push(cand.c);
+    count++;
   }
   return { piece, body, count };
 }

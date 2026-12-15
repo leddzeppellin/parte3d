@@ -64,7 +64,7 @@ tamanho/giro/deitar/cópias/organizar, diagnóstico de malha, remover pedaços, 
 ### v0.4 ✅ Fase B: cores (feita em 2026-12-14)
 1. ✅ Pincel de pintura (esfera com tamanho em mm), preenchimento por ângulo de borda e faixa de altura, apagar.
 2. ✅ Dividir por cor clicando na região.
-3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas.
+3. ✅ Encaixe entre peças de cor (área %, profundidade, folga) e pinos automáticos entre elas (também em manchas curvas).
 4. ✅ Depois de dividir: deitar cada peça na melhor face e organizar nas mesas por cor.
 5. ✅ Exportar 3MF no formato do Bambu Studio/Orca (pintura preservada, filamentos e mesas configurados).
 6. ✅ Converter um 3MF de peças separadas em um modelo único pintado (o caminho inverso).

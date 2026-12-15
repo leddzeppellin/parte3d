@@ -470,7 +470,7 @@ test('encaixe com folga: área de contato sem folga no meio da mancha', async ()
   assert(g100 < 0.5, 'contato 100% ' + g100);
 });
 
-test('pino entre peça de cor e corpo: só em mancha plana', async () => {
+test('pino entre peça de cor e corpo: mancha plana', async () => {
   const conn = { enabled: true, shape: 'cyl', diameter: 4, length: 8, tolerance: 0.2, wall: 1.5, perArea: 0 };
   const part = topPainted(30);
   const r = await run('colorsplit', { part, depth: 2, gap: 0.2, conn });
@@ -482,10 +482,26 @@ test('pino entre peça de cor e corpo: só em mancha plana', async () => {
   // Corpo perde o fundo (2,2 mm) e o furo (raio 2,2, 4,4 mm)
   const hole = Math.PI * 2.2 * 2.2 * 4.4 * r.pins;
   assert(Math.abs(27000 - 900 * 2.2 - hole - vb) < hole * 0.15, `corpo ${vb}`);
-  // Exemplo: esfera e torre não são planas → sem pino
+});
+
+test('pino entre peça de cor e corpo: manchas curvas (esfera e torre do exemplo) usam a normal local', async () => {
+  const conn = { enabled: true, shape: 'cyl', diameter: 4, length: 8, tolerance: 0.2, wall: 1.5, perArea: 0 };
   const ex = await run('example');
+  const plain = await run('colorsplit', { part: ex, depth: 1.5 });
   const re = await run('colorsplit', { part: ex, depth: 1.5, conn });
-  assert(re.pins === 0 && re.notFlat === 2, `exemplo: pinos ${re.pins}, não planas ${re.notFlat}`);
+  assert(re.pins >= 2 && re.notFlat === 0, `exemplo: pinos ${re.pins}, sem pino ${re.notFlat}`);
+  const sum = async (r, f) => (await Promise.all(r.parts.filter((p) => f(p.filament)).map(vol))).reduce((a, b) => a + b, 0);
+  // Peças de cor ganham os pinos (raio 2, 4 mm para fora); o corpo perde os furos (raio 2,2, 4,4 mm)
+  const pin = Math.PI * 4 * 4 * re.pins, hole = Math.PI * 2.2 * 2.2 * 4.4 * re.pins;
+  const dc = (await sum(re, (f) => f !== 1)) - (await sum(plain, (f) => f !== 1));
+  const db = (await sum(plain, (f) => f === 1)) - (await sum(re, (f) => f === 1));
+  assert(Math.abs(dc - pin) < pin * 0.15, `pinos ${dc.toFixed(1)} (esperado ≈ ${pin.toFixed(1)})`);
+  assert(Math.abs(db - hole) < hole * 0.15, `furos ${db.toFixed(1)} (esperado ≈ ${hole.toFixed(1)})`);
+  // Cada peça (de cor e corpo) é uma peça só: o pino está preso nela e não sobram lascas de volume zero
+  for (const p of re.parts) {
+    const d = await run('decompose', { part: { ...p, paint: null } });
+    assert(d.length === 0, `peça cor ${p.filament} se partiu em ${d.length}`);
+  }
 });
 
 test('depois de dividir: peça em pé é deitada e cada cor vai para a sua mesa', async () => {

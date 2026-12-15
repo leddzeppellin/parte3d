@@ -1405,7 +1405,7 @@ async function layoutSplit(parts, replaced, stay = [], again = []) {
 
 function pinNote(pins, notFlat) {
   if (!$('color-pins').checked) return '';
-  return ` ${pins} pino(s) entre cor e corpo.` + (notFlat ? ` ${notFlat} mancha(s) não plana(s) ficaram sem pino.` : '');
+  return ` ${pins} pino(s) entre cor e corpo.` + (notFlat ? ` ${notFlat} mancha(s) sem lugar para pino (curva demais ou fina demais).` : '');
 }
 
 // --- Dividir por cor: só a região clicada ------------------------------------------

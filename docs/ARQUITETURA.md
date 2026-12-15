@@ -144,6 +144,10 @@ já está na cena. A mesa k começa em X = k·(largura + 20) − largura/2. Na r
 regiões separadas antes são reorganizadas junto com a nova (dividem a mesa da cor). "Dividir no lugar" pula tudo.
 
 ### Encaixe entre peças de cor (`shellSplit` no worker)
+Pinos em mancha curva (`curvedPins`, quando `colorPins` acha a mancha não plana): candidatos = centros dos triângulos da
+mancha, do mais perto do centro de área para fora; normal local = média por área dos triângulos a menos de
+(raio do furo + parede); recusa se algum deles passa de 20° dela. A "flecha" (quanto os vértices próximos descem abaixo do
+plano tangente) aprofunda o início do furo e do pino. As peças passam por `dropSlivers` (tira componentes de volume ~0).
 Área de contato (`contactCore`): o que a cor toma do corpo passa a ser casca justa ∪ (casca alargada − miolo). O miolo é
 um cilindro ao longo da normal média da mancha, centrado no ponto da mancha mais perto do centro de área; o raio sai de
 ~4 000 amostras espalhadas nos triângulos (grade baricêntrica), ordenadas pela distância no plano, até somar a fração

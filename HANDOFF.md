@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.5.0)
 
-**Funciona e está testado** (59 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (60 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -85,7 +85,10 @@
   **Encaixe:** "Folga do encaixe" deixa um vão uniforme (dos lados e no fundo) entre cada peça de cor e o corpo:
   o corpo e as cores seguintes subtraem prismas alargados pela folga. "Pino entre a peça de cor e o corpo" põe
   pinos fixos no fundo das manchas planas (normais a menos de 10° da média), com furo no corpo conferido em 3D;
-  manchas curvas ficam sem pino, com aviso. Medido: mancha de 50 mm², folga 0,2 → vão de 17 mm³ (fórmula: 15).
+  manchas curvas (B9) recebem pino onde a superfície é quase plana no tamanho do pino (normais a menos de 20° da
+  normal local, no raio do furo + parede), ao longo da normal local; o furo e o pino descem a "flecha" da superfície
+  convexa para não vazar da casca. Sem lugar, aviso. Exemplo (folga 0,2): 4 pinos, 2 na esfera e 2 na torre, 1,4 s.
+  O dividir por cor agora descarta lascas de volume zero (antes a torre e o corpo do exemplo vinham com 16 cada). Medido: mancha de 50 mm², folga 0,2 → vão de 17 mm³ (fórmula: 15).
   **Área de contato sem folga (%) (B8):** com folga > 0, um miolo no meio de cada mancha (cilindro ao longo da normal
   média, raio escolhido por amostras para cobrir essa % da área, altura cobrindo a mancha toda) fica sem vão: a peça de
   cor encosta no corpo ali e o vão fica só nas bordas. Conferido: topo de cubo 20 mm, folga 0,3: vão 120 / 60 / 0 mm³
@@ -166,7 +169,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
-1. Pendentes da Fase B (em andamento, um commit cada): número da peça na tela ✅; "área %" ✅ do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+1. Pendentes da Fase B: feitos (número da peça na tela, área de contato do encaixe, pinos em manchas curvas).
 2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
 3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
@@ -193,6 +196,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B9: pinos em manchas curvas no dividir por cor (`curvedPins`, normal local e flecha); descarta lascas de volume zero (`dropSlivers`). 60 testes. B7 e B8 conferidos na VPS.
 - 2026-12-14 · PC Usuario-PC (Windows) · B8: área de contato sem folga (%) no encaixe entre cores (`contactCore` no worker). 59 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · B7: número de cada peça na tela (igual ao da lista; clique seleciona; caixa para esconder). 58 testes. v0.5.0 conferida na VPS (57/57).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.5.0: Fase C (edição) completa (C5 conferido na VPS, 57/57) — alças e pinos clicados no corte, corte por curva, texto/formas/bordas, montar e soldar, esboço, voxels e suavizar fronteira de cor. 57 testes.
