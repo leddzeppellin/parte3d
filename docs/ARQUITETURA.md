@@ -135,7 +135,8 @@ As mesas ficam numa grade de `PLATE_COLS` = 2 colunas com `PLATE_GAP` = 20 mm: c
 da sua caixa (`plateOf`; −1 fora da grade). `arrangeOnBed(..., firstPlate)` começa na mesa escolhida e continua nas
 seguintes; `platesUsed` = maior mesa com peça + 1. Na vista, `setPlates(n, ativa)` redesenha n mesas (número em
 textura de canvas, volume de impressão laranja na ativa); `framePlate`/`frameAllPlates` enquadram. As abas
-(`renderPlates` em `main.js`, a cada `onChange`) mostram max(mesas usadas, mesas criadas com "+", ativa + 1).
+(`renderPlates` em `main.js`, a cada `onChange`) mostram max(mesas usadas, `state.extraPlates`). `extraPlates` (mesas do "+"; o "×" diminui) fica no `state` e entra
+no histórico de desfazer; a mesa ativa é só da vista e volta para "Todas" se deixar de existir.
 Ao abrir um 3MF com `part.plate` (Bambu/Orca), `placeOnPlates` centraliza cada mesa do arquivo na mesa de mesmo número.
 
 ## Esboço numa face (`faceCamera`)

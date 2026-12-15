@@ -1828,13 +1828,13 @@ window.addEventListener('keydown', (e) => {
 // --- Mesas: abas embaixo da vista ---------------------------------------------------
 
 let activePlate = -1; // mesa escolhida nas abas (-1 = todas)
-let extraPlates = 0; // mesas vazias criadas com "+"
 
 /** Mesa onde "Organizar" e as cópias começam: a da aba escolhida (ou a 1). */
 const targetPlate = () => Math.max(0, activePlate);
 
 function plateCount() {
-  return Math.max(1, platesUsed(state.parts.filter((p) => !p.hidden), printer.bed), extraPlates, activePlate + 1);
+  // Mesas com peças ou criadas com "+" (state.extraPlates, que entra no desfazer)
+  return Math.max(1, platesUsed(state.parts.filter((p) => !p.hidden), printer.bed), state.extraPlates);
 }
 
 function renderPlates() {
@@ -1877,18 +1877,18 @@ function renderPlates() {
       x.title = 'Remover esta mesa vazia';
       x.addEventListener('click', (e) => {
         e.stopPropagation();
-        extraPlates = k;
         if (activePlate >= k) activePlate = k - 1;
-        renderPlates();
+        commit({ extraPlates: k });
+        status(`Mesa ${k + 1} removida (Ctrl+Z desfaz).`);
         if (activePlate >= 0) viewer.framePlate(activePlate); else viewer.frameAllPlates();
       });
       b.appendChild(x);
     }
   }
   tab('+', 'Nova mesa vazia', false, () => {
-    extraPlates = n + 1;
     activePlate = n;
-    renderPlates();
+    commit({ extraPlates: n + 1 });
+    status(`Mesa ${n + 1} criada (Ctrl+Z desfaz).`);
     viewer.framePlate(n);
   }, 'add');
 }

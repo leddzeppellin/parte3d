@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.7.1)
 
-**Funciona e está testado** (70 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (71 testes automáticos em `tests/`, todos passando):
 - **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
   abre em ~22 s (conserto automático refaz 25 730 triângulos; o original tinha 265 mil arestas com mais de 2 faces e
   777 triângulos degenerados; volume 17,64 → 17,94 cm³). Corte manual com 2 pinos e número: 17 s. "Ajustar à
@@ -31,6 +31,9 @@
   título deles (assim os efeitos de abrir/fechar continuam: pré-visualização do corte, modo pintura, carimbo, encostar
   faces). Clicar de novo no bloco, ou no título do painel, fecha. "2. Impressora" começa recolhida e mostra a
   impressora e a mesa no título.
+- **Mesas do "+" no desfazer:** `state.extraPlates` entra no retrato do histórico (`snapshot` em `state.js`); "+" e
+  "×" fazem `commit({ extraPlates })` e avisam no status. A mesa ativa não conta mais para o número de mesas: se ela
+  some num desfazer, a vista volta para "Todas".
 - **Abas de mesa (U3):** quadradinho com o número da mesa (laranja na ativa) + quantas peças; "Todas" mostra quantas
   mesas. Número no chão maior e mais claro (30% da mesa). "Todas" enquadra mais de perto e um pouco mais inclinado.
 - **Mesas em grade, numeradas, com abas (U1):** as mesas da cena ficam numa grade de 2 colunas (`PLATE_COLS`, vão de
@@ -241,7 +244,7 @@ A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pe
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos. O ROADMAP não tem mais itens
 abertos. Próximo, sem ordem fechada (decidir com o usuário):
 1. Testes com arquivos reais (abaixo) e o que aparecer deles.
-2. Ideias soltas para propor: mesas criadas com "+" entrarem no desfazer; instalar o app num Chrome de verdade (PWA).
+2. Ideias soltas para propor: instalar o app num Chrome de verdade (PWA). (Mesas do "+" no desfazer: feito.)
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -266,6 +269,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC Usuario-PC (Windows) · Mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer (`state.extraPlates`). 71 testes. v0.7.1 conferida na VPS (70/70).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.7.1: correção do abort do WASM no "Ajustar" com número gravado em modelos muito grandes. 70 testes; correção conferida na VPS (70/70).
 - 2026-12-14 · PC Usuario-PC (Windows) · Teste com STL real de 1,93 milhão de triângulos: abrir, cortar, ajustar e exportar ok; corrige abort do WASM no "Ajustar" com número gravado (cópias da malha liberadas na hora, `free()`). 70 testes. v0.7.0 conferida na VPS (69/69).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.7.0: infraestrutura (testes no GitHub Actions, volume e peso, aviso de pino atravessado, app instalável e offline) e visual novo (mesas em grade com abas, ferramentas em blocos, barra mais curta). 69 testes; U3 conferido na VPS (69/69).

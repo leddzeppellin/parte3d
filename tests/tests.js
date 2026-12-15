@@ -11,7 +11,7 @@ import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
-import { pickWithGroup, groupParts, groupIds, makePart } from '../src/state.js';
+import { pickWithGroup, groupParts, groupIds, makePart, state as appState, commit, undo, redo } from '../src/state.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -1128,6 +1128,21 @@ test('Ajustar à impressora com número gravado numa malha densa (359 mil triân
   let sum = 0;
   for (const p of r.parts) sum += (await run('validate', { mesh: p })).volume;
   assert(Math.abs(sum - v0) / v0 < 0.01, `volume ${sum.toFixed(0)} de ${v0.toFixed(0)}`);
+});
+
+test('Mesas criadas com "+" entram no desfazer (e voltam no refazer)', () => {
+  const before = appState.extraPlates;
+  assert(before === 0, 'começa sem mesas extras: ' + before);
+  commit({ extraPlates: 3 }); // "+" duas vezes a partir de 1 mesa
+  commit({ extraPlates: 2 }); // "×" na última
+  assert(appState.extraPlates === 2, 'depois de remover: ' + appState.extraPlates);
+  undo();
+  assert(appState.extraPlates === 3, 'desfazer a remoção: ' + appState.extraPlates);
+  undo();
+  assert(appState.extraPlates === 0, 'desfazer a criação: ' + appState.extraPlates);
+  redo();
+  assert(appState.extraPlates === 3, 'refazer: ' + appState.extraPlates);
+  undo();
 });
 
 // --- Execução ----------------------------------------------------------------------
