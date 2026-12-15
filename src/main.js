@@ -6,7 +6,7 @@ import { loadFile } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport } from './geo/mesh.js';
-import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed } from './geo/transform.js';
+import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
@@ -245,6 +245,42 @@ $('btn-delete').addEventListener('click', () => {
 });
 
 $('explode').addEventListener('input', (e) => viewer.setExplode((+e.target.value / 100) * 1.5));
+// Grade de encaixe e arrastar peças selecionadas na mesa
+const snapStep = () => +$('snap').value || 0;
+$('snap').value = localStorage.getItem('parte3d.snap') ?? '0';
+viewer.setGridStep(snapStep());
+$('snap').addEventListener('change', () => {
+  localStorage.setItem('parte3d.snap', $('snap').value);
+  viewer.setGridStep(snapStep());
+});
+let moveBox = null; // caixa das peças sendo arrastadas
+const mm1 = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+viewer.onPartDrag((phase, d) => {
+  if (phase === 'can') {
+    if (!state.selected.has(d)) return null;
+    const parts = selectedParts();
+    let min = [Infinity, Infinity];
+    for (const p of parts) {
+      const b = bbox(p.positions);
+      min = [Math.min(min[0], b.min[0]), Math.min(min[1], b.min[1])];
+    }
+    moveBox = min;
+    return parts.map((p) => p.id);
+  }
+  const step = d.alt ? 0 : snapStep();
+  const dx = snapDelta(moveBox[0], d.dx, step), dy = snapDelta(moveBox[1], d.dy, step);
+  if (phase === 'move') {
+    status(`Movendo: ${mm1(dx)} × ${mm1(dy)} mm` + (step ? ` (grade de ${step} mm; Alt solta)` : ''));
+    return [dx, dy];
+  }
+  if (Math.abs(d.dx) < 1e-6 && Math.abs(d.dy) < 1e-6) return null;
+  const map = new Map(selectedParts().map((p) => [p.id, makePart({ ...p, ...movePart(p, d.dx, d.dy, 0) })]));
+  for (const [oldId, np] of map) if (state.selected.delete(oldId)) state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  status(`Peças movidas ${mm1(d.dx)} × ${mm1(d.dy)} mm.`);
+  return null;
+});
+
 // Números das peças na tela (a escolha fica guardada no navegador)
 $('show-labels').checked = localStorage.getItem('parte3d.labels') !== '0';
 viewer.setLabels($('show-labels').checked);
@@ -536,6 +572,7 @@ const cutInfo = () => {
 
 /** Põe o plano em `mm` no eixo escolhido (limitado à peça) e atualiza o controle deslizante. */
 function setCutMm(mm, box) {
+  if (snapStep() > 0) mm = Math.round(mm / snapStep()) * snapStep();
   const t = (mm - box.min[cutAxis]) / (box.max[cutAxis] - box.min[cutAxis] || 1);
   cutT = Math.min(1, Math.max(0, t));
   $('cut-pos').value = Math.round(cutT * 1000);

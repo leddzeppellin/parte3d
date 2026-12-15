@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { bbox } from './geo/mesh.js';
+import { gridLines } from './geo/transform.js';
 
 // Raio acelerado (BVH): acertar a peça com o mouse fica rápido mesmo com milhões de triângulos
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
@@ -45,6 +46,10 @@ export class Viewer {
     this.explode = 0;
     this.sceneCenter = new THREE.Vector3();
     this.pickHandler = null;
+    this.partDragFn = null; // arrastar peças selecionadas na mesa
+    this.dragIds = new Set();
+    this.dragOffset = new THREE.Vector3();
+    this.gridStep = 10;
     // Números das peças (etiquetas HTML por cima da tela, iguais aos da lista)
     this.labelLayer = document.createElement('div');
     this.labelLayer.className = 'part-labels';
@@ -94,10 +99,17 @@ export class Viewer {
     );
     plate.position.z = -0.05;
     this.bedGroup.add(plate);
-    const grid = new THREE.GridHelper(Math.max(x, y), Math.round(Math.max(x, y) / 10), 0x4a5060, 0x343945);
-    grid.rotation.x = Math.PI / 2;
-    grid.scale.set(x / Math.max(x, y), 1, y / Math.max(x, y));
-    this.bedGroup.add(grid);
+    // Grade no passo da grade de encaixe (10 mm sem encaixe), linhas a partir do centro da mesa
+    const step = this.gridStep > 0 ? this.gridStep : 10;
+    const pos = [];
+    const strong = [];
+    for (const gx of gridLines(x / 2, step)) (Math.abs(gx) < 1e-9 ? strong : pos).push(gx, -y / 2, 0, gx, y / 2, 0);
+    for (const gy of gridLines(y / 2, step)) (Math.abs(gy) < 1e-9 ? strong : pos).push(-x / 2, gy, 0, x / 2, gy, 0);
+    for (const [arr, color] of [[pos, 0x343945], [strong, 0x4a5060]]) {
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3));
+      this.bedGroup.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color })));
+    }
     const box = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(x, y, z)),
       new THREE.LineBasicMaterial({ color: 0x5b6475, transparent: true, opacity: 0.55 }),
@@ -233,9 +245,29 @@ export class Viewer {
   }
 
   applyExplode() {
-    for (const entry of this.cache.values()) {
+    for (const [id, entry] of this.cache) {
       entry.group.position.copy(entry.center).sub(this.sceneCenter).multiplyScalar(this.explode);
+      if (this.dragIds.has(id)) entry.group.position.add(this.dragOffset);
     }
+  }
+
+  /** Passo da grade desenhada na mesa (mm; 0 = 10 mm, sem encaixe). */
+  setGridStep(step) {
+    this.gridStep = step;
+    if (this.bed) this.setBed(this.bed);
+  }
+
+  /**
+   * Arrastar peças na mesa: `fn('can', partId)` diz quais ids arrastar (vazio = não arrasta, a câmera gira);
+   * `fn('move', {dx, dy, alt})` devolve o deslocamento [dx, dy] já com a grade; `fn('end', {dx, dy, alt})` aplica.
+   */
+  onPartDrag(fn) { this.partDragFn = fn; }
+
+  /** Mostra as peças `ids` deslocadas (só na tela, durante o arraste). */
+  previewDrag(ids, dx, dy) {
+    this.dragIds = new Set(ids);
+    this.dragOffset.set(dx, dy, 0);
+    this.applyExplode();
   }
 
   /** Mostra o plano de corte: normal, deslocamento (n·x = offset), centro e tamanho de referência. */
@@ -663,6 +695,7 @@ export class Viewer {
     let down = null;
     let painting = false;
     let dragging = null; // alça sendo arrastada
+    let moving = null; // peças sendo arrastadas na mesa
     let drawing = false; // curva sendo desenhada
     let raf = 0;
     const el = this.renderer.domElement;
@@ -679,6 +712,21 @@ export class Viewer {
           el.style.cursor = 'grabbing';
           this.handleDragFn(h.kind, 'start', h.dir ? { shift: 0 } : v0);
           return;
+        }
+      }
+      if (this.partDragFn && !this.drawHandler && !this.paintHandler && !this.surfaceClick && !this.sectionClick) {
+        const hit = this.hitAt(e);
+        const ids = hit ? this.partDragFn('can', hit.partId) : null;
+        if (ids?.length) {
+          // Arrasta num plano horizontal na altura do ponto clicado
+          const z = hit.world.z;
+          const p0 = this.rayPlane(e, [0, 0, 1], [0, 0, z]);
+          if (p0) {
+            moving = { ids, z, p0, moved: false, last: [0, 0] };
+            this.controls.enabled = false;
+            el.setPointerCapture(e.pointerId);
+            return;
+          }
         }
       }
       if (this.drawHandler) {
@@ -702,6 +750,16 @@ export class Viewer {
       if (dragging) {
         const v = this.dragValue(dragging.h, e);
         if (v) this.handleDragFn?.(dragging.h.kind, 'move', dragging.h.dir ? { shift: v.shift - dragging.v0.shift } : v);
+        return;
+      }
+      if (moving) {
+        if (!moving.moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 4) return;
+        const p = this.rayPlane(e, [0, 0, 1], [0, 0, moving.z]);
+        if (!p) return;
+        moving.moved = true;
+        el.style.cursor = 'grabbing';
+        const d = this.partDragFn('move', { dx: p[0] - moving.p0[0], dy: p[1] - moving.p0[1], alt: e.altKey });
+        if (d) { moving.last = d; this.previewDrag(moving.ids, d[0], d[1]); }
         return;
       }
       if (drawing) { this.drawHandler?.('move', e); return; }
@@ -737,6 +795,19 @@ export class Viewer {
         down = null;
         this.paintHandler?.('end', null, e);
         return;
+      }
+      if (moving) {
+        const m = moving;
+        moving = null;
+        this.controls.enabled = true;
+        el.style.cursor = '';
+        if (m.moved) {
+          down = null;
+          this.previewDrag([], 0, 0);
+          this.partDragFn('end', { dx: m.last[0], dy: m.last[1] });
+          return;
+        }
+        // Não mexeu: é um clique normal (segue para a seleção)
       }
       if (drawing) {
         drawing = false;

@@ -114,6 +114,12 @@ Para cada filamento (menos o de maior área): cada triângulo pintado vira um pr
 0,05 mm para fora até *profundidade* para dentro. A união dos prismas é intersectada com o modelo e subtraída das
 cores já atribuídas. O corpo é o modelo menos todas as cores. A soma dos volumes é igual à do modelo (há teste).
 
+## Arrastar peças e grade (`onPartDrag`, `snapDelta`)
+No `pointerdown` sobre uma peça selecionada (sem outro modo ligado), a câmera para e o arraste usa o plano z = altura do
+ponto clicado; a tela só desloca os grupos (`previewDrag`, somado à vista explodida) e, no fim, `main.js` aplica
+`movePart` e `commit()`. A grade age no canto mínimo X/Y da seleção (`snapDelta`), em múltiplos do passo a partir do
+centro da mesa (o mesmo das linhas desenhadas, `gridLines`).
+
 ## Números das peças na tela (`Viewer.updateLabels`)
 Cada peça tem um `<span class="part-label">` numa camada HTML por cima do canvas. O ponto de apoio é o topo da peça
 (centro em X/Y, Z máximo), somado ao deslocamento da vista explodida e projetado com a câmera a cada quadro; fora da

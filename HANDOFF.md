@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.5.0)
 
-**Funciona e está testado** (60 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (61 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -22,6 +22,12 @@
 - Validação de malha fechada ao abrir, com **conserto automático** de defeitos pequenos (arestas usadas por
   1, 3 ou 4 triângulos, buracos) e botão ⚕ "Reparar" por peça.
 - Peça pintada usa como filamento principal a cor de **maior área** (antes usava o padrão do objeto).
+- **Arrastar peças e grade de encaixe (C6):** arrastar com o botão esquerdo uma peça selecionada move todas as
+  selecionadas na mesa (plano horizontal na altura do ponto clicado; sem mexer = clique normal; peça não selecionada =
+  câmera gira). "Grade de encaixe" (painel Peças: 1, 2, 5 ou 10 mm, guardada no navegador) faz o canto mínimo X/Y da
+  seleção cair na grade (Alt solta), arredonda a posição da seta do plano de corte e desenha a mesa nesse passo, a partir
+  do centro. Mover é rígido: a posição de montagem (`home`) continua valendo. Conferido no exemplo: canto (−100, −35) →
+  (−70, −30) com grade de 10 mm.
 - **Número da peça na tela (B7):** cada peça mostra por cima o mesmo número da lista (etiqueta HTML projetada no topo
   da peça a cada quadro; acompanha a vista explodida; laranja = selecionada; clicar no número seleciona). Caixa
   "Números das peças na tela" no painel Peças (fica guardada no navegador).
@@ -170,7 +176,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
 1. Pendentes da Fase B: feitos (número da peça na tela, área de contato do encaixe, pinos em manchas curvas).
-2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
+2. Restos da Fase C (em andamento, um commit cada): grade de encaixe ✅; grupos de peças; animação do corte; esboço numa face escolhida.
 3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
@@ -196,6 +202,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · C6: arrastar peças selecionadas na mesa com grade de encaixe (1 a 10 mm; também na seta do corte; grade da mesa no passo). 61 testes. B9 conferido na VPS (60/60).
 - 2026-12-14 · PC Usuario-PC (Windows) · B9: pinos em manchas curvas no dividir por cor (`curvedPins`, normal local e flecha); descarta lascas de volume zero (`dropSlivers`). 60 testes. B7 e B8 conferidos na VPS.
 - 2026-12-14 · PC Usuario-PC (Windows) · B8: área de contato sem folga (%) no encaixe entre cores (`contactCore` no worker). 59 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · B7: número de cada peça na tela (igual ao da lista; clique seleciona; caixa para esconder). 58 testes. v0.5.0 conferida na VPS (57/57).

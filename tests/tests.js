@@ -3,7 +3,7 @@ import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
 import { repairTopology, meshReport, bbox, paintAreas } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
-import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart } from '../src/geo/transform.js';
+import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { build3MF, buildBambu3MF, toSTL } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
@@ -934,6 +934,15 @@ test('tela: números das peças ficam sobre cada peça, na ordem da lista', asyn
   assert(box.querySelectorAll('.part-label').length === 1 && box.querySelector('.part-label').textContent === '1', 'depois de excluir');
   v.dispose();
   box.remove();
+});
+
+test('grade de encaixe: canto cai na grade e as linhas da mesa saem do centro', () => {
+  assert(near(snapDelta(3.2, 10, 5), 11.8, 1e-9), 'canto 3,2 + 10 → 15: ' + snapDelta(3.2, 10, 5));
+  assert(near(snapDelta(-7, -1.4, 2), -1, 1e-9), 'canto -7 - 1,4 → -8: ' + snapDelta(-7, -1.4, 2));
+  assert(snapDelta(3.2, 10, 0) === 10, 'sem grade não mexe');
+  const g = gridLines(128, 10);
+  assert(g.length === 25 && g[0] === -120 && g[12] === 0 && g[24] === 120, 'linhas ' + g.length);
+  assert(gridLines(110, 5).length === 45, 'passo 5');
 });
 
 // --- Execução ----------------------------------------------------------------------

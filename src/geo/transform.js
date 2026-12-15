@@ -68,6 +68,23 @@ export function movePart(part, dx, dy, dz) {
 }
 
 /**
+ * Grade de encaixe: quanto mover (`d`) para o ponto `min` (canto da seleção) andar `d` e cair num múltiplo de `step`.
+ * step <= 0 = sem grade.
+ */
+export function snapDelta(min, d, step) {
+  if (!(step > 0)) return d;
+  return Math.round((min + d) / step) * step - min;
+}
+
+/** Posições das linhas da grade dentro de [-half, half], múltiplos de `step` a partir do centro. */
+export function gridLines(half, step) {
+  const out = [];
+  const n = Math.floor(half / step + 1e-9);
+  for (let k = -n; k <= n; k++) out.push(k * step);
+  return out;
+}
+
+/**
  * Organiza peças em fileiras na mesa (centrada na origem). Peças que não cabem vão para mesas
  * extras, à direita da primeira. Gira 90° em Z as peças mais compridas em Y, para as fileiras
  * ficarem baixas e caber mais por mesa. Devolve { parts: [dados novos], plates }.
