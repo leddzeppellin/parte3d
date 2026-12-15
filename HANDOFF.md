@@ -212,7 +212,9 @@
 - **Ainda não testado:** 3MF do Orca-Flashforge.
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
-PC do serviço: `modelos/urso.3mf`. PC Usuario-PC: o urso ainda não foi copiado; há `modelos/grande.3mf` (1,5 milhão de
+PC do serviço (`Desktop\Parte3D\parte3d`): `modelos/urso.3mf`, `modelos/original.3mf` (a tigela multicor) e os scripts de medição
+`bench.js` (tempo e peças do dividir por cor), `fit.js` (peças abertas, soltas ou que se invadem) e `view.js` (galeria e seções),
+importados no console do app. Nada disso vem no `git pull`: leve a pasta `modelos/` por pendrive ou nuvem privada. PC Usuario-PC: o urso ainda não foi copiado; há `modelos/grande.3mf` (1,5 milhão de
 triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquina, copie os arquivos antes de testar.
 
 **Limitações conhecidas:**
@@ -227,7 +229,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 - O 3MF do Bambu/Orca é montado na página (não no worker): em modelos grandes a tela fica parada uns 10 s.
 - Ainda não aberto na interface do Bambu Studio (só no OrcaSlicer, pela linha de comando). O projeto não traz o
   perfil da impressora: o slicer usa o perfil selecionado e o tamanho de mesa gravado.
-- Dividir por cor depois de muita pincelada fica mais lento: cada triângulo pintado vira um prisma (exemplo com um
+- "Casca fina" depois de muita pincelada fica mais lenta: cada triângulo pintado vira um prisma (exemplo com um
   traço largo: 5 s, contra 0,4 s sem o traço). O reagrupamento no fim da pincelada já reduz isso em ~4×.
 - Em cortes sucessivos, o app avisa (I3) mas não impede que um corte novo atravesse um pino anterior. O aviso só vale
   para peças que guardam a posição de montagem (simplificar, reparar etc. perdem) e não para o corte por curva.
@@ -271,9 +273,12 @@ memória do "Ajustar" com número gravado em modelos de milhões de triângulos;
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção. Próximo:
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
-2. Testes com arquivos reais (abaixo) e o que aparecer deles.
-Em paralelo, quando o usuário mandar: testar 3MF do Orca-Flashforge (Creality Print: feito) e um modelo multicor de verdade;
-abrir no Bambu Studio um 3MF exportado pelo app.
+   Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
+   Na tela, a tigela dá 18 peças, 5 pinos, 1 divisa sem pino, 1 encaixe que pode travar e 9 peças com menos de 2,5 mm
+   (garras, brilhos): aumentar "Ignorar manchas menores que" deixa essas na cor vizinha.
+2. Abrir no Bambu Studio um 3MF exportado pelo app (o da tigela dividida só foi reaberto no próprio Parte3D).
+3. Testar um 3MF do Orca-Flashforge, quando o usuário mandar (Creality Print e modelo multicor real: feitos).
+4. Deixar o "Dividir por cor" mais rápido em PC com pouca memória: cerca de metade do tempo é `separationField` (o campo na grade).
 
 ## Como está organizado (resumo)
 - `index.html` + `css/app.css`: interface.
@@ -296,6 +301,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC do serviço (Windows) · Só documentação: próximos passos e arquivos de teste revisados para continuar no PC de casa; a pasta do projeto neste PC passou a ser `Desktop\Parte3D\parte3d`.
 - 2026-12-15 · PC do serviço (Windows) · v0.8.0: "Dividir por cor" refeito para produção (embutidos, blocos inteiros, divisas lisas e planas, pinos conferidos, avisos). 77 testes.
 - 2026-12-15 · PC do serviço (Windows) · v0.7.3: abrir 3MF com centenas de milhares de triângulos pintados não estoura mais a pilha (`maxFilament`). Primeiro modelo multicor real testado; "Dividir por cor" nele é lento demais (próximo passo). 73 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · Testado um 3MF real do Creality Print 7.3 (Pokéball, 7 mesas, 33 partes): abre certo sem mudar o leitor. Teste novo com o mesmo formato (cores #RRGGBBAA, face_property, filamento herdado, mesas). 72 testes.
