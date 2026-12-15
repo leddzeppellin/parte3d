@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.7.2] - 2026-12-15
 ### Adicionado
 - Criar uma mesa com "+" ou remover com "×" agora pode ser desfeito e refeito (Ctrl+Z / Ctrl+Y).
 
