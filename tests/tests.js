@@ -11,6 +11,7 @@ import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane } from '../src/geo/cutplane.js';
 import { zipSync, strToU8 } from 'fflate';
+import { pickWithGroup, groupParts, groupIds, makePart } from '../src/state.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -943,6 +944,25 @@ test('grade de encaixe: canto cai na grade e as linhas da mesa saem do centro', 
   const g = gridLines(128, 10);
   assert(g.length === 25 && g[0] === -120 && g[12] === 0 && g[24] === 120, 'linhas ' + g.length);
   assert(gridLines(110, 5).length === 45, 'passo 5');
+});
+
+test('grupos: clicar numa peça seleciona o grupo; agrupar numera e desagrupar solta', () => {
+  let parts = [1, 2, 3, 4].map((id) => ({ id, group: null }));
+  parts = groupParts(parts, [2, 3]);
+  assert(parts[1].group === 1 && parts[2].group === 1 && parts[0].group == null, 'grupo 1');
+  parts = groupParts(parts, [4]);
+  assert(parts[3].group === 2, 'grupo seguinte ' + parts[3].group);
+  let sel = pickWithGroup(parts, new Set(), 3, false);
+  assert(sel.size === 2 && sel.has(2) && sel.has(3), 'clique no grupo');
+  sel = pickWithGroup(parts, sel, 2, false);
+  assert(sel.size === 0, 'clicar de novo desmarca');
+  sel = pickWithGroup(parts, new Set([1]), 2, true);
+  assert(sel.size === 3, 'com Ctrl soma o grupo');
+  sel = pickWithGroup(parts, sel, 3, true);
+  assert(sel.size === 1 && sel.has(1), 'com Ctrl tira o grupo');
+  parts = groupParts(parts, [2], false);
+  assert(groupIds(parts, 3).join() === '3' && groupIds(parts, 2).join() === '2', 'desagrupar');
+  assert(makePart({ positions: new Float32Array(9), indices: new Uint32Array(3), group: 5 }).group === 5, 'makePart guarda o grupo');
 });
 
 // --- Execução ----------------------------------------------------------------------

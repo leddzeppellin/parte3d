@@ -107,6 +107,7 @@ button.danger { color: var(--danger); }
   color: #fff; background: rgba(20, 23, 29, 0.78); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 9px;
   padding: 3px 6px; margin-top: -4px; user-select: none; }
 .part-label.sel { background: #b35c00; border-color: #ffb066; }
+.part-list .grp { font-size: 10px; color: #ffb066; border: 1px solid #6a4a20; border-radius: 6px; padding: 0 4px; margin-right: 4px; }
 .part-list .num { color: var(--muted); font-size: 11px; min-width: 1.4em; display: inline-block; }
 #viewer { position: absolute; inset: 0; }
 .overlay-info {

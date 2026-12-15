@@ -19,6 +19,8 @@ export function makePart(data) {
     paint: data.paint || null,
     // Posições dos vértices no lugar de montagem (ver src/geo/assemble.js); some se a malha mudar
     home: data.home && data.positions && data.home.length === data.positions.length ? data.home : null,
+    // Grupo (número): peças do mesmo grupo são selecionadas e movidas juntas
+    group: data.group ?? null,
     hidden: false,
   };
 }
@@ -79,6 +81,39 @@ export function ensureFilaments(n) {
   const fil = state.filaments.slice();
   while (fil.length < n) fil.push({ color: PALETTE[fil.length % PALETTE.length] });
   return fil;
+}
+
+/** Ids das peças do mesmo grupo de `id` (ou só ele, se não tiver grupo). */
+export function groupIds(parts, id) {
+  const p = parts.find((x) => x.id === id);
+  if (!p || p.group == null) return [id];
+  return parts.filter((x) => x.group === p.group).map((x) => x.id);
+}
+
+/**
+ * Seleção depois de clicar na peça `id` (null = no vazio), levando o grupo junto. Sem `additive`: seleciona só o
+ * grupo (clicar de novo no que já é a seleção inteira desmarca); com `additive`: liga/desliga o grupo.
+ */
+export function pickWithGroup(parts, selected, id, additive) {
+  const out = new Set(selected);
+  if (id == null) { if (!additive) out.clear(); return out; }
+  const ids = groupIds(parts, id);
+  if (additive) {
+    const on = !ids.every((x) => out.has(x));
+    for (const x of ids) if (on) out.add(x); else out.delete(x);
+    return out;
+  }
+  const only = out.size === ids.length && ids.every((x) => out.has(x));
+  out.clear();
+  if (!only) ids.forEach((x) => out.add(x));
+  return out;
+}
+
+/** Peças com `ids` num grupo novo (número seguinte ao maior em uso); devolve a lista nova de peças. */
+export function groupParts(parts, ids, on = true) {
+  const set = new Set(ids);
+  const g = on ? Math.max(0, ...parts.map((p) => p.group || 0)) + 1 : null;
+  return parts.map((p) => (set.has(p.id) ? { ...p, group: g } : p));
 }
 
 export function selectedParts() {

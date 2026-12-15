@@ -1,7 +1,7 @@
 // Interface: liga os botões da tela ao estado, ao visualizador e ao worker de geometria.
 import { Viewer } from './viewer.js';
 import { PRINTERS, loadPrinterChoice, savePrinterChoice } from './printers.js';
-import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE } from './state.js';
+import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE, pickWithGroup, groupParts } from './state.js';
 import { loadFile } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
@@ -204,7 +204,7 @@ function renderParts() {
       : state.filaments[part.filament - 1]?.color || '#ccc';
     li.innerHTML = `
       <span class="swatch" style="background:${swatch}"></span>
-      <span class="name" title="${s} mm"><span class="num">${k + 1}</span>${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
+      <span class="name" title="${s} mm"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
       <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
       <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
@@ -220,14 +220,10 @@ function renderParts() {
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function pick(id, additive) {
-  if (id == null) { if (!additive) state.selected.clear(); touch(); return; }
-  if (additive) {
-    if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
-  } else {
-    const only = state.selected.size === 1 && state.selected.has(id);
-    state.selected.clear();
-    if (!only) state.selected.add(id);
-  }
+  // Peças de um grupo são selecionadas juntas
+  const next = pickWithGroup(state.parts, state.selected, id, additive);
+  state.selected.clear();
+  next.forEach((x) => state.selected.add(x));
   touch();
 }
 viewer.onPick(pick);
@@ -322,6 +318,21 @@ function unionParts(parts, name) {
     status(`${parts.length} peças unidas` + (colors > 1 ? `, com ${colors} cores guardadas como pintura (dá para dividir por cor de novo ou exportar pintado).` : '.'));
   });
 }
+
+// Grupos: o mesmo objeto de peça é trocado por uma cópia com o grupo (a malha não muda)
+$('btn-group').addEventListener('click', () => {
+  const parts = needSelection(2);
+  if (!parts) return;
+  const parts2 = groupParts(state.parts, parts.map((p) => p.id));
+  commit({ parts: parts2 });
+  status(`Grupo ${parts2.find((p) => p.id === parts[0].id).group} criado com ${parts.length} peças: clicar numa seleciona todas e elas se movem juntas.`);
+});
+$('btn-ungroup').addEventListener('click', () => {
+  const parts = selectedParts().filter((p) => p.group != null);
+  if (!parts.length) return status('Nenhuma peça selecionada está em grupo.', true);
+  commit({ parts: groupParts(state.parts, parts.map((p) => p.id), false) });
+  status(`${parts.length} peça(s) fora do grupo.`);
+});
 
 $('btn-union').addEventListener('click', () => {
   const parts = needSelection(2);
