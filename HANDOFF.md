@@ -12,7 +12,14 @@
 
 ## Estado atual (v0.6.0)
 
-**Funciona e está testado** (66 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (67 testes automáticos em `tests/`, todos passando):
+- **App instalável e offline (I4):** `manifest.webmanifest` + ícones (`icons/`) + `sw.js`. O service worker guarda
+  na instalação a página, os módulos de `src/` (lista `APP`) e as bibliotecas do CDN (lista `CDN`, versões fixas);
+  arquivos do app vêm da rede primeiro (push na VPS aparece na hora) e do cache sem rede; o CDN vem do cache primeiro.
+  Botão "⤓ Instalar" aparece no topo quando o navegador oferece instalação. Conferido no Chrome sem janela: com o
+  servidor derrubado, a página recarregou pelo cache (33 arquivos) e o exemplo abriu e rodou no worker (504 320 mm³).
+  O painel de navegador do Claude não aceita service worker (erro ao registrar até com o servidor do Python): teste o
+  offline no Chrome. `tools/serve.ps1` agora responde HEAD e não cai num pedido com erro.
 - **Aviso de pino atravessado (I3):** o corte (manual e "Ajustar à impressora") devolve onde ficaram os pinos
   (`pinSites`: centro, eixo, raio do furo, meio comprimento); as peças guardam isso em `part.pins`, no lugar de montagem
   como `home` (seguem mover/girar/deitar). Ao posicionar um corte novo, o painel mostra em vermelho quantos pinos o plano
@@ -204,7 +211,7 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 Próximo, sem ordem fechada (decidir com o usuário):
 1. Infraestrutura (em andamento, um commit cada): testes automáticos no GitHub Actions ✅; volume e peso por peça ✅;
-   aviso de pino atravessado por um corte novo ✅; PWA offline.
+   aviso de pino atravessado por um corte novo ✅; PWA offline ✅ (infraestrutura completa).
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
@@ -229,6 +236,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · I4: app instalável e offline (manifesto, ícones, `sw.js`, botão Instalar); `serve.ps1` aceita HEAD. 67 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I3: aviso quando o plano de corte atravessa pinos de um corte anterior (`pinSites`, `part.pins`, `pinsCrossed`). 66 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · I2: volume e peso (maciço) de cada peça e total, com escolha do material. 65 testes. I1: primeira execução no GitHub Actions passou (64 testes, 7 s).
 - 2026-12-14 · PC Usuario-PC (Windows) · I1: testes automáticos no GitHub Actions (Chrome sem janela, `tools/run-tests.mjs` sem dependências). v0.6.0 conferida na VPS (64/64).

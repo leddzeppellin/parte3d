@@ -1009,6 +1009,29 @@ test('pino atravessado: o corte devolve onde ficaram os pinos e um plano novo pe
   assert(pinsCrossed([s], [2, 0, 0], 2 * s.p[0]) === 1 && pinsCrossed([s], [1, 0, 0], s.p[0] + s.r + 0.5) === 0, 'vertical');
 });
 
+test('app instalável: manifesto, ícones e todos os arquivos que o service worker guarda existem', async () => {
+  const root = new URL('../', location.href);
+  const man = await (await fetch(new URL('manifest.webmanifest', root))).json();
+  assert(man.short_name === 'Parte3D' && man.display === 'standalone' && man.icons.length === 2, 'manifesto');
+  for (const ic of man.icons) assert((await fetch(new URL(ic.src, root))).ok, 'ícone ' + ic.src);
+  const sw = await (await fetch(new URL('sw.js', root))).text();
+  const lists = { APP: /const APP = (\[[^\]]+\])/, CDN: /const CDN = (\[[^\]]+\])/ };
+  const list = (name) => JSON.parse(sw.match(lists[name])[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+  const app = list('APP');
+  assert(app.length > 20, 'lista APP ' + app.length);
+  const missing = [];
+  for (const f of app) if (!(await fetch(new URL(f, root), { method: 'HEAD' })).ok) missing.push(f);
+  assert(!missing.length, 'faltam no servidor: ' + missing.join(', '));
+  // Todo módulo de src/ que a página carrega está na lista (senão só fica offline depois de usado)
+  const loaded = performance.getEntriesByType('resource').map((e) => new URL(e.name)).filter((u) => u.origin === location.origin && u.pathname.includes('/src/'))
+    .map((u) => u.pathname.slice(u.pathname.indexOf('/src/') + 1));
+  const notListed = [...new Set(loaded)].filter((f) => !app.includes(f));
+  assert(!notListed.length, 'fora da lista APP: ' + notListed.join(', '));
+  // As bibliotecas do CDN têm as mesmas versões do importmap dos testes
+  const cdn = list('CDN');
+  for (const u of ['three@0.170.0', 'manifold-3d@4.0.0', 'fflate@0.8.2', 'three-mesh-bvh@0.8.3']) assert(cdn.some((x) => x.includes(u)), 'CDN sem ' + u);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

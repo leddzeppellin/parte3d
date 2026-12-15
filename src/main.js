@@ -18,6 +18,25 @@ const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
 $('app-version').textContent = 'v' + VERSION;
 
+// App instalável e offline: o service worker (sw.js) guarda o app e as bibliotecas depois da primeira visita
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker não registrado:', e));
+}
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $('btn-install').hidden = false;
+});
+$('btn-install').addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $('btn-install').hidden = true;
+});
+window.addEventListener('appinstalled', () => { $('btn-install').hidden = true; });
+
 // --- Status e "ocupado" -----------------------------------------------------------
 
 function status(msg, isError = false) {

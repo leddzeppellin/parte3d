@@ -22,7 +22,8 @@ entre elas e o **HANDOFF.md** é a memória de trabalho compartilhada. Siga esta
 ## Convenções do código
 - Interface e comentários em **português do Brasil**.
 - Sem etapa de build: HTML + módulos ES. Dependências por CDN com **versão fixa** (ver `index.html` e `src/geo/worker.js`).
-  Ao trocar versão de biblioteca, troque nos dois lugares e no `tests/index.html`.
+  Ao trocar versão de biblioteca, troque nos dois lugares, no `tests/index.html` e na lista `CDN` do `sw.js`.
+  Arquivo novo em `src/`: acrescente na lista `APP` do `sw.js` (senão só entra no cache offline depois de usado).
 - Geometria pesada só no worker (`src/geo/worker.js`). A página nunca usa manifold diretamente.
 - Peças são imutáveis: cada operação cria peças novas (`makePart`) e chama `commit()` (histórico de desfazer).
 - Todo objeto manifold criado no worker passa por `track()` para liberar memória do WASM.

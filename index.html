@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parte3D: dividir modelos 3D para impressão</title>
   <link rel="stylesheet" href="css/app.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="theme-color" content="#1b1e24">
   <script type="importmap">
   {
     "imports": {
@@ -20,6 +24,7 @@
   <header class="topbar">
     <div class="brand">Parte3D <span class="version" id="app-version"></span></div>
     <div class="topbar-actions">
+      <button id="btn-install" hidden title="Instala o Parte3D como aplicativo (abre em janela própria e funciona sem internet)">⤓ Instalar</button>
       <button id="btn-frame" title="Enquadrar as peças selecionadas (F)">⌖ Enquadrar</button>
       <button id="btn-undo" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
       <button id="btn-redo" title="Refazer (Ctrl+Y)">↷ Refazer</button>

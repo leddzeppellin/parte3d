@@ -4,6 +4,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 ### Adicionado
+- O app pode ser instalado (botão "Instalar" no topo, quando o navegador oferece) e abre sem internet depois da primeira visita.
 - Corte manual: aviso em vermelho quando o plano atravessa pinos de um corte anterior (também depois de mover ou girar a peça).
 - Peso de cada peça na lista (e volume ao passar o mouse), com o total das selecionadas; escolha do material (PLA, PETG, ABS, ASA, TPU, PC, Nylon) no painel Peças.
 

@@ -136,6 +136,13 @@ de montagem da peça-base (`rigidFit(atual, home)`), soma aos `pins` herdados e 
 peça nova. Para conferir um plano, `rigidFit(home, atual)` traz os pinos para a posição atual; um pino cruza se o
 alcance do cilindro na direção da normal do plano (|cos|·meio comprimento + |sen|·raio) passa dos dois lados.
 
+## App instalável e offline (`sw.js`, `manifest.webmanifest`)
+O service worker fica na raiz (escopo = o app inteiro, inclusive `tests/`). Na instalação guarda `APP` (página, CSS,
+módulos de `src/`, ícones) e `CDN` (bibliotecas com versão fixa); depois, cada GET bem-sucedido entra no cache.
+Mesma origem: rede primeiro e cache sem rede (com `ignoreSearch`, por causa de `?r=`); `cdn.jsdelivr.net`: cache
+primeiro. O nome do cache (`parte3d-v1`) troca quando a estratégia mudar; caches antigos são apagados no `activate`.
+Um teste confere que todo módulo de `src/` carregado pela página está em `APP` e que os arquivos existem.
+
 ## Grupos (`src/state.js`)
 `part.group` é um número (ou null). `pickWithGroup` troca o clique numa peça pelo grupo inteiro; `groupParts` copia as
 peças com o grupo novo (maior número em uso + 1) ou sem grupo, mantendo o id (a tela não remonta a malha).
