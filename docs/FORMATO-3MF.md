@@ -28,6 +28,9 @@ Atributo do `<triangle>`:
 - Bambu Studio, OrcaSlicer, Creality Print, Orca-Flashforge: `paint_color="..."`
 - PrusaSlicer: `slic3rpe:mmu_segmentation="..."`
 
+O Creality Print 7.3 também grava `face_property="3"` em alguns triângulos (em peças de qualquer cor): não é
+pintura e é ignorado. As cores dos filamentos vêm como `#RRGGBBAA`; a transparência é descartada.
+
 O valor é uma string hexadecimal que codifica uma **árvore de subdivisão** do triângulo:
 
 1. Leia os caracteres **do último para o primeiro**. Cada caractere é um nibble (4 bits) com o próprio valor hexadecimal.

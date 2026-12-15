@@ -111,6 +111,42 @@ test('3MF Bambu: componentes em outro arquivo, pintura e cores dos filamentos', 
   assert(near(p.positions[0], 105), 'transformação aplicada: x=' + p.positions[0]);
 });
 
+test('3MF Creality Print 7.3: cores com transparência, face_property, filamento herdado e mesas', () => {
+  // Mesmo formato de um projeto real do Creality Print (Pokéball): base do Bambu, cores #RRGGBBAA e um
+  // atributo face_property nos triângulos que não é cor
+  const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace('PAINT0', 'face_property="3"').replace('PAINT2', '')}</object>
+    <object id="2" type="model">${TETRA.replace('PAINT0', '').replace('PAINT2', 'face_property="3"')}</object></resources><build/></model>`;
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+    <metadata name="Application">Creality_Print V7.3.0.6157 Release</metadata><resources>
+    <object id="10" type="model"><components>
+      <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+      <component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></components></object>
+    <object id="11" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>
+    </resources><build><item objectid="10" transform="1 0 0 0 1 0 0 0 1 150 150 0" printable="1"/>
+    <item objectid="11" transform="1 0 0 0 1 0 0 0 1 510 150 0" printable="1"/></build></model>`;
+  const settings = `<?xml version="1.0"?><config>
+    <object id="10"><metadata key="name" value="Bola"/><metadata key="extruder" value="4"/>
+      <part id="1" subtype="normal_part"><metadata key="name" value="Casca"/></part>
+      <part id="2" subtype="normal_part"><metadata key="name" value="Botão"/><metadata key="extruder" value="2"/></part></object>
+    <object id="11"><metadata key="name" value="Peça"/><metadata key="extruder" value="3"/>
+      <part id="1" subtype="normal_part"><metadata key="name" value="Cinza"/></part></object>
+    <plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="10"/></model_instance></plate>
+    <plate><metadata key="plater_id" value="2"/><model_instance><metadata key="object_id" value="11"/></model_instance></plate></config>`;
+  const project = JSON.stringify({ filament_colour: ['#000000FF', '#FF0000FF', '#808080FF', '#FFFFFFFF'] });
+  const r = load3MF(make3MF(main, { '3D/Objects/object_1.model': sub, 'Metadata/model_settings.config': settings, 'Metadata/project_settings.config': project }), 'x');
+  assert(r.colors.join() === '#000000,#ff0000,#808080,#ffffff', 'cores ' + r.colors);
+  assert(r.parts.length === 3, 'peças: ' + r.parts.length);
+  const by = Object.fromEntries(r.parts.map((p) => [p.name, p]));
+  assert(by.Casca && by['Botão'] && by.Cinza, 'nomes ' + r.parts.map((p) => p.name));
+  assert(by.Casca.filament === 4, 'peça sem extruder herda o do objeto: ' + by.Casca.filament);
+  assert(by['Botão'].filament === 2, 'extruder da peça: ' + by['Botão'].filament);
+  assert(by.Cinza.filament === 3, 'outro objeto: ' + by.Cinza.filament);
+  assert(r.parts.every((p) => !p.paint), 'face_property não vira pintura');
+  assert(by.Casca.plate === 1 && by['Botão'].plate === 1 && by.Cinza.plate === 2, 'mesas ' + r.parts.map((p) => p.plate));
+  assert(near(by['Botão'].positions[0], 170), 'transformação do componente: x=' + by['Botão'].positions[0]);
+});
+
 test('3MF Bambu: modificador é ignorado', () => {
   const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
     <object id="1" type="model">${TETRA.replace(/PAINT\d/g, '')}</object>

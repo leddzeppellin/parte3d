@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.7.2)
 
-**Funciona e está testado** (71 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (72 testes automáticos em `tests/`, todos passando):
 - **Modelo grande real (STL de 1,93 milhão de triângulos, figura de 52×59×43 mm, em `modelos/obj1.stl`, fora do Git):**
   abre em ~22 s (conserto automático refaz 25 730 triângulos; o original tinha 265 mil arestas com mais de 2 faces e
   777 triângulos degenerados; volume 17,64 → 17,94 cm³). Corte manual com 2 pinos e número: 17 s. "Ajustar à
@@ -187,7 +187,11 @@
 - **Arquivo real** do MakerWorld/Bambu Studio 2.8 (urso de tricô de Natal, 3 mesas, 6 partes, 250 mil triângulos,
   chapéu pintado): abre em ~3,5 s, chapéu consertado automaticamente, cortes no urso em X/Y/Z com pinos (99% dos furos
   dentro do material, ~2 s cada), exportar 3MF e reabrir com as cores certas.
-- **Ainda não testado:** 3MF do Creality Print e do Orca-Flashforge, e um modelo com pintura multicor de verdade
+- **Arquivo real do Creality Print 7.3** (Pokéball de um bug público do CrealityPrint no GitHub, 7 mesas, 9 objetos,
+  33 partes, 760 mil triângulos, 4 filamentos `#RRGGBBAA`): abre em ~5 s sem correção nenhuma; mesas, nomes e
+  filamento de cada parte (herdado do objeto quando a parte não tem) conferem com o arquivo. O formato é o do Bambu;
+  a única novidade é o atributo `face_property="3"` em alguns triângulos, que não é cor e é ignorado.
+- **Ainda não testado:** 3MF do Orca-Flashforge, e um modelo com pintura multicor de verdade
   (no urso, o chapéu é praticamente todo vermelho).
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
@@ -247,7 +251,7 @@ memória do "Ajustar" com número gravado em modelos de milhões de triângulos;
 abertos. Próximo, sem ordem fechada (decidir com o usuário):
 1. Testes com arquivos reais (abaixo) e o que aparecer deles.
 2. Sem ideias soltas pendentes (mesas do "+" no desfazer e instalação num Chrome de verdade: feitos).
-Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
+Em paralelo, quando o usuário mandar: testar 3MF do Orca-Flashforge (Creality Print: feito) e um modelo multicor de verdade;
 abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Como está organizado (resumo)
@@ -271,6 +275,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-15 · PC Usuario-PC (Windows) · Testado um 3MF real do Creality Print 7.3 (Pokéball, 7 mesas, 33 partes): abre certo sem mudar o leitor. Teste novo com o mesmo formato (cores #RRGGBBAA, face_property, filamento herdado, mesas). 72 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · v0.7.2: mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer. 71 testes.
 - 2026-12-15 · PC Usuario-PC (Windows) · PWA conferido no Chrome do usuário (v0.7.1): service worker ativo, 33 arquivos em cache, botão Instalar; instalado e aberto em janela própria.
 - 2026-12-15 · PC Usuario-PC (Windows) · Mesas criadas com "+" (e removidas com "×") entram no desfazer/refazer (`state.extraPlates`). 71 testes. v0.7.1 conferida na VPS (70/70).
