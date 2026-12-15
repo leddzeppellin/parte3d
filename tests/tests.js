@@ -878,6 +878,33 @@ test('fronteira de cor: mancha pequena some e a região grande mantém a área',
   assert(ed.fil[k] === 1, 'ponto isolado continua');
 });
 
+test('tela: números das peças ficam sobre cada peça, na ordem da lista', async () => {
+  const { Viewer } = await import('../src/viewer.js');
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:-2000px;top:0;width:400px;height:300px';
+  document.body.appendChild(box);
+  const v = new Viewer(box);
+  v.resize();
+  const shift = (p, dx) => { const q = Float32Array.from(p.positions); for (let i = 0; i < q.length; i += 3) q[i] += dx; return { ...p, positions: q }; };
+  const a = { ...cube(20), id: 'a', name: 'A', filament: 1 };
+  const b = { ...shift(cube(20), 100), id: 'b', name: 'B', filament: 1 };
+  const fil = [{ color: '#ffffff' }];
+  v.setParts([a, b], fil, new Set(['b']));
+  v.camera.position.set(50, -300, 100);
+  v.controls.target.set(50, 0, 0);
+  v.controls.update();
+  v.updateLabels();
+  const labels = [...box.querySelectorAll('.part-label')];
+  const x = (el) => +el.style.transform.match(/translate\(([-\d.]+)px/)[1];
+  assert(labels.length === 2 && labels[0].textContent === '1' && labels[1].textContent === '2', 'textos ' + labels.map((l) => l.textContent));
+  assert(!labels[0].hidden && !labels[1].hidden && x(labels[0]) < x(labels[1]), 'posições');
+  assert(labels[1].classList.contains('sel') && !labels[0].classList.contains('sel'), 'seleção');
+  v.setParts([b], fil, new Set());
+  assert(box.querySelectorAll('.part-label').length === 1 && box.querySelector('.part-label').textContent === '1', 'depois de excluir');
+  v.dispose();
+  box.remove();
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

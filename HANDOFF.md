@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.5.0)
 
-**Funciona e está testado** (57 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (58 testes automáticos em `tests/`, todos passando):
 - Abrir STL, OBJ e 3MF; 3MF do Bambu Studio/OrcaSlicer/Creality Print/Orca-Flashforge (pintura `paint_color`,
   filamento por objeto e parte, cores dos filamentos), PrusaSlicer (`slic3rpe:mmu_segmentation`, volumes) e
   3MF padrão (basematerials/colorgroup, unidades, componentes em outros arquivos, transformações).
@@ -22,6 +22,9 @@
 - Validação de malha fechada ao abrir, com **conserto automático** de defeitos pequenos (arestas usadas por
   1, 3 ou 4 triângulos, buracos) e botão ⚕ "Reparar" por peça.
 - Peça pintada usa como filamento principal a cor de **maior área** (antes usava o padrão do objeto).
+- **Número da peça na tela (B7):** cada peça mostra por cima o mesmo número da lista (etiqueta HTML projetada no topo
+  da peça a cada quadro; acompanha a vista explodida; laranja = selecionada; clicar no número seleciona). Caixa
+  "Números das peças na tela" no painel Peças (fica guardada no navegador).
 - Perfis de impressora (Bambu, Creality, Flashforge, Prusa e outras, mais personalizada), salvos no navegador.
 - Ajustar à impressora (grade de cortes, testa girar 90°), corte manual com inclinação e pré-visualização.
 - **Corte manual com alças na tela (C1):** seta laranja empurra o plano ao longo da normal; bolinhas azul (A) e verde (B)
@@ -157,7 +160,7 @@ triângulos, sem cor), usado para medir o desempenho do pincel. Em outra máquin
 ## Próximos passos (em ordem)
 Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa está em [docs/ROADMAP.md](docs/ROADMAP.md).
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas. Próximo, sem ordem fechada (decidir com o usuário):
-1. Pendentes da Fase B: número da peça visível na tela; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
+1. Pendentes da Fase B (em andamento, um commit cada): número da peça na tela ✅; "área %" do encaixe (o split3mf deixa escolher a fração da área de contato); pinos em manchas curvas.
 2. Restos da Fase C: grade de encaixe (snap), grupos de peças, animação do corte, esboço numa face escolhida.
 3. Infraestrutura (docs/ROADMAP.md): testes automáticos no GitHub Actions, PWA offline, volume e peso por peça.
 Em paralelo, quando o usuário mandar: testar 3MF do Creality Print e do Orca-Flashforge e um modelo multicor de verdade;
@@ -184,6 +187,7 @@ abrir no Bambu Studio um 3MF exportado pelo app.
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-14 · PC Usuario-PC (Windows) · B7: número de cada peça na tela (igual ao da lista; clique seleciona; caixa para esconder). 58 testes. v0.5.0 conferida na VPS (57/57).
 - 2026-12-14 · PC Usuario-PC (Windows) · v0.5.0: Fase C (edição) completa (C5 conferido na VPS, 57/57) — alças e pinos clicados no corte, corte por curva, texto/formas/bordas, montar e soldar, esboço, voxels e suavizar fronteira de cor. 57 testes.
 - 2026-12-14 · PC Usuario-PC (Windows) · C5: esboço extrudado/girado (torção, topo, dois lados; nova, soma ou tira; op `sketch`), reconstrução por voxels com suavização e cores (op `voxelize`), suavizar fronteira de cor no worker (`smoothBoundary`, `split2`; op `smoothPaint`). 57 testes. C4 conferido na VPS (54/54).
 - 2026-12-14 · PC Usuario-PC (Windows) · C4: montar de volta (posição `home` por peça, `rigidFit`), encostar faces clicando (`planarPatch`, `faceMatch`) e soldar num modelo multicor. 54 testes. C3 conferido na VPS (51/51).

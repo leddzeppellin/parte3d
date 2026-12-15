@@ -45,6 +45,11 @@ export class Viewer {
     this.explode = 0;
     this.sceneCenter = new THREE.Vector3();
     this.pickHandler = null;
+    // Números das peças (etiquetas HTML por cima da tela, iguais aos da lista)
+    this.labelLayer = document.createElement('div');
+    this.labelLayer.className = 'part-labels';
+    container.appendChild(this.labelLayer);
+    this.showLabels = true;
 
     this.planeMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
@@ -62,8 +67,10 @@ export class Viewer {
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
     const loop = () => {
+      if (this.disposed) return;
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
+      this.updateLabels();
       requestAnimationFrame(loop);
     };
     loop();
@@ -125,7 +132,13 @@ export class Viewer {
     }
     const b = bbox(part.positions);
     const center = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-    return { group, base, overlay, center, paintKey: null };
+    // Ponto da etiqueta: centro em X/Y, no topo da peça
+    const top = new THREE.Vector3(center.x, center.y, b.max[2]);
+    const label = document.createElement('span');
+    label.className = 'part-label';
+    label.addEventListener('click', (e) => { e.stopPropagation(); this.pickHandler?.(part.id, e.ctrlKey || e.metaKey || e.shiftKey); });
+    this.labelLayer.appendChild(label);
+    return { group, base, overlay, center, top, label, paintKey: null };
   }
 
   /** Sincroniza a cena com a lista de peças. */
@@ -134,13 +147,14 @@ export class Viewer {
     for (const [id, entry] of this.cache) {
       if (!ids.has(id)) {
         this.partGroup.remove(entry.group);
+        entry.label.remove();
         entry.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
         this.cache.delete(id);
       }
     }
     const colorOf = (f) => new THREE.Color(filaments[(f || 1) - 1]?.color || '#cccccc');
     const paintKey = filaments.map((f) => f.color).join();
-    for (const part of parts) {
+    parts.forEach((part, k) => {
       let entry = this.cache.get(part.id);
       if (!entry) {
         entry = this.buildPart(part);
@@ -149,6 +163,9 @@ export class Viewer {
       }
       entry.group.visible = !part.hidden;
       const sel = selected.has(part.id);
+      entry.label.textContent = String(k + 1);
+      entry.label.title = part.name;
+      entry.label.classList.toggle('sel', sel);
       entry.base.material.color.copy(colorOf(part.filament));
       entry.base.material.emissive.set(sel ? 0x6a3500 : 0x000000);
       if (entry.overlay && part.paint) {
@@ -168,7 +185,7 @@ export class Viewer {
           entry.paintKey = paintKey;
         }
       }
-    }
+    });
     // Centro do conjunto, usado na vista explodida
     const all = parts.filter((p) => !p.hidden).map((p) => this.cache.get(p.id).center);
     this.sceneCenter.set(0, 0, 0);
@@ -177,6 +194,37 @@ export class Viewer {
       this.sceneCenter.divideScalar(all.length);
     }
     this.applyExplode();
+  }
+
+  /** Para o desenho e solta a tela (usado nos testes). */
+  dispose() {
+    this.disposed = true;
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.labelLayer.remove();
+  }
+
+  /** Liga/desliga os números das peças na tela. */
+  setLabels(on) {
+    this.showLabels = on;
+    this.labelLayer.hidden = !on;
+    this.updateLabels();
+  }
+
+  /** Põe cada número sobre o topo da sua peça (projeção na tela; some se estiver atrás da câmera). */
+  updateLabels() {
+    if (!this.showLabels) return;
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.camera.updateMatrixWorld();
+    const v = new THREE.Vector3();
+    for (const entry of this.cache.values()) {
+      const el = entry.label;
+      v.copy(entry.top).add(entry.group.position).project(this.camera);
+      const show = entry.group.visible && v.z < 1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
+      el.hidden = !show;
+      if (!show) continue;
+      el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
+    }
   }
 
   setExplode(k) {

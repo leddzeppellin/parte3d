@@ -114,6 +114,11 @@ Para cada filamento (menos o de maior área): cada triângulo pintado vira um pr
 0,05 mm para fora até *profundidade* para dentro. A união dos prismas é intersectada com o modelo e subtraída das
 cores já atribuídas. O corpo é o modelo menos todas as cores. A soma dos volumes é igual à do modelo (há teste).
 
+## Números das peças na tela (`Viewer.updateLabels`)
+Cada peça tem um `<span class="part-label">` numa camada HTML por cima do canvas. O ponto de apoio é o topo da peça
+(centro em X/Y, Z máximo), somado ao deslocamento da vista explodida e projetado com a câmera a cada quadro; fora da
+tela ou atrás da câmera, a etiqueta some. O texto é a posição na lista (`setParts`), igual ao número da lista.
+
 ## Testes
 `tests/index.html` roda no navegador (pelo servidor local). Cobre a decodificação da pintura (ida e volta),
 a leitura de 3MF (Bambu com componentes, modificadores, basematerials, unidades), as operações do worker e a

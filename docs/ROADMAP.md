@@ -40,7 +40,7 @@ O levantamento das funções dele foi feito em 2026-12-14 a partir das páginas 
 | Paleta de cores, adicionar cores | ✅ filamentos editáveis | v0.1 |
 | Exportar 3MF no formato Bambu com pintura e configurações do projeto | ✅ (pintura, filamentos, cores, mesas e tamanho da mesa) | v0.4 |
 | Converter peças separadas de um 3MF em um modelo único | ✅ (botão "Juntar peças num modelo pintado"; "Unir" também guarda as cores) | v0.4 |
-| Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela ainda não | v0.4 |
+| Organizar nas mesas por cor; número da peça visível | ✅ mesas por cor; número da peça na tela (lista e 3D) | v0.4 / v0.5.x |
 | Montar peças: juntar faces de corte automaticamente ou à mão; soldar em um modelo multicor | ✅ montar de volta, encostar faces clicando, soldar | v0.5 |
 | Conector "onde eu clicar" na face, tamanho pela roda do mouse | ✅ (clica na seção antes de cortar) | v0.5 |
 | Mover os planos de corte com alças na tela; animação do corte | ✅ alças (mover e inclinar); animação ainda não | v0.5 |

@@ -101,6 +101,13 @@ button.danger { color: var(--danger); }
 .filament-list button { padding: 1px 6px; }
 
 .viewport { position: relative; min-width: 0; min-height: 0; }
+/* Números das peças sobre a tela 3D */
+.part-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.part-label { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; font: 600 12px/1 system-ui, sans-serif;
+  color: #fff; background: rgba(20, 23, 29, 0.78); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 9px;
+  padding: 3px 6px; margin-top: -4px; user-select: none; }
+.part-label.sel { background: #b35c00; border-color: #ffb066; }
+.part-list .num { color: var(--muted); font-size: 11px; min-width: 1.4em; display: inline-block; }
 #viewer { position: absolute; inset: 0; }
 .overlay-info {
   position: absolute; left: 10px; top: 10px; background: rgba(21, 23, 28, .78); padding: 7px 10px;

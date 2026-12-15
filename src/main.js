@@ -193,7 +193,7 @@ function renderParts() {
   if (!state.parts.length) {
     ul.innerHTML = '<li class="empty">Nenhuma peça ainda.</li>';
   }
-  for (const part of state.parts) {
+  state.parts.forEach((part, k) => {
     const li = document.createElement('li');
     li.classList.toggle('selected', state.selected.has(part.id));
     const s = bbox(part.positions).size.map((v) => v.toFixed(0)).join('×');
@@ -204,7 +204,7 @@ function renderParts() {
       : state.filaments[part.filament - 1]?.color || '#ccc';
     li.innerHTML = `
       <span class="swatch" style="background:${swatch}"></span>
-      <span class="name" title="${s} mm">${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
+      <span class="name" title="${s} mm"><span class="num">${k + 1}</span>${escapeHtml(part.name)} <small style="color:var(--muted)">${s}</small></span>
       <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
       <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
@@ -214,7 +214,7 @@ function renderParts() {
       pick(part.id, e.ctrlKey || e.metaKey || e.shiftKey);
     });
     ul.appendChild(li);
-  }
+  });
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -245,6 +245,13 @@ $('btn-delete').addEventListener('click', () => {
 });
 
 $('explode').addEventListener('input', (e) => viewer.setExplode((+e.target.value / 100) * 1.5));
+// Números das peças na tela (a escolha fica guardada no navegador)
+$('show-labels').checked = localStorage.getItem('parte3d.labels') !== '0';
+viewer.setLabels($('show-labels').checked);
+$('show-labels').addEventListener('change', (e) => {
+  localStorage.setItem('parte3d.labels', e.target.checked ? '1' : '0');
+  viewer.setLabels(e.target.checked);
+});
 
 /** Troca as peças `olds` pelas `news`, na mesma posição da lista. */
 function replaceParts(olds, news, extra = {}) {
