@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.8.0)
 
-**Funciona e está testado** (77 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (78 testes automáticos em `tests/`, todos passando):
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -209,7 +209,14 @@
   serviço, `modelos/original.3mf`): abre em ~12 s com as cores certas; exportar em 3MF Bambu (9 s, 11 MB) e reabrir volta
   com as mesmas cores, áreas e triângulos. Antes dava "Maximum call stack size exceeded" (pintura inteira passada para
   `Math.max(...)`; agora `maxFilament` em `mesh.js`).
-- **Ainda não testado:** 3MF do Orca-Flashforge.
+- **Arquivo real do Flash Studio 2.4.2 (Orca-Flashforge)** (pote e tampa de um bug público do Orca-Flashforge no
+  GitHub, Creator 5 Pro, 5 mesas, 17 objetos, 22 partes, 333 mil triângulos): **falhava** e foi corrigido. O
+  `model_settings.config` usa `<slic3rpe:shape>`/`<slic3rpe:text>` (texto gravado) sem declarar `xmlns:slic3rpe`; o
+  navegador recusava o XML e perdia nomes, filamentos, mesas e o tipo das partes. `declarePrefixes` (`threemf.js`)
+  declara na raiz os prefixos usados sem declaração. Partes `negative_part` agora vão em `part.negatives` e o
+  `validate` do worker as subtrai ao abrir (antes da distribuição nas mesas): as 5 tampas com "PLA" gravado perdem
+  7,1 mm³ cada. O Application do arquivo diz "BambuStudio-02.06.00.51"; o Flash Studio só aparece em
+  `slice_info.config` (`OrcaSlicer-Version` 2.4.2) e no `printer_model`. Abre em ~2,7 s.
 
 Arquivos de teste ficam em `modelos/` (ignorada pelo Git: não vão para o repositório público).
 PC do serviço (`Desktop\Parte3D\parte3d`): `modelos/urso.3mf`, `modelos/original.3mf` (a tigela multicor) e os scripts de medição
@@ -277,8 +284,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
    Na tela, a tigela dá 18 peças, 5 pinos, 1 divisa sem pino, 1 encaixe que pode travar e 9 peças com menos de 2,5 mm
    (garras, brilhos): aumentar "Ignorar manchas menores que" deixa essas na cor vizinha.
 2. Abrir no Bambu Studio um 3MF exportado pelo app (o da tigela dividida só foi reaberto no próprio Parte3D).
-3. Testar um 3MF do Orca-Flashforge, quando o usuário mandar (Creality Print e modelo multicor real: feitos).
-4. Deixar o "Dividir por cor" mais rápido em PC com pouca memória: cerca de metade do tempo é `separationField` (o campo na grade).
+3. Deixar o "Dividir por cor" mais rápido em PC com pouca memória: cerca de metade do tempo é `separationField` (o campo na grade).
 
 ## Como está organizado (resumo)
 - `index.html` + `css/app.css`: interface.
@@ -301,6 +307,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-16 · PC Usuario-PC (Windows) · 3MF real do Flash Studio 2.4.2 (Orca-Flashforge): corrigido o XML com prefixo `slic3rpe` sem declaração (perdia nomes, filamentos e mesas); peças negativas (texto gravado) são recortadas ao abrir. 78 testes.
 - 2026-12-15 · PC do serviço (Windows) · Só documentação: próximos passos e arquivos de teste revisados para continuar no PC de casa; a pasta do projeto neste PC passou a ser `Desktop\Parte3D\parte3d`.
 - 2026-12-15 · PC do serviço (Windows) · v0.8.0: "Dividir por cor" refeito para produção (embutidos, blocos inteiros, divisas lisas e planas, pinos conferidos, avisos). 77 testes.
 - 2026-12-15 · PC do serviço (Windows) · v0.7.3: abrir 3MF com centenas de milhares de triângulos pintados não estoura mais a pilha (`maxFilament`). Primeiro modelo multicor real testado; "Dividir por cor" nele é lento demais (próximo passo). 73 testes.

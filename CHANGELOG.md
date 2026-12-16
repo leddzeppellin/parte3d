@@ -3,6 +3,10 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+### Corrigido
+- 3MF salvo no Flash Studio (Orca-Flashforge) com texto gravado: abre com os nomes, filamentos e mesas certos (antes vinha tudo com nome genérico, no filamento 1 e sem as mesas do arquivo).
+### Adicionado
+- Peças negativas do slicer (texto gravado, furos) são recortadas da peça ao abrir o 3MF, em vez de virarem peças soltas.
 
 ## [0.8.0] - 2026-12-15
 ### Adicionado

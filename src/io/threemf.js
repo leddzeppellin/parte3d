@@ -22,7 +22,7 @@ export function load3MF(buffer, baseName) {
     const f = files.get(p.replace(/^\//, '').toLowerCase());
     return f ? strFromU8(f) : null;
   };
-  const parseXml = (txt) => new DOMParser().parseFromString(txt, 'application/xml');
+  const parseXml = (txt) => new DOMParser().parseFromString(declarePrefixes(txt), 'application/xml');
 
   // Arquivo principal do modelo
   let mainPath = '3D/3dmodel.model';
@@ -86,6 +86,9 @@ export function load3MF(buffer, baseName) {
     const objName = cfg.objectName.get(topId) || topObj.getAttribute('name') || `${baseName} ${itemNo}`;
     let m = mul(scaleMatrix(scale), parseTransform(item.getAttribute('transform')));
     const objFil = cfg.objectExtruder.get(topId) || 1;
+    // Peças negativas (texto gravado, furos do slicer): o worker as subtrai das peças normais do mesmo objeto
+    const firstPart = parts.length;
+    const negatives = [];
 
     const collect = (model, obj, matrix, partId, depth) => {
       if (depth > 16) return;
@@ -95,6 +98,12 @@ export function load3MF(buffer, baseName) {
       if (meshEl) {
         const key = `${topId}:${partId}`;
         const subtype = cfg.partSubtype.get(key);
+        if (subtype === 'negative_part') {
+          for (const p of readMesh(model, obj, meshEl, matrix, 1, filamentForColor, null)) {
+            negatives.push({ positions: p.positions, indices: p.indices });
+          }
+          return;
+        }
         if (subtype && subtype !== 'normal_part') return;
         const fil = cfg.partExtruder.get(key) || objFil;
         const name = cfg.partName.get(key) || obj.getAttribute('name') || objName;
@@ -117,6 +126,7 @@ export function load3MF(buffer, baseName) {
       }
     };
     collect(main, topObj, m, topId, 0);
+    if (negatives.length) for (let i = firstPart; i < parts.length; i++) parts[i].negatives = negatives;
   }
   if (!parts.length) throw new Error('Nenhuma geometria encontrada no 3MF.');
   return { parts, colors: colors.length ? colors : null };
@@ -363,6 +373,24 @@ function readSlicerConfig(readText, parseXml) {
     if (cols.some((c) => c !== '#cccccc')) cfg.colors = cols;
   }
   return cfg;
+}
+
+/**
+ * Declara na raiz os prefixos de namespace usados sem declaração. O Flash Studio (Orca-Flashforge) grava
+ * `<slic3rpe:shape>` e `<slic3rpe:text>` no model_settings.config sem `xmlns:slic3rpe`, e o navegador então
+ * recusa o XML (só lê o começo): perdia nomes, filamentos, mesas e o tipo das peças.
+ */
+export function declarePrefixes(txt) {
+  const used = new Set();
+  for (const m of txt.matchAll(/<\/?([A-Za-z_][\w.-]*):[\w.-]+|\s([A-Za-z_][\w.-]*):[\w.-]+\s*=/g)) used.add(m[1] || m[2]);
+  used.delete('xml');
+  used.delete('xmlns');
+  const missing = [...used].filter((p) => !txt.includes(`xmlns:${p}=`));
+  if (!missing.length) return txt;
+  const root = txt.match(/<(?![?!])[^\s>/]+/);
+  if (!root) return txt;
+  const at = root.index + root[0].length;
+  return txt.slice(0, at) + missing.map((p) => ` xmlns:${p}="urn:parte3d:${p}"`).join('') + txt.slice(at);
 }
 
 function normColor(c) {

@@ -248,19 +248,23 @@ async function openFiles(files) {
         while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length] });
       }
       // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
-      const parts = [];
+      // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
+      const checked = [];
       const problems = [];
       const repaired = [];
-      for (const p of placeOnPlates(loaded.parts)) {
+      let carved = 0;
+      for (const { negatives, ...p } of loaded.parts) {
         try {
-          const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices } });
-          parts.push(makePart({ ...p, ...v.mesh }));
+          const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices }, negatives });
+          checked.push({ ...p, ...v.mesh });
+          if (v.carved) carved++;
           if (v.repair && (v.repair.removed || v.repair.filled)) repaired.push(`${p.name} (${v.repair.removed} triângulos defeituosos refeitos)`);
         } catch (err) {
           problems.push(p.name);
-          parts.push(makePart(p));
+          checked.push(p);
         }
       }
+      const parts = placeOnPlates(checked).map(makePart);
       const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
       state.selected.clear();
       commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : loaded.parts[0]?.name || file.name });
@@ -269,6 +273,7 @@ async function openFiles(files) {
       status(problems.length
         ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
         : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`
+          + (carved ? ` ${carved} peça(s) com texto ou furo gravado pelo slicer (peça negativa) já recortada(s).` : '')
           + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : ''), problems.length > 0);
     });
   }

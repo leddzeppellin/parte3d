@@ -28,6 +28,10 @@ Atributo do `<triangle>`:
 - Bambu Studio, OrcaSlicer, Creality Print, Orca-Flashforge: `paint_color="..."`
 - PrusaSlicer: `slic3rpe:mmu_segmentation="..."`
 
+O Flash Studio (Orca-Flashforge) grava o texto gravado como parte `subtype="negative_part"` com `<slic3rpe:shape>` e
+`<slic3rpe:text>` no `model_settings.config`, **sem declarar** `xmlns:slic3rpe`: o leitor declara esses prefixos antes de
+ler (`declarePrefixes`). Partes negativas são subtraídas das partes normais do mesmo objeto ao abrir.
+
 O Creality Print 7.3 também grava `face_property="3"` em alguns triângulos (em peças de qualquer cor): não é
 pintura e é ignorado. As cores dos filamentos vêm como `#RRGGBBAA`; a transparência é descartada.
 

@@ -520,10 +520,23 @@ const sideFilter =(n, offset, positive) => (x, y, z) => (dot([x, y, z], n) >= of
 // --- Operações ------------------------------------------------------------------
 
 const OPS = {
-  validate({ mesh }) {
+  validate({ mesh, negatives }) {
     const info = {};
-    const man = toManifold(mesh, info);
-    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null };
+    let man = toManifold(mesh, info);
+    // Peças negativas do slicer (texto gravado, furos): subtraídas da peça. Uma negativa que não fecha é ignorada.
+    let carved = false;
+    if (negatives?.length) {
+      const cutters = [];
+      for (const n of negatives) {
+        try { const c = toManifold(n); if (!c.isEmpty()) cutters.push(c); } catch { /* ignora */ }
+      }
+      if (cutters.length) {
+        const before = man.volume();
+        man = track(man.subtract(cutters.length > 1 ? track(M.Manifold.union(cutters)) : cutters[0]));
+        carved = man.volume() < before - 1e-6;
+      }
+    }
+    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null, carved };
   },
 
   cut({ part, normal, offset, conn, joint = 1 }) {

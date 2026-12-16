@@ -181,6 +181,52 @@ const cube = (s) => {
   return { positions: new Float32Array(v), indices: new Uint32Array(f), paint: null };
 };
 
+test('3MF Flash Studio (Orca-Flashforge): prefixo slic3rpe sem declaração e texto gravado (peça negativa)', async () => {
+  // Como um projeto real do Flash Studio 2.4.2: o model_settings.config usa <slic3rpe:shape>/<slic3rpe:text> sem
+  // xmlns:slic3rpe (o navegador recusava o XML e se perdiam nomes, filamentos, mesas e o tipo das peças)
+  const meshXml = (m, dx = 0, dy = 0, dz = 0) => {
+    const P = m.positions, I = m.indices;
+    let v = '', t = '';
+    for (let i = 0; i < P.length; i += 3) v += `<vertex x="${P[i] + dx}" y="${P[i + 1] + dy}" z="${P[i + 2] + dz}"/>`;
+    for (let i = 0; i < I.length; i += 3) t += `<triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>`;
+    return `<mesh><vertices>${v}</vertices><triangles>${t}</triangles></mesh>`;
+  };
+  const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${meshXml(cube(10))}</object>
+    <object id="2" type="model">${meshXml(cube(4), 3, 3, 8)}</object></resources><build/></model>`;
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">
+    <metadata name="Application">BambuStudio-02.06.00.51</metadata><resources>
+    <object id="5" type="model"><components>
+      <component p:path="/3D/Objects/Lid.model" objectid="1"/><component p:path="/3D/Objects/Lid.model" objectid="2"/></components></object>
+    <object id="7" type="model"><components><component p:path="/3D/Objects/Lid.model" objectid="1"/></components></object>
+    </resources><build><item objectid="5" transform="1 0 0 0 1 0 0 0 1 100 100 0"/><item objectid="7" transform="1 0 0 0 1 0 0 0 1 400 100 0"/></build></model>`;
+  const settings = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="5"><metadata key="name" value="PLA Lid"/><metadata key="extruder" value="4"/>
+    <part id="1" subtype="normal_part"><metadata key="name" value="Lid_50_v2.stl"/></part>
+    <part id="2" subtype="negative_part"><metadata key="name" value="PLA"/>
+   <slic3rpe:shape scale="2.2e-06" depth="1" use_surface="1" transform="1 0 0 0 1 0 0 0 1 0 0 0" />
+   <slic3rpe:text text="PLA" style_name="NORMAL" line_height="4.6" horizontal="center" vertical="middle" />
+    </part></object>
+  <object id="7"><metadata key="name" value="Lid"/><metadata key="extruder" value="2"/>
+    <part id="1" subtype="normal_part"><metadata key="name" value="Lisa"/></part></object>
+  <plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="7"/></model_instance></plate>
+  <plate><metadata key="plater_id" value="2"/><model_instance><metadata key="object_id" value="5"/></model_instance></plate>
+</config>`;
+  const project = JSON.stringify({ filament_colour: ['#24E4A0', '#A341F7', '#000000', '#D5C5A1'], printer_model: 'Flashforge Creator 5 Pro' });
+  const r = load3MF(make3MF(main, { '3D/Objects/Lid.model': sub, 'Metadata/model_settings.config': settings, 'Metadata/project_settings.config': project }), 'x');
+  assert(r.parts.length === 2, 'a peça negativa não vira peça: ' + r.parts.map((p) => p.name));
+  const [lid, plain] = r.parts;
+  assert(lid.name === 'Lid_50_v2.stl' && plain.name === 'Lisa', 'nomes ' + r.parts.map((p) => p.name));
+  assert(lid.filament === 4 && plain.filament === 2, 'filamentos ' + r.parts.map((p) => p.filament));
+  assert(lid.plate === 2 && plain.plate === 1, 'mesas ' + r.parts.map((p) => p.plate));
+  assert(lid.negatives?.length === 1 && !plain.negatives, 'negativa só na peça do mesmo objeto');
+  const v = await run('validate', { mesh: { positions: lid.positions, indices: lid.indices }, negatives: lid.negatives });
+  assert(v.carved && near(v.volume, 1000 - 4 * 4 * 2, 1e-2), 'gravado: volume ' + v.volume);
+  const w = await run('validate', { mesh: { positions: plain.positions, indices: plain.indices } });
+  assert(!w.carved && near(w.volume, 1000, 1e-2), 'sem negativa: volume ' + w.volume);
+});
+
 test('worker: cubo é malha fechada', async () => {
   const r = await run('validate', { mesh: cube(10) });
   assert(near(r.volume, 1000, 1e-3), 'volume ' + r.volume);
