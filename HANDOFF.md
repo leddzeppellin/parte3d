@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.9.0)
+## Estado atual (v0.10.0)
 
-**Funciona e está testado** (87 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (88 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -49,6 +49,19 @@
     no arquivo; o resumo da lista avisa "Fora da seleção: N pino(s)". Desfazer/refazer (botões e atalhos, `historyStep`)
     escrevem "Desfeito/Refeito: a cena tem N peça(s)..." e fecham o aviso. Teste com o app num iframe de 375 px.
   - Sprint concluída e lançada na v0.9.0.
+- **Sprint 2B "fluxo guiado e segurança do trabalho" (pedido em 2026-12-17, lançado como v0.10.0; não mexer na identidade
+  nem na lógica de divisão/exportação):** muita coisa já vinha do 2A (pergunta substituir/adicionar ao abrir arquivo, aviso
+  de memória com Cancelar, cena só trocada depois de o arquivo novo ser conferido). O 2B acrescenta:
+  - botão Exemplo (e os atalhos das boas-vindas/tela vazia) com a cena ocupada pergunta o mesmo (`askSceneMode`);
+    "Adicionar à cena" põe o exemplo à direita, com as cores encaixadas por `mergeFilaments` (mesma fusão do arquivo);
+  - aviso de cópias diz quantas entraram, quantas ficaram de fora e o motivo;
+  - aguarde com tempo decorrido (`#busy-wait`): depois de 15 s diz que não travou; depois de 90 s sugere falta de memória;
+  - painel Filamentos com explicação e botão "Filamento N" que põe o filamento nas peças selecionadas (`useFilament`;
+    peças pintadas ficam como estão, com aviso);
+  - checkbox "Criar pinos de encaixe" logo acima do Dividir (vale também para a região clicada), guardada em
+    `localStorage['parte3d.colorPins']`, padrão marcada. Desmarcada: sem pinos e sem furos (`conn.enabled=false`) e a
+    mensagem diz "Sem pinos de encaixe". **Não existe divisão automática ao importar**: o Dividir é sempre pelo botão
+    ou pela região clicada.
 - **Sprint 2A "identidade CapiMaker e faltas do reteste" (pedido em 2026-12-17; publicado no mesmo dia, depois de o
   usuário aprovar as capturas):**
   - Marca: variáveis em `:root` de app.css (`--pantanal` #0F3D3E fundo, `--agua` #2EC4B6 destaque/seleção/progresso,
@@ -353,9 +366,10 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular). Próximo:
-0. **Sprint 2A publicado:** reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos + argola em 4
-   mesas, aviso de 6 cópias, Dividir e exportações. Conferir também num celular de verdade e a prévia no WhatsApp.
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B). Próximo:
+0. **v0.10.0 (sprints 2A e 2B) publicada:** reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
+   + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. Conferir também num celular de verdade e a
+   prévia no WhatsApp. Depois: sprint próprio de celular (pedido do usuário).
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -385,6 +399,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Sprint 2B e v0.10.0: Exemplo pergunta substituir/adicionar/cancelar, aviso de cópias com quantas ficaram de fora e por quê, aguarde que mostra o tempo e sugere falta de memória, painel Filamentos explicado e com troca do filamento da peça, checkbox "Criar pinos de encaixe" lembrada, versão 0.10.0 (cache v3). 88 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint 2A: identidade CapiMaker (cores, fontes, faixas, mascote, favicon, Open Graph), boas-vindas e tela vazia com mascote, plural de verdade e "junção", nomes legíveis, importação que pergunta (substituir/adicionar, arquivo grande), cópias do Bambu nas mesas, Dividir desligado sem seleção, contador de itens com pinos, desligado cinza, brilho de seleção neutro e legenda de filamentos. 87 testes. Publicado depois de o usuário aprovar as capturas e o mascote.
 - 2026-12-17 · PC Usuario-PC (Windows) · Lança a v0.9.0 (sprint "robustez e primeira impressão": P1, P2 e P3). 85 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint P3: layout de celular (vista 3D com altura mínima, painel recolhível "Só 3D"), botões sem peça desligados, pinos entram junto em "Só as selecionadas" com contagem visível, status no desfazer/refazer. 85 testes.

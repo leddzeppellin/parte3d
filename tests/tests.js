@@ -1540,6 +1540,109 @@ test('app: marca, importação que pergunta, cores mantidas, nomes legíveis, Di
   }
 });
 
+test('app: trabalho protegido (Exemplo pergunta, inválido não apaga, cópias, memória), Filamentos explicado e pinos opcionais', async () => {
+  localStorage.removeItem('parte3d.colorPins');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=2b';
+  document.body.appendChild(frame);
+  try {
+    let win = frame.contentWindow;
+    const wait = async (f, ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 100)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'));
+    let $ = (id) => win.document.getElementById(id);
+    let S = win.__parte3d.state;
+    const answer = async (value) => {
+      await wait(() => $('ask').open, 5000);
+      [...$('ask-buttons').children].find((b) => b.value === value).click();
+      await wait(() => !$('ask').open, 5000);
+    };
+    const drop = (name, data) => {
+      const dt = new win.DataTransfer();
+      dt.items.add(new win.File([data], name));
+      $('file-input').files = dt.files;
+      $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+    };
+    const pieceVol = async () => {
+      let v = 0;
+      for (const p of S.parts.filter((x) => !x.pin)) v += await vol({ positions: p.positions, indices: p.indices });
+      return v;
+    };
+    assert(/^v\d+\.\d+\.\d+$/.test($('app-version').textContent), 'versão no topo: ' + $('app-version').textContent);
+    assert($('color-pins').checked && /Criar pinos de encaixe/.test($('color-pins').parentElement.textContent), 'checkbox de pinos marcada por padrão');
+    // Divide o exemplo com pinos
+    $('btn-example').click();
+    await wait(() => S.parts.length === 1 && $('busy').hidden);
+    win.document.querySelector('#part-list li').click();
+    $('btn-colorsplit').click();
+    await wait(() => S.parts.length === 4 && $('busy').hidden, 120000);
+    const volPins = await pieceVol();
+    const ids = S.parts.map((p) => p.id).join();
+    // Exemplo de novo: pergunta, e cancelar mantém a divisão
+    $('btn-example').click();
+    await answer('quiet');
+    await wait(() => /cancelado/.test($('status').textContent), 3000);
+    assert(S.parts.map((p) => p.id).join() === ids && /cancelado/.test($('status').textContent), 'Exemplo apagou a divisão');
+    // Arquivo inválido com "Substituir": mensagem clara e cena intacta
+    drop('quebrado.3mf', 'isto não é um zip');
+    await answer('replace');
+    await wait(() => $('busy').hidden && !$('notice').hidden, 10000);
+    assert(S.parts.map((p) => p.id).join() === ids, 'arquivo inválido apagou a cena');
+    assert(/notice error/.test($('notice').className) && /quebrado\.3mf/.test($('notice-text').textContent), 'aviso: ' + $('notice-text').textContent);
+    // Placa com 6 cópias: diz quantas entraram, quantas ficaram de fora e por quê
+    const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+      <object id="1" type="model">${TETRA.replace(/PAINT\d/g, '')}</object></resources><build><item objectid="1"/></build></model>`;
+    const inst = [0, 1, 2, 3, 4, 5].map((i) => `<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="${i}"/></model_instance>`).join('');
+    const settings = `<config><object id="1"><metadata key="name" value="snowman 3d model.stl"/></object><plate><metadata key="plater_id" value="1"/>${inst}</plate></config>`;
+    drop('copias.3mf', make3MF(main, { 'Metadata/model_settings.config': settings }));
+    await answer('add');
+    await wait(() => S.parts.length === 5 && $('busy').hidden, 20000);
+    const note = $('notice-text').textContent;
+    assert(/6 cópias.*entrou 1, ficaram 5 de fora.*Motivo/.test(note) && /Duplicar/.test(note), 'aviso de cópias: ' + note);
+    // Arquivo grande: aviso de memória com Cancelar que não mexe na cena
+    const before = S.parts.map((p) => p.id).join();
+    drop('grande.3mf', new Uint8Array(16 * 1024 * 1024));
+    await answer('add');
+    await wait(() => $('ask').open && /Arquivo grande/.test($('ask-title').textContent), 5000);
+    await answer('quiet');
+    await wait(() => /não foi aberto/.test($('status').textContent), 3000);
+    assert(S.parts.map((p) => p.id).join() === before && /não foi aberto/.test($('status').textContent), 'cancelar o arquivo grande');
+    // Filamentos: explicação visível no painel e clique muda o filamento da peça selecionada
+    assert(/Selecione uma peça e clique/.test($('filament-hint').textContent), 'explicação do painel Filamentos');
+    S.selected.clear();
+    [...win.document.querySelectorAll('#part-list li')].pop().click();
+    const use = win.document.querySelectorAll('#filament-list .use');
+    assert(use.length >= 3, 'botões de filamento: ' + use.length);
+    use[2].click();
+    assert(S.parts[S.parts.length - 1].filament === 3 && /F3/.test($('status').textContent), 'filamento da peça: ' + $('status').textContent);
+    // Pinos desligados: só peças por cor, sem pinos nem furos, e o contador sem "+ pino"
+    $('color-pins').checked = false;
+    $('color-pins').dispatchEvent(new win.Event('change', { bubbles: true }));
+    assert(localStorage.getItem('parte3d.colorPins') === '0', 'preferência não guardada');
+    $('btn-example').click();
+    await answer('replace');
+    await wait(() => S.parts.length === 1 && $('busy').hidden);
+    win.document.querySelector('#part-list li').click();
+    $('btn-colorsplit').click();
+    await wait(() => S.parts.length > 1 && $('busy').hidden, 120000);
+    assert(S.parts.length === 3 && !S.parts.some((p) => p.pin), 'sem pinos: ' + S.parts.map((p) => p.name).join(' | '));
+    assert(/^Dividido em 3 peças\. Sem pinos de encaixe/.test($('status').textContent), 'mensagem: ' + $('status').textContent);
+    assert(/^3 peças selecionadas/.test($('overlay-info').textContent) && !/pino/.test($('overlay-info').textContent), 'contador: ' + $('overlay-info').textContent);
+    const volNoPins = await pieceVol();
+    assert(volNoPins - volPins > 20, `sem furos: ${volNoPins.toFixed(0)} mm³ sem pinos vs ${volPins.toFixed(0)} com pinos`);
+    // Ao reabrir, a escolha continua
+    win.location.reload();
+    await new Promise((r) => setTimeout(r, 300));
+    win = frame.contentWindow;
+    await wait(() => win.__parte3d && win.document.getElementById('color-pins'));
+    $ = (id) => win.document.getElementById(id);
+    assert(!$('color-pins').checked, 'preferência de pinos esquecida ao reabrir');
+  } finally {
+    frame.remove();
+    localStorage.removeItem('parte3d.colorPins');
+  }
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

@@ -12,7 +12,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.9.0';
+export const VERSION = '0.10.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -81,6 +81,16 @@ async function busy(text, fn) {
   $('busy').hidden = false;
   $('busy-text').textContent = text;
   $('busy-bar').style.width = '0%';
+  const t0 = Date.now();
+  const wait = $('busy-wait');
+  wait.textContent = '';
+  const tick = setInterval(() => {
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (sec < 15) return;
+    wait.textContent = sec < 90
+      ? `Ainda trabalhando (${sec} s). Modelos grandes demoram; a tela não travou.`
+      : `Ainda trabalhando (${Math.floor(sec / 60)} min ${sec % 60} s). Se passar de alguns minutos sem mudar, provavelmente faltou memória: recarregue a página e tente um arquivo menor ou feche outras abas.`;
+  }, 1000);
   const onProgress = (v, t) => {
     $('busy-bar').style.width = `${Math.round(v * 100)}%`;
     if (t) $('busy-text').textContent = `${text} (${t})`;
@@ -92,6 +102,7 @@ async function busy(text, fn) {
     status(err.message || String(err), true);
     return undefined;
   } finally {
+    clearInterval(tick);
     $('busy').hidden = true;
   }
 }
@@ -345,24 +356,60 @@ function placeOnPlates(parts) {
   return parts.map((p) => out.get(p));
 }
 
+/**
+ * Cena com peças: pergunta se o que vai entrar (`what`: nome do arquivo, "o exemplo"…) substitui a cena ou entra junto.
+ * Devolve 'replace' (também quando a cena está vazia), 'add' ou null (cancelou: nada muda).
+ */
+async function askSceneMode(what) {
+  if (!state.parts.length) return 'replace';
+  const mode = await ask({
+    title: 'Já tem peças na cena',
+    text: `O que faço com ${what}?\n`
+      + 'Substituir troca a cena inteira (o que você dividiu ou cortou sai). Adicionar põe junto, sem mudar a cor das peças que já estão aqui.',
+    buttons: [
+      { value: 'quiet', label: 'Cancelar', kind: 'quiet' },
+      { value: 'add', label: 'Adicionar à cena', kind: 'ghost' },
+      { value: 'replace', label: 'Substituir', kind: 'primary' },
+    ],
+  });
+  return mode === 'add' || mode === 'replace' ? mode : null;
+}
+
+/**
+ * Adicionar à cena: os filamentos da cena ficam como estão; as cores das peças novas reaproveitam um filamento de
+ * mesma cor ou entram no fim da lista (as peças novas são renumeradas). Nenhuma peça antiga muda de cor.
+ * `filaments` = cores das peças novas; `hasColors` = o arquivo traz cores (senão F1, F2… viram os da cena).
+ */
+function mergeFilaments(parts, filaments, maxFil, hasColors) {
+  const merged = state.filaments.map((f) => ({ ...f }));
+  const map = [0];
+  const added = [];
+  for (let i = 0; i < maxFil; i++) {
+    const f = filaments[i] || { color: PALETTE[i % PALETTE.length], auto: true };
+    let k = hasColors ? merged.findIndex((m) => m.color.toLowerCase() === f.color.toLowerCase()) : i < merged.length ? i : -1;
+    if (k < 0) { merged.push({ ...f }); k = merged.length - 1; added.push(k + 1); }
+    map.push(k + 1);
+  }
+  for (const p of parts) {
+    p.filament = map[p.filament] || p.filament;
+    if (p.paint) p.paint = { ...p.paint, fil: p.paint.fil.map((v) => map[v] || v) };
+  }
+  const usedNew = [...new Set(map.slice(1))].map((n) => `F${n}`).join(', ');
+  const filNote = !hasColors
+    ? ` O arquivo não traz cores: as peças novas usam ${pv(new Set(map.slice(1)).size, 'o filamento', 'os filamentos')} ${usedNew}; nenhuma peça que já estava mudou de cor.`
+    : added.length
+    ? ` Cores novas em ${pl(added.length, 'filamento novo', 'filamentos novos')} (${added.map((n) => `F${n}`).join(', ')}); as peças que já estavam não mudaram de cor.`
+    : ' As cores novas usam os filamentos que já existiam; nenhuma peça mudou de cor.';
+  return { filaments: merged, filNote };
+}
+
 // Importação: a cena atual só é trocada depois que o arquivo novo foi lido e validado. Qualquer falha mostra a causa
 // provável e o que tentar (aviso na vista 3D, que aparece mesmo em janela estreita) e deixa a cena como estava.
 async function openFiles(files) {
   // Cena ocupada: pergunta uma vez (vale para todos os arquivos soltos juntos) se substitui ou adiciona
-  let mode = 'replace';
-  if (state.parts.length && files.length) {
-    mode = await ask({
-      title: 'Já tem peças na cena',
-      text: `O que faço com ${files.length === 1 ? files[0].name : `os ${files.length} arquivos`}?\n`
-        + 'Substituir troca a cena pelo arquivo novo. Adicionar põe junto, sem mudar a cor das peças que já estão aqui. Dá para desfazer com Ctrl+Z.',
-      buttons: [
-        { value: 'quiet', label: 'Cancelar', kind: 'quiet' },
-        { value: 'add', label: 'Adicionar', kind: 'ghost' },
-        { value: 'replace', label: 'Substituir', kind: 'primary' },
-      ],
-    });
-    if (mode !== 'add' && mode !== 'replace') { status('Importação cancelada: a cena continua como estava.'); return; }
-  }
+  if (!files.length) return;
+  let mode = await askSceneMode(files.length === 1 ? files[0].name : `os ${files.length} arquivos`);
+  if (!mode) { status('Importação cancelada: a cena continua como estava.'); return; }
   for (const [fileNo, file] of files.entries()) {
     if (fileNo > 0) mode = 'add'; // vários arquivos de uma vez: o segundo em diante entra junto
     let failed = null;
@@ -394,28 +441,7 @@ async function openFiles(files) {
         // Adicionar: os filamentos da cena ficam como estão; as cores do arquivo novo reaproveitam um filamento de
         // mesma cor ou entram no fim da lista (as peças novas são renumeradas). Nenhuma peça antiga muda de cor.
         let filNote = '';
-        if (mode === 'add' && state.parts.length) {
-          const merged = state.filaments.map((f) => ({ ...f }));
-          const map = [0];
-          const added = [];
-          for (let i = 0; i < maxFil; i++) {
-            const f = filaments[i] || { color: PALETTE[i % PALETTE.length], auto: true };
-            let k = loaded.colors ? merged.findIndex((m) => m.color.toLowerCase() === f.color.toLowerCase()) : i < merged.length ? i : -1;
-            if (k < 0) { merged.push({ ...f }); k = merged.length - 1; added.push(k + 1); }
-            map.push(k + 1);
-          }
-          for (const p of loaded.parts) {
-            p.filament = map[p.filament] || p.filament;
-            if (p.paint) p.paint = { ...p.paint, fil: p.paint.fil.map((v) => map[v] || v) };
-          }
-          filaments = merged;
-          const usedNew = [...new Set(map.slice(1))].map((n) => `F${n}`).join(', ');
-          filNote = !loaded.colors
-            ? ` O arquivo não traz cores: as peças novas usam ${pv(new Set(map.slice(1)).size, 'o filamento', 'os filamentos')} ${usedNew}; nenhuma peça que já estava mudou de cor.`
-            : added.length
-            ?` Cores do arquivo novo em ${pl(added.length, 'filamento novo', 'filamentos novos')} (${added.map((n) => `F${n}`).join(', ')}); as peças que já estavam não mudaram de cor.`
-            : ' As cores do arquivo novo usam os filamentos que já existiam; nenhuma peça mudou de cor.';
-        }
+        if (mode === 'add' && state.parts.length) ({ filaments, filNote } = mergeFilaments(loaded.parts, filaments, maxFil, !!loaded.colors));
         // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
         // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
         const checked = [];
@@ -448,7 +474,8 @@ async function openFiles(files) {
         if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
         const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
         const missing = (loaded.copies || []).filter((c) => c.imported < c.count);
-        const copyNote = missing.map((c) => `A placa tinha ${c.count} cópias${missing.length > 1 || c.name ? ` de ${friendlyBase(c.name, 1)}` : ''}; importei ${c.imported}. Use Duplicar para mais.`).join(' ');
+        const copyNote = missing.length ? missing.map((c) => `A placa tinha ${c.count} cópias${missing.length > 1 || c.name ? ` de ${friendlyBase(c.name, 1)}` : ''}: ${pv(c.imported, 'entrou', 'entraram')} ${c.imported}, ${pv(c.count - c.imported, 'ficou', 'ficaram')} ${c.count - c.imported} de fora.`).join(' ')
+          + ' Motivo: as cópias de uma placa são a mesma peça repetida, e o app traz uma para você dividir e cortar uma vez só. Use Duplicar se precisar de mais.' : '';
         if (copyNote) notice(copyNote, 'warn');
         else hideNotice();
         status(problems.length
@@ -491,17 +518,34 @@ dz.addEventListener('drop', (e) => { e.preventDefault(); openFiles([...e.dataTra
 document.body.addEventListener('dragover', (e) => e.preventDefault());
 document.body.addEventListener('drop', (e) => { e.preventDefault(); if (e.target !== dz) openFiles([...e.dataTransfer.files]); });
 
-$('btn-example').addEventListener('click', () => busy('Gerando exemplo', async () => {
-  const ex = await run('example');
-  state.selected.clear();
-  commit({
-    parts: placeOnBed([{ ...ex, name: 'Exemplo', filament: 1 }]).map(makePart),
-    filaments: [{ color: '#f2f2f2' }, { color: '#f28c28' }, { color: '#2f6fde' }],
-    name: 'exemplo',
+$('btn-example').addEventListener('click', async () => {
+  // Cena com trabalho: o exemplo não pode apagar a divisão sem perguntar
+  const mode = await askSceneMode('o modelo de exemplo');
+  if (!mode) { status('Exemplo cancelado: a cena continua como estava.'); return; }
+  busy('Gerando exemplo', async () => {
+    const ex = await run('example');
+    const colors = [{ color: '#f2f2f2' }, { color: '#f28c28' }, { color: '#2f6fde' }];
+    let [part] = placeOnBed([{ ...ex, name: 'Exemplo', filament: 1 }]);
+    let filaments = colors, filNote = '';
+    if (mode === 'add') {
+      // Ao lado do que já está na mesa, com as cores encaixadas nos filamentos da cena
+      const others = state.parts.filter((p) => !p.hidden);
+      if (others.length) {
+        const right = Math.max(...others.map((p) => bbox(p.positions).max[0]));
+        const dx = right - bbox(part.positions).min[0] + 10;
+        part = { ...part, positions: translatePoints(part.positions, dx, 0, 0), paint: part.paint ? { ...part.paint, tris: translatePoints(part.paint.tris, dx, 0, 0) } : null };
+      }
+      ({ filaments, filNote } = mergeFilaments([part], colors, maxFilament([part]), true));
+    }
+    const keep = mode === 'add' ? state.parts : [];
+    state.selected.clear();
+    commit({ parts: [...keep, makePart(part)], filaments, name: keep.length ? state.name : 'exemplo' });
+    viewer.frame(state.parts);
+    status(mode === 'add'
+      ? 'Exemplo adicionado à cena.' + filNote
+      : 'Exemplo carregado: 200 mm de comprimento e 3 cores. Teste "Ajustar à impressora" e "Dividir por cor".');
   });
-  viewer.frame(state.parts);
-  status('Exemplo carregado: 200 mm de comprimento e 3 cores. Teste "Ajustar à impressora" e "Dividir por cor".');
-}));
+});
 
 // --- Lista de peças ---------------------------------------------------------------
 
@@ -1953,6 +1997,10 @@ async function layoutSplit(parts, replaced, stay = [], again = []) {
   return { map, note: ` Peças deitadas e organizadas em ${pl(r.plates, 'mesa', 'mesas')} por cor: ${list}.` };
 }
 
+// Criar pinos de encaixe: lembrado entre sessões (padrão marcado, como sempre foi)
+$('color-pins').checked = localStorage.getItem('parte3d.colorPins') !== '0';
+$('color-pins').addEventListener('change', (e) => localStorage.setItem('parte3d.colorPins', e.target.checked ? '1' : '0'));
+
 $('color-method').addEventListener('change', () => { $('color-contact-row').hidden = $('color-method').value !== 'casca'; });
 
 /** Avisos de produção: peças pequenas demais e encaixes que travam. */
@@ -1962,7 +2010,7 @@ function makeNote({ small = 0, tight = 0 }) {
 }
 
 function pinNote(pins, notFlat) {
-  if (!$('color-pins').checked) return '';
+  if (!$('color-pins').checked) return ' Sem pinos de encaixe (opção desmarcada): as peças vão coladas.';
   return ` ${pins ? pl(pins, 'pino', 'pinos') : 'Nenhum pino'} entre as peças.` + (notFlat ? ` ${pl(notFlat, 'junção ficou', 'junções ficaram')} sem lugar para pino (curva ou fina demais).` : '');
 }
 
@@ -2022,19 +2070,39 @@ function renderFilaments() {
   ul.innerHTML = '';
   state.filaments.forEach((f, i) => {
     const li = document.createElement('li');
-    li.innerHTML = `<input type="color" value="${f.color}"><span>Filamento ${i + 1}</span><button title="Remover">×</button>`;
+    const sel = selectedParts();
+    const active = sel.length > 0 && sel.every((p) => !p.paint && p.filament === i + 1);
+    li.innerHTML = `<input type="color" value="${f.color}" title="Trocar a cor do filamento ${i + 1} (muda todas as peças que usam ele)">`
+      + `<button type="button" class="use ghost${active ? ' active' : ''}" title="Usar o filamento ${i + 1} nas peças selecionadas">Filamento ${i + 1}</button>`
+      + `<button type="button" class="del" title="Remover">×</button>`;
+    li.querySelector('.use').addEventListener('click', () => useFilament(i + 1));
     li.querySelector('input').addEventListener('change', (e) => {
       const fil = state.filaments.map((x) => ({ ...x }));
       fil[i].color = e.target.value;
       commit({ filaments: fil });
     });
-    const del = li.querySelector('button');
+    const del = li.querySelector('.del');
     const inUse = state.parts.some((p) => p.filament === i + 1 || (p.paint && p.paint.fil.includes(i + 1)));
     del.disabled = inUse || i < state.filaments.length - 1;
     del.title = inUse ? 'Em uso' : 'Remover';
     del.addEventListener('click', () => commit({ filaments: state.filaments.slice(0, -1) }));
     ul.appendChild(li);
   });
+}
+/** Peças selecionadas passam a usar o filamento `n` (as pintadas mantêm a pintura: a cor delas muda no Pintar). */
+function useFilament(n) {
+  const sel = selectedParts();
+  if (!sel.length) return status('Selecione uma peça (clique nela na tela ou na lista) e depois clique no filamento que ela deve usar.', true);
+  const plain = sel.filter((p) => !p.paint);
+  if (!plain.length) return status('As peças selecionadas são pintadas com várias cores: troque as cores no painel Pintar ou divida por cor antes.', true);
+  const map = new Map(plain.map((p) => [p.id, { ...makePart({ ...p, filament: n }), hidden: p.hidden }]));
+  const ids = new Set(state.selected);
+  state.selected.clear();
+  for (const id of ids) state.selected.add(map.get(id)?.id ?? id);
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  const skipped = sel.length - plain.length;
+  status(`${pl(plain.length, 'peça agora usa', 'peças agora usam')} o filamento F${n}.`
+    + (skipped ? ` ${pl(skipped, 'peça pintada ficou', 'peças pintadas ficaram')} como ${pv(skipped, 'estava', 'estavam')} (cores no painel Pintar).` : ''));
 }
 $('btn-add-filament').addEventListener('click', () => {
   commit({ filaments: [...state.filaments, { color: PALETTE[state.filaments.length % PALETTE.length] }] });

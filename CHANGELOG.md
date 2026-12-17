@@ -3,7 +3,13 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.10.0] - 2026-12-17
 ### Adicionado
+- Botão Exemplo com peças na cena pergunta antes: substituir, adicionar à cena ou cancelar (cancelar mantém a divisão).
+- Opção "Criar pinos de encaixe" antes de dividir por cor, lembrada neste navegador. Desmarcada, divide só as peças por cor, sem pinos nem furos.
+- Painel Filamentos explica as cores e permite escolher o filamento da peça selecionada.
+- Durante operações longas, o aguarde mostra o tempo e, se passar de 90 s, sugere que pode ter faltado memória.
 - Identidade CapiMaker: fundo Pantanal, verde-água nos destaques, laranja na ação principal, fontes Baloo 2 e Nunito, logo com o selo 3D e as três faixas, favicon e ícones novos.
 - Boas-vindas com o mascote, as três faixas e o slogan "Sua ideia, camada por camada."; tela vazia com o mascote depois de excluir tudo.
 - Ao abrir um arquivo com peças na cena, o app pergunta: substituir, adicionar ou cancelar.
@@ -12,6 +18,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - Imagem de prévia do link nova, com o mascote.
 ### Corrigido
 - Adicionar um arquivo à cena não muda mais a cor das peças que já estavam.
+- O aviso de cópias diz quantas entraram, quantas ficaram de fora e por quê.
 - Aviso das cópias que não entraram também quando o Bambu lista as cópias só nas mesas (ex.: 6 cópias, 1 importada).
 - A peça azul não aparece mais lilás quando selecionada.
 - "Dividir peças selecionadas" fica desligado sem seleção, com dica; o erro antigo some ao selecionar.

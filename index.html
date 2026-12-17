@@ -339,9 +339,10 @@
           <label class="inline"><span title="Quanto as peças embutidas entram no modelo">Profundidade do embutido (mm)</span> <input type="number" id="color-depth" value="1.5" min="0.2" step="0.1"></label>
           <label class="inline" title="Vão entre cada peça de cor e o corpo (dos lados e no fundo). 0 = peças coladas, para imprimir juntas no multicor.">Folga do encaixe (mm) <input type="number" id="color-gap" value="0.15" min="0" step="0.05"></label>
           <label class="inline" id="color-contact-row" hidden title="Parte da área de cada peça de cor, no meio da mancha, que encosta no corpo sem folga (segura a peça); o resto, nas bordas, fica com a folga. 0 = folga em tudo. Só vale com folga maior que 0.">Área de contato sem folga (%) <input type="number" id="color-contact" value="0" min="0" max="100" step="10"></label>
-          <label class="check" title="Furos dos dois lados da junção e pino solto (ou fixo), conforme o painel Pinos. Se o pino escolhido não couber, usa um mais fino (até 2,5 mm). Embutidos não levam pino."><input type="checkbox" id="color-pins" checked> Pinos entre as peças</label>
           <label class="inline" title="Manchas menores que isto ficam na cor vizinha. Aumente para não gerar peças pequenas demais para imprimir.">Ignorar manchas menores que (mm²) <input type="number" id="color-min" value="1" min="0" step="1"></label>
           <label class="check" title="Deixa as peças onde estão. Desmarcado: cada peça é deitada na melhor face e vai para uma mesa da sua cor."><input type="checkbox" id="color-inplace"> Dividir no lugar (sem deitar nem organizar)</label>
+          <label class="check pins-choice" title="Furos dos dois lados da junção e pino solto (ou fixo), conforme o painel Pinos. Se o pino escolhido não couber, usa um mais fino (até 2,5 mm). Embutidos não levam pino. Vale também para a região clicada. A escolha fica guardada neste navegador."><input type="checkbox" id="color-pins" checked> Criar pinos de encaixe</label>
+          <p class="hint" id="color-pins-hint">Desmarcado: só as peças por cor, sem pinos nem furos (para colar).</p>
           <button id="btn-colorsplit" class="primary">Dividir peças selecionadas</button>
           <p class="hint" id="colorsplit-hint" hidden>Selecione uma peça para dividir: clique nela na tela ou na lista de peças.</p>
           <button id="btn-join-colors" class="ghost" title="O caminho inverso: une as peças selecionadas (ou todas, se nenhuma) num modelo só, com a cor de cada peça guardada como pintura. Serve para 3MF com uma peça por cor.">Juntar peças num modelo pintado</button>
@@ -352,6 +353,7 @@
       <section class="panel tool" data-panel="filaments" data-label="Filamentos" hidden>
         <h2>Filamentos</h2>
         <div class="panel-body">
+          <p class="hint" id="filament-hint">Cada cor aqui é um filamento da sua impressora. Selecione uma peça e clique em “Filamento N” para ela usar essa cor; o quadradinho troca a cor do filamento em todas as peças que usam ele.</p>
           <ul id="filament-list" class="filament-list"></ul>
           <button id="btn-add-filament" class="ghost">+ Filamento</button>
         </div>
@@ -458,6 +460,7 @@
         <div class="spinner"></div>
         <div id="busy-text">Processando…</div>
         <div class="progress"><div id="busy-bar"></div></div>
+        <div id="busy-wait" class="busy-wait" aria-live="polite"></div>
       </div>
     </section>
   </main>
