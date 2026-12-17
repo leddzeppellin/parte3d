@@ -12,7 +12,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.8.1';
+export const VERSION = '0.8.2';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
