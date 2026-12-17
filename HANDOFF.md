@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.8.2)
 
-**Funciona e está testado** (83 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (84 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -27,8 +27,18 @@
     de um `<item>`); se faltar alguma, avisa "A placa tinha N cópias de X; importei M. Use Duplicar para mais." (o leitor
     já importa todas as cópias; o aviso cobre o caso de alguma falhar). Op de teste `crashTest` no worker simula o
     `Aborted()`. **Não dá para evitar:** a aba do navegador cair por falta de memória (aí a página recarrega vazia).
-  - Próximas: P2 (boas-vindas, selo "não sai do computador", fluxo principal em destaque, meta/Open Graph) e P3 (mobile,
-    botões desabilitados sem peça, contador de seleção com pinos, status no desfazer/refazer).
+  - **P2 feita: porta de entrada.** Cena vazia mostra o cartão `#welcome` na vista 3D (promessa "Modelo colorido de AMS?
+    Separe em peças por cor e imprima sem AMS, direto no navegador.", botão "Ver com o exemplo" em destaque, "Abrir meu
+    arquivo", os 4 passos e o selo); some quando há peça (`renderWelcome`, chamado em `renderParts`). Selo
+    "Seu arquivo não sai do seu computador." (`.privacy`) também no painel Arquivo. Caminho principal `#flow` no alto da
+    barra (1 Abrir → 2 Impressora → 3 Dividir cor → 4 Exportar): cada passo abre o painel certo; o 1 ganha ✓ com peça e o
+    passo aberto fica aceso (`renderFlow`). Painel Impressora (`#printer-panel`) subiu para logo depois do Arquivo. Grade
+    de ferramentas: Dividir cor e Exportar primeiro e em destaque (`TOOL_MAIN`); Texto, Esboço e Reparar ficam atrás do
+    bloco "Mais" (`TOOL_MORE`, abre sozinho se uma delas estiver aberta). `<head>`: título, meta description e Open
+    Graph/Twitter com a promessa; imagem `icons/og.png` (1200×630, exemplo dividido no próprio app) com endereço absoluto
+    da VPS (WhatsApp exige). **Limite conhecido:** no celular o cartão de boas-vindas fica escondido pela barra lateral
+    (o layout estreito é a P3).
+  - Próxima: P3 (mobile, botões desabilitados sem peça, contador de seleção com pinos, status no desfazer/refazer).
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -305,7 +315,7 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio. Próximo:
-0. **Sprint em andamento:** P2 e depois P3 (detalhes em "Estado atual"). Entregar cada prioridade com: o que mudou, como
+0. **Sprint em andamento:** P3 (detalhes em "Estado atual"); P1 e P2 feitas. Entregar cada prioridade com: o que mudou, como
    testar em 1 minuto e o que pode ter quebrado.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
@@ -336,6 +346,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Sprint P2: porta de entrada (boas-vindas com a promessa e o exemplo, selo de privacidade, caminho 1-4 no alto da barra, Dividir cor/Exportar em destaque e Texto/Esboço/Reparar atrás de "Mais", meta description e Open Graph com icons/og.png). 84 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · Sprint P1: importação nunca falha em silêncio (cena anterior preservada, mensagem com causa e o que tentar, aviso de memória, worker recriado depois de cair, aviso de cópias). 83 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · v0.8.2: 3MF exportado abre certo no Bambu Studio (id único por malha), peso no fatiamento e nome do arquivo exportado. 80 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · 3MF exportado aberto no Bambu Studio 2.9.2: corrigida a troca de malhas (id único por malha), perfis com nome do Parte3D e densidade (peso no fatiamento), nome do arquivo exportado. 80 testes.

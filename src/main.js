@@ -87,8 +87,12 @@ const TOOL_ICONS = {
   filaments: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v6M5 17l4-3M19 17l-4-3"/>',
   export: '<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
 };
-// Ordem dos blocos: do uso mais comum para o menos comum
-const TOOL_ORDER = ['fit', 'cut', 'pins', 'paint', 'colors', 'filaments', 'size', 'assemble', 'stamp', 'sketch', 'mesh', 'export'];
+// Ordem dos blocos: o caminho principal (Dividir cor → Exportar) primeiro, depois do uso mais comum para o menos comum.
+// As secundárias ficam atrás de "Mais" (continuam lá, só não disputam a atenção de quem chega).
+const TOOL_ORDER = ['colors', 'export', 'fit', 'cut', 'pins', 'paint', 'filaments', 'size', 'assemble'];
+const TOOL_MAIN = new Set(['colors', 'export']);
+const TOOL_MORE = ['stamp', 'sketch', 'mesh'];
+let toolsMore = false;
 const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel]')].map((p) => [p.dataset.panel, p]));
 
 /** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
@@ -107,12 +111,23 @@ function renderToolGrid() {
   let open = null;
   for (const [k, p] of toolPanels) if (!p.hidden) open = k;
   if (!grid.childElementCount) {
-    for (const k of TOOL_ORDER) {
+    for (const k of [...TOOL_ORDER, 'more', ...TOOL_MORE]) {
+      if (k === 'more') {
+        const m = document.createElement('button');
+        m.type = 'button';
+        m.className = 'tool-tile more';
+        m.id = 'tool-more';
+        m.title = 'Mostra ou esconde as ferramentas secundárias: ' + TOOL_MORE.map((t) => toolPanels.get(t)?.dataset.label).join(', ');
+        m.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span>Mais</span>';
+        m.addEventListener('click', () => { toolsMore = !toolsMore; renderToolGrid(); });
+        grid.appendChild(m);
+        continue;
+      }
       const p = toolPanels.get(k);
       if (!p) continue;
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'tool-tile';
+      b.className = 'tool-tile' + (TOOL_MAIN.has(k) ? ' main' : '') + (TOOL_MORE.includes(k) ? ' secondary' : '');
       b.dataset.panel = k;
       b.title = p.querySelector('h2').textContent;
       b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOL_ICONS[k] || ''}</svg><span>${p.dataset.label}</span>`;
@@ -124,12 +139,58 @@ function renderToolGrid() {
       grid.appendChild(b);
     }
   }
+  // Ferramenta secundária aberta (ex.: pelo atalho) deixa o grupo "Mais" à mostra
+  if (TOOL_MORE.includes(open)) toolsMore = true;
   for (const b of grid.children) {
+    if (b.id === 'tool-more') {
+      b.setAttribute('aria-expanded', toolsMore);
+      b.querySelector('span').textContent = toolsMore ? 'Menos' : 'Mais';
+      continue;
+    }
     b.classList.toggle('on', b.dataset.panel === open);
     b.setAttribute('aria-pressed', b.dataset.panel === open);
+    if (b.classList.contains('secondary')) b.hidden = !toolsMore;
   }
   $('tool-hint').hidden = !!open;
+  renderFlow();
 }
+
+// --- Caminho principal e boas-vindas ------------------------------------------------
+
+/** Passos 1 a 4 no alto da barra: o 1 fica marcado quando há peça; o passo aberto fica aceso. */
+function renderFlow() {
+  const open = [...toolPanels].find(([, p]) => !p.hidden)?.[0];
+  const printerOpen = $('printer-panel').hasAttribute('data-open');
+  const has = state.parts.length > 0;
+  for (const b of document.querySelectorAll('#flow button')) {
+    const k = b.dataset.step;
+    b.classList.toggle('done', k === 'open' && has);
+    b.classList.toggle('on', k === 'open' ? !has : k === 'printer' ? printerOpen && !open : k === open);
+  }
+}
+
+function flowStep(k) {
+  if (k === 'open') { $('file-input').click(); return; }
+  if (k === 'printer') {
+    const p = $('printer-panel');
+    if (!p.hasAttribute('data-open')) p.querySelector('h2').click();
+    $('sidebar').scrollTop = p.offsetTop - $('sidebar').offsetTop - 8;
+    renderFlow();
+    return;
+  }
+  if ([...toolPanels].find(([, p]) => !p.hidden)?.[0] !== k) openTool(k);
+  $('sidebar').scrollTop = $('tools-panel').offsetTop - $('sidebar').offsetTop - 8;
+}
+for (const b of document.querySelectorAll('#flow button')) b.addEventListener('click', () => flowStep(b.dataset.step));
+$('printer-panel').querySelector('h2').addEventListener('click', () => setTimeout(renderFlow));
+
+/** Cartão de boas-vindas na vista 3D enquanto a cena está vazia. */
+function renderWelcome() {
+  $('welcome').hidden = state.parts.length > 0;
+  renderFlow();
+}
+$('welcome-example').addEventListener('click', () => $('btn-example').click());
+$('welcome-open').addEventListener('click', () => $('file-input').click());
 
 // Fechar o painel pelo título também tira a ferramenta da tela
 for (const p of toolPanels.values()) {
@@ -372,6 +433,7 @@ function renderTotals() {
 
 function renderParts() {
   renderTotals();
+  renderWelcome();
   const ul = $('part-list');
   ul.innerHTML = '';
   if (!state.parts.length) {

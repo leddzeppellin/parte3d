@@ -1389,6 +1389,29 @@ test('produção: só a região clicada, e o resto continua pintado', async () =
   assert(rest.paint.fil.includes(2), 'o resto perdeu a outra faixa');
 });
 
+test('porta de entrada: promessa, selo, caminho principal e prévia para redes sociais', async () => {
+  const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const meta = (sel) => doc.querySelector(sel)?.getAttribute('content') || '';
+  assert(/sem AMS/.test(meta('meta[name=description]')), 'meta description sem a promessa');
+  for (const k of ['og:title', 'og:description', 'og:image', 'og:url']) assert(meta(`meta[property="${k}"]`), 'falta ' + k);
+  // WhatsApp e Instagram só mostram imagem com endereço absoluto
+  assert(/^https:\/\//.test(meta('meta[property="og:image"]')), 'og:image precisa de endereço absoluto');
+  const img = new Image();
+  img.src = '../icons/og.png';
+  await img.decode();
+  assert(img.naturalWidth === 1200 && img.naturalHeight === 630, `imagem ${img.naturalWidth}×${img.naturalHeight}`);
+  assert(doc.querySelector('#welcome #welcome-example') && doc.querySelector('#welcome-open'), 'boas-vindas sem os botões');
+  assert(/Separe em peças por cor e imprima sem AMS/.test(doc.getElementById('welcome').textContent), 'boas-vindas sem a promessa');
+  const privacy = [...doc.querySelectorAll('.privacy')];
+  assert(privacy.length >= 2 && privacy.every((p) => /não sai do seu computador/.test(p.textContent)), 'selo de privacidade');
+  assert(privacy.some((p) => p.closest('.panel')?.querySelector('#dropzone')), 'selo longe do envio de arquivo');
+  const steps = [...doc.querySelectorAll('#flow [data-step]')].map((b) => b.dataset.step).join();
+  assert(steps === 'open,printer,colors,export', 'passos: ' + steps);
+  // Texto e Esboço continuam existindo (só ficam atrás de "Mais")
+  for (const k of ['stamp', 'sketch']) assert(doc.querySelector(`.panel.tool[data-panel="${k}"]`), 'sumiu a ferramenta ' + k);
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

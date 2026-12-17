@@ -9,6 +9,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 ### Adicionado
 - Aviso de memória (sem bloquear) ao abrir arquivo grande (mais de 15 MB) ou com muita pintura.
 - Aviso quando a placa do 3MF tinha várias cópias de um objeto e nem todas foram importadas; o status lista as cópias importadas.
+- Boas-vindas na tela vazia: o que o Parte3D faz em uma frase, botão para ver com o exemplo e o selo "Seu arquivo não sai do seu computador" (também ao lado do botão de abrir).
+- Caminho principal no alto da barra: 1 Abrir → 2 Impressora → 3 Dividir cor → 4 Exportar; cada passo abre o painel certo.
+- Prévia bonita ao compartilhar o link (WhatsApp, Instagram etc.): título, descrição e imagem.
+### Alterado
+- Dividir cor e Exportar vêm primeiro na grade de ferramentas; Texto, Esboço e Reparar ficam no bloco "Mais". O painel Impressora fica logo abaixo do Arquivo.
 
 ## [0.8.2] - 2026-12-16
 ### Corrigido

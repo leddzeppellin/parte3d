@@ -3,7 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Parte3D: dividir modelos 3D para impressão</title>
+  <title>Parte3D: separe modelos coloridos de AMS em peças por cor</title>
+  <meta name="description" content="Modelo colorido de AMS? Separe em peças por cor e imprima sem AMS, direto no navegador. Grátis, sem cadastro: seu arquivo não sai do seu computador. Lê 3MF do Bambu Studio, OrcaSlicer, PrusaSlicer e Creality Print.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Parte3D">
+  <meta property="og:title" content="Parte3D: imprima modelos coloridos sem AMS">
+  <meta property="og:description" content="Modelo colorido de AMS? Separe em peças por cor e imprima sem AMS, direto no navegador. Seu arquivo não sai do seu computador.">
+  <meta property="og:url" content="https://parte3d.geniusnexx.duckdns.org/">
+  <meta property="og:image" content="https://parte3d.geniusnexx.duckdns.org/icons/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Modelo de 3 cores separado em 3 peças, uma por cor, com a frase: imprima modelos coloridos sem AMS">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="css/app.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
@@ -34,6 +46,13 @@
   <main class="layout">
     <aside class="sidebar" id="sidebar">
 
+      <ol class="flow" id="flow" aria-label="Caminho principal">
+        <li><button type="button" data-step="open" title="Abrir um STL, 3MF ou OBJ (ou o exemplo)"><b>1</b> Abrir</button></li>
+        <li><button type="button" data-step="printer" title="Escolher a impressora (tamanho da mesa)"><b>2</b> Impressora</button></li>
+        <li><button type="button" data-step="colors" title="Separar o modelo pintado em uma peça por cor"><b>3</b> Dividir cor</button></li>
+        <li><button type="button" data-step="export" title="Baixar o 3MF ou os STLs para o fatiador"><b>4</b> Exportar</button></li>
+      </ol>
+
       <section class="panel" data-open>
         <h2>Arquivo</h2>
         <div class="panel-body">
@@ -45,6 +64,20 @@
           </label>
           <button id="btn-example" class="ghost" title="Abre um modelo de exemplo (200 mm, 3 cores)">Exemplo</button>
           </div>
+          <p class="privacy" title="O Parte3D roda inteiro no navegador: o modelo é lido e processado no seu computador e nunca é enviado para um servidor."><span aria-hidden="true">🔒</span> Seu arquivo não sai do seu computador.</p>
+        </div>
+      </section>
+
+      <section class="panel" id="printer-panel">
+        <h2>Impressora <span class="h2-sub" id="printer-name"></span></h2>
+        <div class="panel-body">
+          <select id="printer-select"></select>
+          <div class="row3">
+            <label>X <input type="number" id="bed-x" min="10" step="1"></label>
+            <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
+            <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
+          </div>
+          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
         </div>
       </section>
 
@@ -369,24 +402,25 @@
         </div>
       </section>
 
-      <section class="panel">
-        <h2>Impressora <span class="h2-sub" id="printer-name"></span></h2>
-        <div class="panel-body">
-          <select id="printer-select"></select>
-          <div class="row3">
-            <label>X <input type="number" id="bed-x" min="10" step="1"></label>
-            <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
-            <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
-          </div>
-          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
-        </div>
-      </section>
     </aside>
 
     <section class="viewport">
       <div id="viewer"></div>
       <div class="overlay-info" id="overlay-info"></div>
       <nav class="plate-tabs" id="plate-tabs" aria-label="Mesas"></nav>
+      <div class="welcome" id="welcome" hidden>
+        <div class="welcome-card">
+          <h1>Modelo colorido de AMS?</h1>
+          <p class="welcome-lead">Separe em peças por cor e imprima sem AMS, direto no navegador.</p>
+          <div class="welcome-actions">
+            <button type="button" id="welcome-example" class="primary big">Ver com o exemplo</button>
+            <button type="button" id="welcome-open" class="ghost big">Abrir meu arquivo</button>
+          </div>
+          <p class="welcome-sub">3MF pintado do Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge; também STL e OBJ. Pode arrastar o arquivo para cá.</p>
+          <ol class="welcome-steps"><li>Abrir</li><li>Impressora</li><li>Dividir cor</li><li>Exportar</li></ol>
+          <p class="privacy"><span aria-hidden="true">🔒</span> Seu arquivo não sai do seu computador. Grátis, sem cadastro.</p>
+        </div>
+      </div>
       <div class="notice" id="notice" role="alert" hidden>
         <span id="notice-text"></span>
         <button type="button" id="notice-close" class="ghost" title="Fechar o aviso" aria-label="Fechar o aviso">×</button>
