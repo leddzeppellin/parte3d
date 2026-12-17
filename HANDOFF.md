@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.8.2)
+## Estado atual (v0.9.0)
 
 **Funciona e está testado** (85 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
@@ -48,7 +48,7 @@
     leva esses pinos junto (`exportList().extraPins`, dito no status); `#export-count` no painel Exportar diz o que vai
     no arquivo; o resumo da lista avisa "Fora da seleção: N pino(s)". Desfazer/refazer (botões e atalhos, `historyStep`)
     escrevem "Desfeito/Refeito: a cena tem N peça(s)..." e fecham o aviso. Teste com o app num iframe de 375 px.
-  - Sprint concluída. Sugestão: lançar como v0.9.0 depois de o usuário conferir no celular.
+  - Sprint concluída e lançada na v0.9.0.
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -324,9 +324,9 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio. Próximo:
-0. **Sprint "robustez e primeira impressão" concluída** (P1, P2, P3; detalhes em "Estado atual"). Conferir no celular e lançar a v0.9.0. Entregar cada prioridade com: o que mudou, como
-   testar em 1 minuto e o que pode ter quebrado.
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular). Próximo:
+0. **Conferir a v0.9.0 num celular de verdade** (gestos na vista 3D, painel "Só 3D", boas-vindas) e a prévia do link
+   no WhatsApp; ajustar o que aparecer.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -356,6 +356,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Lança a v0.9.0 (sprint "robustez e primeira impressão": P1, P2 e P3). 85 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint P3: layout de celular (vista 3D com altura mínima, painel recolhível "Só 3D"), botões sem peça desligados, pinos entram junto em "Só as selecionadas" com contagem visível, status no desfazer/refazer. 85 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint P2: porta de entrada (boas-vindas com a promessa e o exemplo, selo de privacidade, caminho 1-4 no alto da barra, Dividir cor/Exportar em destaque e Texto/Esboço/Reparar atrás de "Mais", meta description e Open Graph com icons/og.png). 84 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · Sprint P1: importação nunca falha em silêncio (cena anterior preservada, mensagem com causa e o que tentar, aviso de memória, worker recriado depois de cair, aviso de cópias). 83 testes.

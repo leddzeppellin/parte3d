@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.9.0] - 2026-12-17
 ### Corrigido
 - Abrir um arquivo nunca mais falha em silêncio nem apaga a cena aberta: se a leitura ou a conferência das peças falhar (inclusive por falta de memória), a cena anterior continua como estava e aparece um aviso com a causa provável e o que tentar.
 - Depois de uma falta de memória no processamento, a próxima operação funciona sem recarregar a página.
