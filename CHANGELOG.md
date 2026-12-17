@@ -3,6 +3,8 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+## [0.8.1] - 2026-12-16
 ### Corrigido
 - 3MF salvo no Flash Studio (Orca-Flashforge) com texto gravado: abre com os nomes, filamentos e mesas certos (antes vinha tudo com nome genérico, no filamento 1 e sem as mesas do arquivo).
 ### Adicionado

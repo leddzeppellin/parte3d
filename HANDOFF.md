@@ -10,7 +10,7 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.8.0)
+## Estado atual (v0.8.1)
 
 **Funciona e está testado** (78 testes automáticos em `tests/`, todos passando):
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
@@ -277,7 +277,7 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção. Próximo:
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas. Próximo:
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -307,6 +307,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-16 · PC Usuario-PC (Windows) · v0.8.1: leitura de 3MF do Flash Studio (Orca-Flashforge) corrigida e peças negativas recortadas ao abrir. 78 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · 3MF real do Flash Studio 2.4.2 (Orca-Flashforge): corrigido o XML com prefixo `slic3rpe` sem declaração (perdia nomes, filamentos e mesas); peças negativas (texto gravado) são recortadas ao abrir. 78 testes.
 - 2026-12-15 · PC do serviço (Windows) · Só documentação: próximos passos e arquivos de teste revisados para continuar no PC de casa; a pasta do projeto neste PC passou a ser `Desktop\Parte3D\parte3d`.
 - 2026-12-15 · PC do serviço (Windows) · v0.8.0: "Dividir por cor" refeito para produção (embutidos, blocos inteiros, divisas lisas e planas, pinos conferidos, avisos). 77 testes.
