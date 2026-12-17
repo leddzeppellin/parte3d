@@ -520,6 +520,9 @@ const sideFilter =(n, offset, positive) => (x, y, z) => (dot([x, y, z], n) >= of
 // --- Operações ------------------------------------------------------------------
 
 const OPS = {
+  // Só para os testes: simula o WASM abortando (falta de memória), para conferir que o worker é recriado
+  crashTest() { throw new Error('Aborted(). Build with -sASSERTIONS for more info.'); },
+
   validate({ mesh, negatives }) {
     const info = {};
     let man = toManifold(mesh, info);

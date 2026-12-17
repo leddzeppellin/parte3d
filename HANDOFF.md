@@ -12,7 +12,23 @@
 
 ## Estado atual (v0.8.2)
 
-**Funciona e está testado** (80 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (83 testes automáticos em `tests/`, todos passando):
+- **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
+  do dividir por cor):**
+  - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
+    qualquer erro (inclusive o worker caindo no meio da validação) cancela a importação e a cena anterior fica intacta.
+    Antes, se o worker morria por memória, cada `validate` falhava na hora, as peças entravam sem conferir e o
+    "Substituir?" apagava a cena (provável causa do "o upload apagou o modelo aberto"). `explainImportError` (load.js)
+    classifica: formato, memória (RangeError, `Aborted()`, worker caído), corrompido (zip/XML/sem malha) ou outro, com o
+    que tentar. A mensagem vai num aviso na vista 3D (`#notice`, aparece mesmo quando a barra de status sai da tela) e na
+    barra. Arquivo > 15 MB (`BIG_FILE`) mostra aviso de memória sem bloquear; pintura com > 500 mil triângulos também.
+    `client.js`: erro fatal (`Aborted`, memória) ou queda do worker rejeita o que estava pendente com `err.fatal` e
+    recria o worker (intervalo mínimo de 3 s se ele nem carrega). Cópias: `load3MF` devolve `copies` (objetos com mais
+    de um `<item>`); se faltar alguma, avisa "A placa tinha N cópias de X; importei M. Use Duplicar para mais." (o leitor
+    já importa todas as cópias; o aviso cobre o caso de alguma falhar). Op de teste `crashTest` no worker simula o
+    `Aborted()`. **Não dá para evitar:** a aba do navegador cair por falta de memória (aí a página recarrega vazia).
+  - Próximas: P2 (boas-vindas, selo "não sai do computador", fluxo principal em destaque, meta/Open Graph) e P3 (mobile,
+    botões desabilitados sem peça, contador de seleção com pinos, status no desfazer/refazer).
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -289,6 +305,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio. Próximo:
+0. **Sprint em andamento:** P2 e depois P3 (detalhes em "Estado atual"). Entregar cada prioridade com: o que mudou, como
+   testar em 1 minuto e o que pode ter quebrado.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -318,6 +336,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-16 · PC Usuario-PC (Windows) · Sprint P1: importação nunca falha em silêncio (cena anterior preservada, mensagem com causa e o que tentar, aviso de memória, worker recriado depois de cair, aviso de cópias). 83 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · v0.8.2: 3MF exportado abre certo no Bambu Studio (id único por malha), peso no fatiamento e nome do arquivo exportado. 80 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · 3MF exportado aberto no Bambu Studio 2.9.2: corrigida a troca de malhas (id único por malha), perfis com nome do Parte3D e densidade (peso no fatiamento), nome do arquivo exportado. 80 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · v0.8.1: leitura de 3MF do Flash Studio (Orca-Flashforge) corrigida e peças negativas recortadas ao abrir. 78 testes.

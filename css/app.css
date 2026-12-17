@@ -121,6 +121,17 @@ button.danger { color: var(--danger); }
 }
 .overlay-info:empty { display: none; }
 
+/* Aviso na vista 3D: erros de importação, memória, cópias (aparece mesmo quando a barra de status está fora da tela) */
+.notice { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px;
+  align-items: flex-start; width: min(560px, calc(100% - 24px)); padding: 10px 12px; border-radius: 10px; font-size: 13px;
+  line-height: 1.4; color: var(--text); background: rgba(21, 23, 28, .96); border: 1px solid var(--line);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .45); }
+.notice[hidden] { display: none; }
+.notice.error { border-color: var(--danger); background: #2a1716; }
+.notice.warn { border-color: #c9922e; background: #2a2214; }
+.notice #notice-text { flex: 1; }
+.notice #notice-close { flex: none; padding: 0 8px; font-size: 18px; line-height: 1.2; }
+
 .busy {
   position: absolute; inset: 0; background: rgba(10, 11, 14, .55); display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px; z-index: 5;

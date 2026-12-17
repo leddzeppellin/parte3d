@@ -78,12 +78,21 @@ export function load3MF(buffer, baseName) {
   const build = main.doc.getElementsByTagNameNS('*', 'build')[0];
   const items = build ? [...build.getElementsByTagNameNS('*', 'item')] : [];
   let itemNo = 0;
+  // Cópias: quantas vezes cada objeto aparece no <build> e quantas viraram peças (para avisar se faltou alguma)
+  const copyCount = new Map();
+  const copyDone = new Map();
+  const copyName = new Map();
+  for (const item of items) {
+    const id = item.getAttribute('objectid');
+    copyCount.set(id, (copyCount.get(id) || 0) + 1);
+  }
   for (const item of items) {
     itemNo++;
     const topId = item.getAttribute('objectid');
     const topObj = main.objects.get(topId);
     if (!topObj) continue;
     const objName = cfg.objectName.get(topId) || topObj.getAttribute('name') || `${baseName} ${itemNo}`;
+    copyName.set(topId, objName);
     let m = mul(scaleMatrix(scale), parseTransform(item.getAttribute('transform')));
     const objFil = cfg.objectExtruder.get(topId) || 1;
     // Peças negativas (texto gravado, furos do slicer): o worker as subtrai das peças normais do mesmo objeto
@@ -127,9 +136,12 @@ export function load3MF(buffer, baseName) {
     };
     collect(main, topObj, m, topId, 0);
     if (negatives.length) for (let i = firstPart; i < parts.length; i++) parts[i].negatives = negatives;
+    if (parts.length > firstPart) copyDone.set(topId, (copyDone.get(topId) || 0) + 1);
   }
   if (!parts.length) throw new Error('Nenhuma geometria encontrada no 3MF.');
-  return { parts, colors: colors.length ? colors : null };
+  const copies = [...copyCount].filter(([, n]) => n > 1)
+    .map(([id, count]) => ({ name: copyName.get(id) || `objeto ${id}`, count, imported: copyDone.get(id) || 0 }));
+  return { parts, colors: colors.length ? colors : null, copies };
 }
 
 // ---------------------------------------------------------------------------

@@ -8,12 +8,61 @@ import { weld } from '../geo/mesh.js';
 import { load3MF } from './threemf.js';
 
 export async function loadFile(file) {
-  const ext = file.name.split('.').pop().toLowerCase();
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
   const base = file.name.replace(/\.[^.]+$/, '');
-  if (ext === 'stl') return loadSTL(await file.arrayBuffer(), base);
-  if (ext === 'obj') return loadOBJ(await file.text(), base);
-  if (ext === '3mf') return load3MF(await file.arrayBuffer(), base);
-  throw new Error(`Formato não suportado: .${ext}`);
+  let r;
+  if (ext === 'stl') r = loadSTL(await file.arrayBuffer(), base);
+  else if (ext === 'obj') r = loadOBJ(await file.text(), base);
+  else if (ext === '3mf') r = load3MF(await file.arrayBuffer(), base);
+  else {
+    const err = new Error(`Formato não suportado: ${ext ? '.' + ext : 'arquivo sem extensão'}`);
+    err.kind = 'format';
+    throw err;
+  }
+  if (!r.parts.length || r.parts.every((p) => !p.indices?.length)) throw new Error('Nenhuma geometria encontrada no arquivo.');
+  return r;
+}
+
+const MB = 1024 * 1024;
+/** Arquivo a partir do qual vale avisar que abrir precisa de bastante memória. */
+export const BIG_FILE = 15 * MB;
+const fmtMB = (bytes) => `${(bytes / MB).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
+
+/** Aviso (sem bloquear) antes de abrir um arquivo grande; null se o arquivo é pequeno. */
+export function memoryHint(file) {
+  if (!file?.size || file.size <= BIG_FILE) return null;
+  return `${file.name} tem ${fmtMB(file.size)}: abrir pode levar mais de 1 minuto e precisa de bastante memória. `
+    + 'Se estiver no celular ou com muitas abas abertas, prefira um computador.';
+}
+
+/**
+ * Explica uma falha ao abrir arquivo: causa provável e o que tentar. Devolve { kind, text }, com kind
+ * 'format' (não é STL/3MF/OBJ), 'memory' (faltou memória), 'corrupt' (arquivo estragado) ou 'other'.
+ */
+export function explainImportError(err, file = {}) {
+  const msg = String(err?.message || err || 'erro desconhecido');
+  const name = file.name || 'o arquivo';
+  const size = file.size ? ` (${fmtMB(file.size)})` : '';
+  const kept = ' A cena que estava aberta não foi alterada.';
+  if (err?.kind === 'format' || /^Formato não suportado/.test(msg)) {
+    return { kind: 'format', text: `${name}: formato não suportado. O Parte3D abre arquivos STL, 3MF e OBJ.${kept}` };
+  }
+  if (err?.fatal || err instanceof RangeError
+    || /memory|memória|Aborted|allocation|Invalid array length|Invalid typed array length|call stack|Out of/i.test(msg)) {
+    return {
+      kind: 'memory',
+      text: `Faltou memória para abrir ${name}${size}. Arquivos grandes ou com pintura multicor precisam de bastante memória: `
+        + `feche outras abas e tente de novo, de preferência num computador (no celular costuma não caber).${kept}`,
+    };
+  }
+  if (/zip|invalid|unexpected|EOF|end of|corrupt|parse|XML|Nenhuma geometria|malformed|compression|block type/i.test(msg)) {
+    return {
+      kind: 'corrupt',
+      text: `Não consegui ler ${name}: o arquivo parece corrompido, incompleto ou sem malha. Baixe de novo ou salve outra vez no slicer. `
+        + `(Detalhe: ${msg})${kept}`,
+    };
+  }
+  return { kind: 'other', text: `Não consegui abrir ${name}: ${msg}.${kept}` };
 }
 
 function loadSTL(buffer, name) {

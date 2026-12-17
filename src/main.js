@@ -2,7 +2,7 @@
 import { Viewer } from './viewer.js';
 import { PRINTERS, loadPrinterChoice, savePrinterChoice } from './printers.js';
 import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE, pickWithGroup, groupParts } from './state.js';
-import { loadFile } from './io/load.js';
+import { loadFile, memoryHint, explainImportError } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom } from './geo/client.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
@@ -233,51 +233,92 @@ function placeOnPlates(parts) {
   return parts.map((p) => out.get(p));
 }
 
+// Importação: a cena atual só é trocada depois que o arquivo novo foi lido e validado. Qualquer falha mostra a causa
+// provável e o que tentar (aviso na vista 3D, que aparece mesmo em janela estreita) e deixa a cena como estava.
 async function openFiles(files) {
   for (const file of files) {
+    let failed = null;
+    const hint = memoryHint(file);
+    if (hint) notice(hint, 'warn');
     await busy(`Abrindo ${file.name}`, async () => {
-      const loaded = await loadFile(file);
-      // Projeto com várias mesas (Bambu/Orca): mostra a mesa de origem no nome da peça
-      const plates = new Set(loaded.parts.map((p) => p.plate).filter(Boolean));
-      if (plates.size > 1) loaded.parts.forEach((p) => { if (p.plate) p.name = `Mesa ${p.plate} · ${p.name}`; });
-      const maxFil = maxFilament(loaded.parts);
-      let filaments = ensureFilaments(maxFil);
-      if (loaded.colors) {
-        // Usa exatamente as cores do arquivo (e completa se alguma peça usar um filamento além delas)
-        filaments = loaded.colors.map((color) => ({ color }));
-        while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length] });
-      }
-      // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
-      // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
-      const checked = [];
-      const problems = [];
-      const repaired = [];
-      let carved = 0;
-      for (const { negatives, ...p } of loaded.parts) {
-        try {
-          const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices }, negatives });
-          checked.push({ ...p, ...v.mesh });
-          if (v.carved) carved++;
-          if (v.repair && (v.repair.removed || v.repair.filled)) repaired.push(`${p.name} (${v.repair.removed} triângulos defeituosos refeitos)`);
-        } catch (err) {
-          problems.push(p.name);
-          checked.push(p);
+      if (hint) $('busy-text').textContent = `Abrindo ${file.name} (arquivo grande, pode levar mais de 1 minuto)`;
+      await new Promise((r) => setTimeout(r, 30)); // deixa a tela mostrar o aviso antes do trabalho pesado
+      try {
+        const loaded = await loadFile(file);
+        // Projeto com várias mesas (Bambu/Orca): mostra a mesa de origem no nome da peça
+        const plates = new Set(loaded.parts.map((p) => p.plate).filter(Boolean));
+        if (plates.size > 1) loaded.parts.forEach((p) => { if (p.plate) p.name = `Mesa ${p.plate} · ${p.name}`; });
+        const maxFil = maxFilament(loaded.parts);
+        let filaments = ensureFilaments(maxFil);
+        if (loaded.colors) {
+          // Usa exatamente as cores do arquivo (e completa se alguma peça usar um filamento além delas)
+          filaments = loaded.colors.map((color) => ({ color }));
+          while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length] });
         }
+        // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
+        // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
+        const checked = [];
+        const problems = [];
+        const repaired = [];
+        let carved = 0;
+        const painted = loaded.parts.some((p) => p.paint);
+        if (painted && !hint && loaded.parts.reduce((s, p) => s + p.indices.length / 3, 0) > 500000) {
+          notice(`${file.name} tem muita pintura multicor: conferir as peças pode levar um tempo e precisa de bastante memória.`, 'warn');
+        }
+        let k = 0;
+        for (const { negatives, ...p } of loaded.parts) {
+          $('busy-bar').style.width = `${Math.round((k++ / loaded.parts.length) * 100)}%`;
+          try {
+            const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices }, negatives });
+            checked.push({ ...p, ...v.mesh });
+            if (v.carved) carved++;
+            if (v.repair && (v.repair.removed || v.repair.filled)) repaired.push(`${p.name} (${v.repair.removed} triângulos defeituosos refeitos)`);
+          } catch (err) {
+            // Worker caiu (memória): não adianta seguir, e a cena atual não pode ser trocada por peças sem conferir
+            if (err.fatal) { failed = err; return; }
+            problems.push(p.name);
+            checked.push(p);
+          }
+        }
+        const parts = placeOnPlates(checked).map(makePart);
+        const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
+        state.selected.clear();
+        commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : file.name.replace(/\.[^.]+$/, '') || loaded.parts[0]?.name });
+        if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
+        const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
+        const missing = (loaded.copies || []).filter((c) => c.imported < c.count);
+        const copyNote = missing.map((c) => `A placa tinha ${c.count} cópias de ${c.name}; importei ${c.imported}. Use "Duplicar" para mais.`).join(' ');
+        if (copyNote) notice(copyNote, 'warn');
+        else hideNotice();
+        status(problems.length
+          ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
+          : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`
+            + (carved ? ` ${carved} peça(s) com texto ou furo gravado pelo slicer (peça negativa) já recortada(s).` : '')
+            + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : '')
+            + ((loaded.copies || []).length && !copyNote ? ` Cópias importadas: ${loaded.copies.map((c) => `${c.count}× ${c.name}`).join(', ')}.` : ''),
+        problems.length > 0);
+      } catch (err) {
+        failed = err; // qualquer erro antes do commit: a cena atual continua como estava
       }
-      const parts = placeOnPlates(checked).map(makePart);
-      const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
-      state.selected.clear();
-      commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : file.name.replace(/\.[^.]+$/, '') || loaded.parts[0]?.name });
-      if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
-      const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
-      status(problems.length
-        ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
-        : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`
-          + (carved ? ` ${carved} peça(s) com texto ou furo gravado pelo slicer (peça negativa) já recortada(s).` : '')
-          + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : ''), problems.length > 0);
     });
+    if (failed) {
+      console.error(failed);
+      const { text } = explainImportError(failed, file);
+      notice(text, 'error');
+      status(text, true);
+    }
   }
 }
+
+// --- Aviso na vista 3D (erros de importação, memória, cópias) ---------------------
+function notice(text, kind = 'info') {
+  const el = $('notice');
+  el.className = `notice ${kind}`;
+  $('notice-text').textContent = text;
+  el.hidden = false;
+}
+function hideNotice() { $('notice').hidden = true; }
+$('notice-close').addEventListener('click', hideNotice);
 
 $('file-input').addEventListener('change', (e) => { openFiles([...e.target.files]); e.target.value = ''; });
 const dz = $('dropzone');

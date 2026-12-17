@@ -5,6 +5,7 @@ import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, max
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
+import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/load.js';
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
@@ -225,6 +226,53 @@ test('3MF Flash Studio (Orca-Flashforge): prefixo slic3rpe sem declaração e te
   assert(v.carved && near(v.volume, 1000 - 4 * 4 * 2, 1e-2), 'gravado: volume ' + v.volume);
   const w = await run('validate', { mesh: { positions: plain.positions, indices: plain.indices } });
   assert(!w.carved && near(w.volume, 1000, 1e-2), 'sem negativa: volume ' + w.volume);
+});
+
+test('importação: erro de cada tipo vira mensagem com causa e o que tentar', async () => {
+  const file = { name: 'boneco.3mf', size: 21.8 * 1024 * 1024 };
+  const kinds = [
+    [new RangeError('Array buffer allocation failed'), 'memory'],
+    [Object.assign(new Error('O processamento parou'), { fatal: true }), 'memory'],
+    [new Error('invalid zip data'), 'corrupt'],
+    [new Error('Nenhuma geometria encontrada no 3MF.'), 'corrupt'],
+    [new Error('algo estranho'), 'other'],
+  ];
+  for (const [err, kind] of kinds) {
+    const r = explainImportError(err, file);
+    assert(r.kind === kind, `${err.message}: ${r.kind} ≠ ${kind}`);
+    assert(r.text.includes('boneco.3mf') && r.text.includes('não foi alterada'), 'texto: ' + r.text);
+  }
+  assert(explainImportError(new RangeError('x'), file).text.includes('21,8 MB'), 'tamanho no aviso de memória');
+  // Formato não suportado e arquivo corrompido, pelo leitor de verdade
+  let e1 = null;
+  try { await loadFile(new File(['oi'], 'nota.txt')); } catch (err) { e1 = err; }
+  assert(e1 && explainImportError(e1, { name: 'nota.txt' }).kind === 'format', 'txt: ' + e1?.message);
+  let e2 = null;
+  try { await loadFile(new File([new Uint8Array([80, 75, 3, 4, 1, 2, 3])], 'quebrado.3mf')); } catch (err) { e2 = err; }
+  assert(e2 && explainImportError(e2, { name: 'quebrado.3mf' }).kind === 'corrupt', '3mf quebrado: ' + e2?.message);
+  let e3 = null;
+  try { await loadFile(new File([new Uint8Array(84)], 'vazio.stl')); } catch (err) { e3 = err; }
+  assert(e3 && explainImportError(e3, { name: 'vazio.stl' }).kind === 'corrupt', 'stl vazio: ' + e3?.message);
+  // Aviso de memória só para arquivo grande
+  assert(memoryHint({ name: 'a.3mf', size: BIG_FILE + 1 }) && !memoryHint({ name: 'b.3mf', size: 1000 }), 'aviso de memória');
+});
+
+test('worker: depois de abortar (memória), a chamada falha como fatal e o próximo pedido funciona', async () => {
+  let err = null;
+  try { await run('crashTest'); } catch (e) { err = e; }
+  assert(err?.fatal, 'erro fatal: ' + err?.message);
+  const r = await run('validate', { mesh: cube(10) });
+  assert(near(r.volume, 1000, 1e-3), 'worker novo funciona: ' + r.volume);
+});
+
+test('3MF: cópias do mesmo objeto (vários <item>) entram todas e são contadas', () => {
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace(/PAINT\d/g, '')}</object></resources><build>
+    ${[0, 1, 2, 3, 4, 5].map((i) => `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${i * 20} 0 0"/>`).join('')}</build></model>`;
+  const settings = '<config><object id="1"><metadata key="name" value="Boneco"/></object></config>';
+  const r = load3MF(make3MF(main, { 'Metadata/model_settings.config': settings }), 'x');
+  assert(r.parts.length === 6, 'peças: ' + r.parts.length);
+  assert(r.copies.length === 1 && r.copies[0].count === 6 && r.copies[0].imported === 6 && r.copies[0].name === 'Boneco', 'cópias ' + JSON.stringify(r.copies));
 });
 
 test('worker: cubo é malha fechada', async () => {

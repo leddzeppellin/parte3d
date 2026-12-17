@@ -3,6 +3,12 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+### Corrigido
+- Abrir um arquivo nunca mais falha em silêncio nem apaga a cena aberta: se a leitura ou a conferência das peças falhar (inclusive por falta de memória), a cena anterior continua como estava e aparece um aviso com a causa provável e o que tentar.
+- Depois de uma falta de memória no processamento, a próxima operação funciona sem recarregar a página.
+### Adicionado
+- Aviso de memória (sem bloquear) ao abrir arquivo grande (mais de 15 MB) ou com muita pintura.
+- Aviso quando a placa do 3MF tinha várias cópias de um objeto e nem todas foram importadas; o status lista as cópias importadas.
 
 ## [0.8.2] - 2026-12-16
 ### Corrigido
