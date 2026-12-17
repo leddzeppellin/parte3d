@@ -267,7 +267,7 @@ async function openFiles(files) {
       const parts = placeOnPlates(checked).map(makePart);
       const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
       state.selected.clear();
-      commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : loaded.parts[0]?.name || file.name });
+      commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : file.name.replace(/\.[^.]+$/, '') || loaded.parts[0]?.name });
       if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
       const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
       status(problems.length
@@ -1794,7 +1794,10 @@ $('btn-export-3mf').addEventListener('click', () => {
   if ($('export-format').value === 'bambu') {
     return busy('Gravando o 3MF', async () => {
       await new Promise((r) => setTimeout(r, 30)); // deixa a tela mostrar o aviso antes do trabalho pesado
-      const r = exportBambu3MF(list, state.filaments, printer.bed, state.name, printer.margin ?? 5);
+      const mat = $('material');
+      const r = exportBambu3MF(list, state.filaments, printer.bed, state.name, printer.margin ?? 5, {
+        printer: printer.name, material: mat.selectedOptions[0]?.textContent.split(' ')[0] || 'PLA', density: density(),
+      });
       status(`3MF do Bambu/Orca gerado com ${list.length} peça(s) em ${r.plates} mesa(s)`
         + (r.kept ? ' (as mesas da cena)' : ' (distribuídas de novo: havia peça fora das mesas)')
         + (r.painted ? `; ${r.painted.toLocaleString('pt-BR')} triângulo(s) com pintura.` : '.'));

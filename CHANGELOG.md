@@ -3,6 +3,11 @@
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+### Corrigido
+- 3MF exportado para Bambu/Orca com mais de uma peça abria no Bambu Studio com as malhas trocadas entre as peças (peças no lugar errado ou fora da mesa).
+- O nome sugerido ao exportar passa a ser o do arquivo aberto (antes vinha o nome da primeira peça, como "Mesa 1 · ...").
+### Mudado
+- O 3MF para Bambu/Orca leva o nome da impressora e do material nos perfis e a densidade do filamento: o Bambu Studio mostra o peso no fatiamento e o aviso de "predefinição personalizada" lista "Parte3D" em vez de vir vazio.
 
 ## [0.8.1] - 2026-12-16
 ### Corrigido

@@ -10,7 +10,7 @@ import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { pickWithGroup, groupParts, groupIds, makePart, state as appState, commit, undo, redo } from '../src/state.js';
 
 const tests = [];
@@ -684,6 +684,38 @@ test('3MF Bambu/Orca: peça fora das mesas da cena faz distribuir de novo', () =
   assert(!r.kept && r.plates === 1, `mantidas ${r.kept}, mesas ${r.plates}`);
   const b = bbox(load3MF(r.bytes.buffer, 'x').parts[0].positions);
   assert(b.min[0] >= 5 - 1e-3 && b.max[1] <= 95 + 1e-3 && near(b.min[2], 0, 1e-4), 'dentro da área útil ' + b.min + ' ' + b.max);
+});
+
+test('3MF Bambu/Orca: perfis com nome do Parte3D, material e densidade (Bambu Studio mostra o peso)', () => {
+  // No Bambu Studio 2.9, perfil sem nome aparecia como "predefinição personalizada" vazia e o peso do fatiamento dava 0 g
+  const p = { ...cube(10), name: 'c', filament: 1 };
+  const ps = (r) => JSON.parse(strFromU8(unzipSync(r.bytes)['Metadata/project_settings.config']));
+  const a = ps(buildBambu3MF([p], FILS, [180, 180, 180], 'c', 5, { printer: 'Bambu Lab A1 mini', material: 'PETG', density: 1.27 }));
+  assert(a.printer_settings_id === 'Parte3D · Bambu Lab A1 mini' && a.print_settings_id === a.printer_settings_id, 'impressora ' + a.printer_settings_id);
+  assert(a.filament_settings_id.join() === 'Parte3D PETG,Parte3D PETG,Parte3D PETG', 'filamentos ' + a.filament_settings_id);
+  assert(a.filament_type.every((t) => t === 'PETG') && a.filament_density.every((d) => d === '1.27'), 'material ' + a.filament_type + ' ' + a.filament_density);
+  assert(a.printable_area[2] === '180x180', 'mesa do arquivo ' + a.printable_area);
+  const b = ps(buildBambu3MF([p], FILS, [180, 180, 180], 'c', 5));
+  assert(b.printer_settings_id === 'Parte3D' && b.filament_type[0] === 'PLA' && b.filament_density[0] === '1.24', 'padrão ' + JSON.stringify(b).slice(0, 200));
+});
+
+test('3MF Bambu/Orca: id de cada malha é único no projeto (Bambu Studio trocava as malhas)', () => {
+  // Com id="1" em todos os arquivos 3D/Objects/object_N.model, o Bambu Studio 2.9 misturava as malhas entre as
+  // peças ao abrir (no Pokéball de 33 peças, cascas apareciam no lugar de pinos e saíam da mesa)
+  const parts = [cube(10), cube(20), cube(30)].map((c, i) => ({ ...movePart(c, i * 40, 0, 0), name: `p${i}`, filament: 1 }));
+  const z = unzipSync(buildBambu3MF(parts, FILS, [256, 256, 256], 'u', 5).bytes);
+  const main = strFromU8(z['3D/3dmodel.model']);
+  const cfg = strFromU8(z['Metadata/model_settings.config']);
+  const ids = new Set();
+  for (const [, top, path, objid] of main.matchAll(/<object id="(\d+)"[^>]*>\s*<components>\s*<component p:path="\/([^"]+)" objectid="(\d+)"/g)) {
+    const inner = strFromU8(z[path]).match(/<object id="(\d+)"/)[1];
+    assert(inner === objid, `${path}: id ${inner} ≠ objectid ${objid}`);
+    assert(!ids.has(objid), 'id de malha repetido: ' + objid);
+    ids.add(objid);
+    const part = cfg.split(`<object id="${top}">`)[1].match(/<part id="(\d+)"/)[1];
+    assert(part === objid, `parte ${part} ≠ malha ${objid} (objeto ${top})`);
+  }
+  assert(ids.size === 3, 'malhas: ' + ids.size);
 });
 
 // --- Juntar peças num modelo pintado (B6) --------------------------------------------

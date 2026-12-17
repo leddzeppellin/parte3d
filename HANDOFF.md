@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.8.1)
 
-**Funciona e está testado** (78 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (80 testes automáticos em `tests/`, todos passando):
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -209,6 +209,17 @@
   serviço, `modelos/original.3mf`): abre em ~12 s com as cores certas; exportar em 3MF Bambu (9 s, 11 MB) e reabrir volta
   com as mesmas cores, áreas e triângulos. Antes dava "Maximum call stack size exceeded" (pintura inteira passada para
   `Math.max(...)`; agora `maxFilament` em `mesh.js`).
+- **3MF exportado aberto no Bambu Studio 2.9.2 (Windows, 2026-12-16):** exemplo pintado, Pokéball (33 peças, 7 mesas)
+  e pote do Flash Studio (22 peças, 5 mesas), exportados pelo botão do app. **Achado grave, corrigido:** com `id="1"` em
+  todos os `3D/Objects/object_N.model`, o Bambu Studio trocava as malhas entre as peças (cascas no lugar de pinos, peças
+  "Exterior"/fora da mesa); o próprio Parte3D reabria certo porque acha a malha pelo caminho. Agora o id da malha é o
+  número do objeto (único no projeto, como o Bambu grava) e a parte do `model_settings` usa o mesmo id. Depois da
+  correção: geometria, cores, pintura e mesas iguais ao app; mesa 1 do Pokéball fatiou (4 filamentos, 88,7 g, 12 h 18 min).
+  Também: o `project_settings` ganhou `printer_settings_id`/`print_settings_id` ("Parte3D · impressora"),
+  `filament_settings_id` ("Parte3D PLA"), `filament_type` e `filament_density` do material escolhido (antes o peso do
+  fatiamento dava 0 g e o aviso de "predefinição personalizada" vinha com nome vazio). O aviso continua (é de qualquer
+  perfil que não é do sistema). Testado: nomes de perfil do sistema ("Bambu Lab A1 mini 0.4 nozzle") tiram o aviso, mas o
+  Bambu passa a usar a mesa da impressora no lugar da do arquivo. Nome sugerido ao exportar = nome do arquivo aberto.
 - **Arquivo real do Flash Studio 2.4.2 (Orca-Flashforge)** (pote e tampa de um bug público do Orca-Flashforge no
   GitHub, Creator 5 Pro, 5 mesas, 17 objetos, 22 partes, 333 mil triângulos): **falhava** e foi corrigido. O
   `model_settings.config` usa `<slic3rpe:shape>`/`<slic3rpe:text>` (texto gravado) sem declarar `xmlns:slic3rpe`; o
@@ -283,7 +294,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
    Na tela, a tigela dá 18 peças, 5 pinos, 1 divisa sem pino, 1 encaixe que pode travar e 9 peças com menos de 2,5 mm
    (garras, brilhos): aumentar "Ignorar manchas menores que" deixa essas na cor vizinha.
-2. Abrir no Bambu Studio um 3MF exportado pelo app (o da tigela dividida só foi reaberto no próprio Parte3D).
+2. (Opcional) Tirar o aviso de "predefinição personalizada" no Bambu Studio: para impressoras Bambu, gravar os nomes de perfil do sistema (ex.: "Bambu Lab A1 mini 0.4 nozzle", "0.20mm Standard @BBL A1M") quando a mesa do app for a da impressora. Abrir no Bambu Studio também a tigela dividida.
 3. Deixar o "Dividir por cor" mais rápido em PC com pouca memória: cerca de metade do tempo é `separationField` (o campo na grade).
 
 ## Como está organizado (resumo)
@@ -307,6 +318,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-16 · PC Usuario-PC (Windows) · 3MF exportado aberto no Bambu Studio 2.9.2: corrigida a troca de malhas (id único por malha), perfis com nome do Parte3D e densidade (peso no fatiamento), nome do arquivo exportado. 80 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · v0.8.1: leitura de 3MF do Flash Studio (Orca-Flashforge) corrigida e peças negativas recortadas ao abrir. 78 testes.
 - 2026-12-16 · PC Usuario-PC (Windows) · 3MF real do Flash Studio 2.4.2 (Orca-Flashforge): corrigido o XML com prefixo `slic3rpe` sem declaração (perdia nomes, filamentos e mesas); peças negativas (texto gravado) são recortadas ao abrir. 78 testes.
 - 2026-12-15 · PC do serviço (Windows) · Só documentação: próximos passos e arquivos de teste revisados para continuar no PC de casa; a pasta do projeto neste PC passou a ser `Desktop\Parte3D\parte3d`.

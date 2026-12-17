@@ -182,14 +182,16 @@ export function bambuPlateOrigin(i, n, bed) {
  * 3D/Objects/), com o filamento em Metadata/model_settings.config, a mesa de cada uma e as cores
  * em Metadata/project_settings.config. A pintura vai em `paint_color` por triângulo.
  */
-export function buildBambu3MF(parts, filaments, bed, baseName, margin = 0) {
+export function buildBambu3MF(parts, filaments, bed, baseName, margin = 0, profile = {}) {
   const { placements, plates, kept } = platePlacements(parts, bed, margin);
   const files = {};
   let objects = '', items = '', rels = '', objCfg = '';
   const plateItems = Array.from({ length: plates }, () => []);
   let painted = 0;
   parts.forEach((part, k) => {
-    const meshId = 1, objId = k + 1;
+    // O id da malha precisa ser único no projeto inteiro (como o Bambu Studio grava): com id 1 em todos os
+    // arquivos de malha, o Bambu Studio 2.9 troca as malhas entre as peças ao abrir
+    const objId = k + 1, meshId = objId;
     const path = `3D/Objects/object_${objId}.model`;
     const { positions: p, indices: ix } = part;
     const fil = Math.min(Math.max(1, part.filament || 1), Math.max(1, filaments.length));
@@ -274,7 +276,7 @@ ${rels}</Relationships>`);
 <config>
 ${objCfg}${platesCfg}
 </config>`);
-  files['Metadata/project_settings.config'] = strToU8(JSON.stringify(projectSettings(filaments, bed), null, 4));
+  files['Metadata/project_settings.config'] = strToU8(JSON.stringify(projectSettings(filaments, bed, profile), null, 4));
   files['[Content_Types].xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -288,8 +290,8 @@ ${objCfg}${platesCfg}
   return { bytes: zipSync(files, { level: 1 }), plates, kept, painted };
 }
 
-export function exportBambu3MF(parts, filaments, bed, baseName, margin) {
-  const r = buildBambu3MF(parts, filaments, bed, baseName, margin);
+export function exportBambu3MF(parts, filaments, bed, baseName, margin, profile) {
+  const r = buildBambu3MF(parts, filaments, bed, baseName, margin, profile);
   download(`${safe(baseName)}_bambu.3mf`, r.bytes, 'model/3mf');
   return r;
 }
@@ -299,15 +301,25 @@ export function exportBambu3MF(parts, filaments, bed, baseName, margin) {
 const BAMBU_APP = 'BambuStudio-02.00.00.00';
 
 /**
- * Só o necessário: cores e tipo dos filamentos e o tamanho da mesa (sem ele o slicer usa uma mesa
- * padrão de 200 mm e empurra as peças). O slicer completa o resto com o perfil atual.
+ * Só o necessário: cores, tipo e densidade dos filamentos, o tamanho da mesa (sem ele o slicer usa uma mesa
+ * padrão de 200 mm e empurra as peças) e nomes para os perfis. O slicer completa o resto com o perfil atual.
+ * Sem os nomes, o Bambu Studio avisa de uma "predefinição personalizada" de nome vazio; sem a densidade, o peso
+ * do fatiamento dá 0 g. Nomes de perfil de sistema (ex.: "Bambu Lab A1 mini 0.4 nozzle") tiram o aviso, mas fazem
+ * o slicer trocar a mesa do arquivo pela da impressora: por isso os nomes são do Parte3D.
+ * `profile`: { printer: nome da impressora no app, material: 'PLA'..., density: g/cm³ }.
  */
-function projectSettings(filaments, bed) {
+function projectSettings(filaments, bed, profile = {}) {
   const n = Math.max(1, filaments.length);
   const list = (v) => Array.from({ length: n }, () => v);
+  const material = profile.material || 'PLA';
+  const printer = profile.printer ? `Parte3D · ${profile.printer}` : 'Parte3D';
   return {
+    printer_settings_id: printer,
+    print_settings_id: printer,
+    filament_settings_id: list(`Parte3D ${material}`),
     filament_colour: filaments.map((f) => f.color.toUpperCase()),
-    filament_type: list('PLA'),
+    filament_type: list(material),
+    filament_density: list(fmt(profile.density || 1.24)),
     printable_area: ['0x0', `${fmt(bed[0])}x0`, `${fmt(bed[0])}x${fmt(bed[1])}`, `0x${fmt(bed[1])}`],
     printable_height: fmt(bed[2] || 250),
     from: 'project',
