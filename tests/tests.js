@@ -275,6 +275,17 @@ test('3MF: cópias do mesmo objeto (vários <item>) entram todas e são contadas
   assert(r.copies.length === 1 && r.copies[0].count === 6 && r.copies[0].imported === 6 && r.copies[0].name === 'Boneco', 'cópias ' + JSON.stringify(r.copies));
 });
 
+test('3MF do Bambu: cópias listadas só nas mesas (1 <item>, 6 model_instance) são contadas e avisadas', () => {
+  const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>
+    <object id="1" type="model">${TETRA.replace(/PAINT\d/g, '')}</object></resources><build><item objectid="1"/></build></model>`;
+  const inst = [0, 1, 2, 3, 4, 5].map((i) => `<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="${i}"/></model_instance>`).join('');
+  const settings = `<config><object id="1"><metadata key="name" value="snowman 3d model.stl"/></object>
+    <plate><metadata key="plater_id" value="1"/>${inst}</plate></config>`;
+  const r = load3MF(make3MF(main, { 'Metadata/model_settings.config': settings }), 'x');
+  assert(r.parts.length === 1, 'peças: ' + r.parts.length);
+  assert(r.copies.length === 1 && r.copies[0].count === 6 && r.copies[0].imported === 1, 'cópias ' + JSON.stringify(r.copies));
+});
+
 test('worker: cubo é malha fechada', async () => {
   const r = await run('validate', { mesh: cube(10) });
   assert(near(r.volume, 1000, 1e-3), 'volume ' + r.volume);
@@ -1434,16 +1445,22 @@ test('app no celular: vista 3D com altura mínima, botões sem peça desligados,
     $('btn-example').click();
     await wait(() => S.parts.length === 1);
     assert(!$('btn-export-3mf').disabled && !$('btn-select-all').disabled && $('btn-delete').disabled, 'estado dos botões com peça');
-    S.selected.clear(); S.selected.add(S.parts[0].id);
+    win.document.querySelector('#part-list li').click();
     $('btn-colorsplit').click();
     await wait(() => S.parts.length > 1 && $('busy').hidden, 120000);
     const pins = S.parts.filter((p) => p.pin);
     assert(S.parts.length === 4 && pins.length === 1, 'peças: ' + S.parts.map((p) => p.name).join());
-    assert(!S.selected.has(pins[0].id), 'o pino não devia estar selecionado depois de dividir');
-    assert(/Fora da seleção: 1 pino/.test($('part-totals').textContent), 'contador sem o pino: ' + $('part-totals').textContent);
+    assert(S.selected.has(pins[0].id), 'o pino entra na seleção depois de dividir');
+    assert(/^4 itens selecionados \(3 peças \+ 1 pino\)/.test($('part-totals').textContent), 'contador: ' + $('part-totals').textContent);
+    // Pino fora da seleção: o resumo avisa e "Só as selecionadas" leva o pino junto
+    win.document.querySelectorAll('#part-list li')[0].click();
+    win.document.querySelectorAll('#part-list li')[1].dispatchEvent(new win.MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    win.document.querySelectorAll('#part-list li')[2].dispatchEvent(new win.MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    assert(!S.selected.has(pins[0].id) && S.selected.size === 3, 'seleção: ' + S.selected.size);
+    assert(/Fora da seleção: 1 pino destas peças/.test($('part-totals').textContent), 'aviso do pino: ' + $('part-totals').textContent);
     $('export-only-selected').checked = true;
     $('export-only-selected').dispatchEvent(new win.Event('change'));
-    assert(/3 peça\(s\) \+ 1 pino/.test($('export-count').textContent), 'contagem da exportação: ' + $('export-count').textContent);
+    assert(/3 peças \+ 1 pino/.test($('export-count').textContent), 'contagem da exportação: ' + $('export-count').textContent);
     // Desfazer/refazer trocam a mensagem da barra
     $('btn-undo').click();
     assert(/^Desfeito: a cena tem 1 peça/.test($('status').textContent), 'status ao desfazer: ' + $('status').textContent);
@@ -1457,6 +1474,69 @@ test('app no celular: vista 3D com altura mínima, botões sem peça desligados,
   } finally {
     frame.remove();
     localStorage.removeItem('parte3d.panelOff');
+  }
+});
+
+test('app: marca, importação que pergunta, cores mantidas, nomes legíveis, Dividir honesto e plural certo', async () => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=marca';
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 100)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'));
+    const $ = (id) => win.document.getElementById(id);
+    const S = win.__parte3d.state;
+    const css = win.getComputedStyle(win.document.documentElement);
+    assert(css.getPropertyValue('--pantanal').trim().toUpperCase() === '#0F3D3E' && css.getPropertyValue('--agua').trim().toUpperCase() === '#2EC4B6', 'cores da marca');
+    // Boas-vindas com o mascote oficial e o slogan; nada de widget estranho
+    const m = win.document.querySelector('#welcome img.mascot');
+    await m.decode();
+    assert(m.naturalWidth >= 128 && /mascote/.test(m.src), 'mascote');
+    assert(/Sua ideia, camada por camada\./.test($('welcome').textContent), 'slogan');
+    assert(!/invoice/i.test(win.document.body.innerHTML), 'elemento alheio ao produto na página');
+    // Sem peça: Dividir desligado
+    assert($('btn-colorsplit').disabled, 'Dividir ligado sem peça');
+    $('btn-example').click();
+    await wait(() => S.parts.length === 1);
+    const before = S.filaments.map((f) => f.color).join();
+    assert($('btn-colorsplit').disabled && !$('colorsplit-hint').hidden, 'Dividir sem seleção devia estar desligado, com dica');
+    // Arquivo novo com a cena ocupada: pergunta; "Adicionar" não muda a cor de nada
+    const tri = (a, b, c) => `facet normal 0 0 0\nouter loop\nvertex ${a}\nvertex ${b}\nvertex ${c}\nendloop\nendfacet\n`;
+    const P = ['0 0 0', '10 0 0', '0 10 0', '0 0 10'];
+    const stl = 'solid t\n' + tri(P[0], P[2], P[1]) + tri(P[0], P[1], P[3]) + tri(P[1], P[2], P[3]) + tri(P[0], P[3], P[2]) + 'endsolid t\n';
+    const dt = new win.DataTransfer();
+    dt.items.add(new win.File([stl], 'Generic-Torus.stl'));
+    $('file-input').files = dt.files;
+    $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+    await wait(() => $('ask').open, 5000);
+    const values = [...$('ask-buttons').children].map((b) => b.value).join();
+    assert(values === 'quiet,add,replace', 'escolhas: ' + values);
+    [...$('ask-buttons').children].find((b) => b.value === 'add').click();
+    await wait(() => S.parts.length === 2 && $('busy').hidden);
+    assert(S.filaments.slice(0, 3).map((f) => f.color).join() === before.split(',').slice(0, 3).join(), 'cor de filamento mudou ao adicionar');
+    assert(/nenhuma peça que já estava mudou de cor/.test($('status').textContent), 'explicação das cores: ' + $('status').textContent);
+    const names = [...win.document.querySelectorAll('#part-list .name')].map((n) => n.textContent);
+    assert(names.some((t) => /Argola/.test(t)) && !names.some((t) => /Generic-Torus/.test(t)), 'nome legível: ' + names.join(' | '));
+    assert(S.parts.some((p) => p.name === 'Generic-Torus'), 'o nome interno não muda');
+    // Erro velho some ao selecionar; Dividir liga com seleção
+    $('status').classList.add('error');
+    win.document.querySelector('#part-list li').click();
+    assert(!$('status').classList.contains('error') && !$('btn-colorsplit').disabled, 'erro velho / Dividir');
+    $('btn-colorsplit').click();
+    await wait(() => S.parts.length > 2 && $('busy').hidden, 120000);
+    const msg = $('status').textContent;
+    assert(/^Dividido em 3 peças\. 1 pino entre as peças\./.test(msg) && !/\(s\)|divisa/.test(msg), 'mensagem final: ' + msg);
+    assert(/^4 itens selecionados \(3 peças \+ 1 pino\)/.test($('overlay-info').textContent), 'contador: ' + $('overlay-info').textContent);
+    assert(!$('fil-legend').hidden && /F1.*F2.*F3/.test($('fil-legend').textContent), 'legenda dos filamentos');
+    // Excluir tudo: a tela vazia pequena aparece (não as boas-vindas de novo)
+    S.selected.clear();
+    $('btn-select-all').click();
+    $('btn-delete').click();
+    assert(!S.parts.length && !$('empty').hidden && $('welcome').hidden, 'tela vazia');
+  } finally {
+    frame.remove();
   }
 });
 

@@ -32,7 +32,7 @@ export function makePart(data) {
 export const state = {
   name: 'modelo',
   parts: [],
-  filaments: PALETTE.slice(0, 4).map((color) => ({ color })),
+  filaments: PALETTE.slice(0, 4).map((color) => ({ color, auto: true })),
   selected: new Set(),
   // Próximo número de junta gravado nas faces de corte (1, 2, 3...)
   nextJoint: 1,
@@ -88,7 +88,7 @@ export const canRedo = () => future.length > 0;
 /** Garante que existam filamentos até o número n. */
 export function ensureFilaments(n) {
   const fil = state.filaments.slice();
-  while (fil.length < n) fil.push({ color: PALETTE[fil.length % PALETTE.length] });
+  while (fil.length < n) fil.push({ color: PALETTE[fil.length % PALETTE.length], auto: true });
   return fil;
 }
 

@@ -15,6 +15,9 @@ Um 3MF é um zip. Arquivos que importam:
 | `Metadata/Slic3r_PE_model.config` | PrusaSlicer | XML: volumes por faixa de triângulos (`firstid`, `lastid`) com `extruder` e `volume_type` |
 | `Metadata/Slic3r_PE.config` | PrusaSlicer | texto: `; extruder_colour = ...` e `; filament_colour = ...` |
 
+- Cópias no Bambu/Orca: cada `<plate>` do `model_settings.config` lista `model_instance` (`object_id`,
+  `instance_id`). Um projeto pode ter várias instâncias de um objeto e um `<item>` só no `<build>` (boneco de neve do
+  MakerWorld: 6 instâncias, 1 item). O Parte3D conta o maior dos dois e avisa as cópias que não importou.
 - `subtype` diferente de `normal_part` (Bambu/Orca: `modifier_part`, `negative_part`, `support_blocker`,
   `support_enforcer`) **não é geometria** e é ignorado. No Prusa, `volume_type` diferente de `ModelPart` também.
 - Transformação 3MF: 12 números `m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32`, para vetor-linha

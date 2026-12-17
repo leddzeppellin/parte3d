@@ -5,6 +5,9 @@ import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { bbox } from './geo/mesh.js';
 import { gridLines, plateCenter } from './geo/transform.js';
 
+// Brilho da peça selecionada: cinza neutro (clareia sem mudar o tom; o laranja antigo deixava o azul lilás)
+const SEL_GLOW = 0x2a2a2a;
+
 // Raio acelerado (BVH): acertar a peça com o mouse fica rápido mesmo com milhões de triângulos
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -14,7 +17,7 @@ export class Viewer {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.renderer.setClearColor(0x1b1e24);
+    this.renderer.setClearColor(0x0f3d3e); // Pantanal (marca CapiMaker)
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -107,7 +110,7 @@ export class Viewer {
     const strong = [];
     for (const gx of gridLines(x / 2, step)) (Math.abs(gx) < 1e-9 ? strong : pos).push(gx, -y / 2, 0, gx, y / 2, 0);
     for (const gy of gridLines(y / 2, step)) (Math.abs(gy) < 1e-9 ? strong : pos).push(-x / 2, gy, 0, x / 2, gy, 0);
-    const lines = [[pos, 0x343945], [strong, 0x4a5060]].map(([arr, color]) => {
+    const lines = [[pos, 0x2c5d5d], [strong, 0x3f7674]].map(([arr, color]) => {
       const lg = new THREE.BufferGeometry();
       lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr), 3));
       return [lg, new THREE.LineBasicMaterial({ color })];
@@ -121,14 +124,14 @@ export class Viewer {
       const active = this.activePlate === k;
       const g = new THREE.Group();
       g.position.set(cx, cy, 0);
-      const plate = new THREE.Mesh(plateGeo, new THREE.MeshStandardMaterial({ color: active ? 0x343a46 : 0x2a2e37, roughness: 0.95 }));
+      const plate = new THREE.Mesh(plateGeo, new THREE.MeshStandardMaterial({ color: active ? 0x2a5354 : 0x214849, roughness: 0.95 }));
       plate.position.z = -0.05;
       plate.userData.plate = k;
       g.add(plate);
       for (const [lg, mat] of lines) g.add(new THREE.LineSegments(lg, mat));
       if (active || this.activePlate < 0) {
         const box = new THREE.LineSegments(boxGeo, new THREE.LineBasicMaterial({
-          color: active ? 0xf28c28 : 0x5b6475, transparent: true, opacity: active ? 0.7 : 0.55,
+          color: active ? 0x2ec4b6 : 0x5d8f8c, transparent: true, opacity: active ? 0.7 : 0.55,
         }));
         box.position.z = z / 2;
         g.add(box);
@@ -244,9 +247,9 @@ export class Viewer {
       entry.label.title = part.name;
       entry.label.classList.toggle('sel', sel);
       entry.base.material.color.copy(colorOf(part.filament));
-      entry.base.material.emissive.set(sel ? 0x6a3500 : 0x000000);
+      entry.base.material.emissive.set(sel ? SEL_GLOW : 0x000000);
       if (entry.overlay && part.paint) {
-        entry.overlay.material.emissive.set(sel ? 0x6a3500 : 0x000000);
+        entry.overlay.material.emissive.set(sel ? SEL_GLOW : 0x000000);
         if (entry.paintKey !== paintKey) {
           const col = entry.overlay.geometry.getAttribute('color');
           const a = col.array;

@@ -86,6 +86,8 @@ export function load3MF(buffer, baseName) {
     const id = item.getAttribute('objectid');
     copyCount.set(id, (copyCount.get(id) || 0) + 1);
   }
+  // O Bambu/Orca pode listar as cópias só nas mesas (model_instance) e gravar um <item> só no <build>: vale o maior
+  for (const [id, n] of cfg.objectInstances) if (main.objects.has(id) && n > (copyCount.get(id) || 0)) copyCount.set(id, n);
   for (const item of items) {
     itemNo++;
     const topId = item.getAttribute('objectid');
@@ -296,6 +298,7 @@ function readSlicerConfig(readText, parseXml) {
     objectExtruder: new Map(),
     objectName: new Map(),
     objectPlate: new Map(), // Bambu/Orca: id do objeto -> número da mesa (plate)
+    objectInstances: new Map(), // Bambu/Orca: id do objeto -> quantas instâncias (cópias) as mesas listam
     partExtruder: new Map(),
     partSubtype: new Map(),
     partName: new Map(),
@@ -325,6 +328,7 @@ function readSlicerConfig(readText, parseXml) {
       for (const inst of plate.getElementsByTagName('model_instance')) {
         const im = meta(inst);
         if (num && im.object_id) cfg.objectPlate.set(im.object_id, num);
+        if (im.object_id) cfg.objectInstances.set(im.object_id, (cfg.objectInstances.get(im.object_id) || 0) + 1);
       }
     }
     for (const o of doc.getElementsByTagName('object')) {

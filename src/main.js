@@ -45,6 +45,38 @@ function status(msg, isError = false) {
   el.classList.toggle('error', isError);
 }
 
+/** "1 peça" / "3 peças": plural de verdade nas mensagens (nada de "peça(s)"). */
+const pl = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+/** Concordância simples do verbo/adjetivo: pv(1, 'ficou', 'ficaram'). */
+const pv = (n, one, many) => (n === 1 ? one : many);
+
+// --- Pergunta com escolhas (no lugar do confirm do navegador) ----------------------
+
+/**
+ * Mostra o diálogo da marca e espera a escolha. `buttons`: [{ value, label, kind: 'primary'|'ghost'|'quiet' }].
+ * Esc ou fechar devolve null (= cancelar).
+ */
+function ask({ title, text, buttons }) {
+  const dlg = $('ask');
+  $('ask-title').textContent = title;
+  $('ask-text').textContent = text;
+  const box = $('ask-buttons');
+  box.innerHTML = '';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.value = b.value;
+    el.className = b.kind || 'ghost';
+    el.textContent = b.label;
+    box.appendChild(el);
+  }
+  dlg.returnValue = '';
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue || null), { once: true });
+    dlg.showModal();
+    box.querySelector('.primary')?.focus();
+  });
+}
+
 async function busy(text, fn) {
   $('busy').hidden = false;
   $('busy-text').textContent = text;
@@ -194,13 +226,22 @@ function setPanelOff(off) {
 $('btn-panel').addEventListener('click', () => setPanelOff(!document.body.classList.contains('panel-off')));
 setPanelOff(localStorage.getItem('parte3d.panelOff') === '1');
 
-/** Cartão de boas-vindas na vista 3D enquanto a cena está vazia. */
+/**
+ * Cena vazia: na primeira visita, o cartão de boas-vindas; depois de já ter tido peças (excluiu tudo, desfez), a
+ * tela vazia pequena, embaixo, sem cobrir o visor. Os dois somem assim que uma peça entra.
+ */
+let hadParts = false;
 function renderWelcome() {
-  $('welcome').hidden = state.parts.length > 0;
+  const empty = !state.parts.length;
+  if (!empty) hadParts = true;
+  $('welcome').hidden = !empty || hadParts;
+  $('empty').hidden = !empty || !hadParts;
   renderFlow();
 }
 $('welcome-example').addEventListener('click', () => $('btn-example').click());
 $('welcome-open').addEventListener('click', () => $('file-input').click());
+$('empty-example').addEventListener('click', () => $('btn-example').click());
+$('empty-open').addEventListener('click', () => $('file-input').click());
 
 // Fechar o painel pelo título também tira a ferramenta da tela
 for (const p of toolPanels.values()) {
@@ -307,10 +348,34 @@ function placeOnPlates(parts) {
 // Importação: a cena atual só é trocada depois que o arquivo novo foi lido e validado. Qualquer falha mostra a causa
 // provável e o que tentar (aviso na vista 3D, que aparece mesmo em janela estreita) e deixa a cena como estava.
 async function openFiles(files) {
-  for (const file of files) {
+  // Cena ocupada: pergunta uma vez (vale para todos os arquivos soltos juntos) se substitui ou adiciona
+  let mode = 'replace';
+  if (state.parts.length && files.length) {
+    mode = await ask({
+      title: 'Já tem peças na cena',
+      text: `O que faço com ${files.length === 1 ? files[0].name : `os ${files.length} arquivos`}?\n`
+        + 'Substituir troca a cena pelo arquivo novo. Adicionar põe junto, sem mudar a cor das peças que já estão aqui. Dá para desfazer com Ctrl+Z.',
+      buttons: [
+        { value: 'quiet', label: 'Cancelar', kind: 'quiet' },
+        { value: 'add', label: 'Adicionar', kind: 'ghost' },
+        { value: 'replace', label: 'Substituir', kind: 'primary' },
+      ],
+    });
+    if (mode !== 'add' && mode !== 'replace') { status('Importação cancelada: a cena continua como estava.'); return; }
+  }
+  for (const [fileNo, file] of files.entries()) {
+    if (fileNo > 0) mode = 'add'; // vários arquivos de uma vez: o segundo em diante entra junto
     let failed = null;
     const hint = memoryHint(file);
-    if (hint) notice(hint, 'warn');
+    if (hint) {
+      // Aviso antes de começar, com escolha: depois de começar não dá para interromper a leitura
+      const go = await ask({
+        title: 'Arquivo grande',
+        text: hint,
+        buttons: [{ value: 'quiet', label: 'Cancelar', kind: 'quiet' }, { value: 'go', label: 'Abrir mesmo assim', kind: 'primary' }],
+      });
+      if (go !== 'go') { status(`${file.name} não foi aberto. A cena continua como estava.`); continue; }
+    }
     await busy(`Abrindo ${file.name}`, async () => {
       if (hint) $('busy-text').textContent = `Abrindo ${file.name} (arquivo grande, pode levar mais de 1 minuto)`;
       await new Promise((r) => setTimeout(r, 30)); // deixa a tela mostrar o aviso antes do trabalho pesado
@@ -322,9 +387,34 @@ async function openFiles(files) {
         const maxFil = maxFilament(loaded.parts);
         let filaments = ensureFilaments(maxFil);
         if (loaded.colors) {
-          // Usa exatamente as cores do arquivo (e completa se alguma peça usar um filamento além delas)
+          // Usa exatamente as cores do arquivo (e completa com a paleta se alguma peça usar um filamento além delas)
           filaments = loaded.colors.map((color) => ({ color }));
-          while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length] });
+          while (filaments.length < maxFil) filaments.push({ color: PALETTE[filaments.length % PALETTE.length], auto: true });
+        }
+        // Adicionar: os filamentos da cena ficam como estão; as cores do arquivo novo reaproveitam um filamento de
+        // mesma cor ou entram no fim da lista (as peças novas são renumeradas). Nenhuma peça antiga muda de cor.
+        let filNote = '';
+        if (mode === 'add' && state.parts.length) {
+          const merged = state.filaments.map((f) => ({ ...f }));
+          const map = [0];
+          const added = [];
+          for (let i = 0; i < maxFil; i++) {
+            const f = filaments[i] || { color: PALETTE[i % PALETTE.length], auto: true };
+            let k = loaded.colors ? merged.findIndex((m) => m.color.toLowerCase() === f.color.toLowerCase()) : i < merged.length ? i : -1;
+            if (k < 0) { merged.push({ ...f }); k = merged.length - 1; added.push(k + 1); }
+            map.push(k + 1);
+          }
+          for (const p of loaded.parts) {
+            p.filament = map[p.filament] || p.filament;
+            if (p.paint) p.paint = { ...p.paint, fil: p.paint.fil.map((v) => map[v] || v) };
+          }
+          filaments = merged;
+          const usedNew = [...new Set(map.slice(1))].map((n) => `F${n}`).join(', ');
+          filNote = !loaded.colors
+            ? ` O arquivo não traz cores: as peças novas usam ${pv(new Set(map.slice(1)).size, 'o filamento', 'os filamentos')} ${usedNew}; nenhuma peça que já estava mudou de cor.`
+            : added.length
+            ?` Cores do arquivo novo em ${pl(added.length, 'filamento novo', 'filamentos novos')} (${added.map((n) => `F${n}`).join(', ')}); as peças que já estavam não mudaram de cor.`
+            : ' As cores do arquivo novo usam os filamentos que já existiam; nenhuma peça mudou de cor.';
         }
         // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
         // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
@@ -352,21 +442,23 @@ async function openFiles(files) {
           }
         }
         const parts = placeOnPlates(checked).map(makePart);
-        const keep = state.parts.length && !confirm('Substituir as peças atuais pelo arquivo novo?\n(Cancelar = adicionar junto)') ? state.parts : [];
+        const keep = mode === 'add' ? state.parts : [];
         state.selected.clear();
         commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : file.name.replace(/\.[^.]+$/, '') || loaded.parts[0]?.name });
         if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
         const tris = parts.reduce((s, p) => s + p.indices.length / 3, 0);
         const missing = (loaded.copies || []).filter((c) => c.imported < c.count);
-        const copyNote = missing.map((c) => `A placa tinha ${c.count} cópias de ${c.name}; importei ${c.imported}. Use "Duplicar" para mais.`).join(' ');
+        const copyNote = missing.map((c) => `A placa tinha ${c.count} cópias${missing.length > 1 || c.name ? ` de ${friendlyBase(c.name, 1)}` : ''}; importei ${c.imported}. Use Duplicar para mais.`).join(' ');
         if (copyNote) notice(copyNote, 'warn');
         else hideNotice();
         status(problems.length
-          ? `Aberto com avisos: ${problems.join(', ')} não é uma malha fechada; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
-          : `${file.name}: ${parts.length} peça(s), ${tris.toLocaleString('pt-BR')} triângulos.`
-            + (carved ? ` ${carved} peça(s) com texto ou furo gravado pelo slicer (peça negativa) já recortada(s).` : '')
+          ? `Aberto com avisos: ${problems.join(', ')} não ${pv(problems.length, 'é uma malha fechada', 'são malhas fechadas')}; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
+          : `${file.name}: ${pl(parts.length, 'peça', 'peças')}, ${tris.toLocaleString('pt-BR')} triângulos.`
+            + (carved ? ` ${pl(carved, 'peça', 'peças')} com texto ou furo gravado pelo slicer (peça negativa) já ${pv(carved, 'recortada', 'recortadas')}.` : '')
             + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : '')
-            + ((loaded.copies || []).length && !copyNote ? ` Cópias importadas: ${loaded.copies.map((c) => `${c.count}× ${c.name}`).join(', ')}.` : ''),
+            + (copyNote ? ` ${copyNote}` : '')
+            + ((loaded.copies || []).length && !copyNote ? ` Cópias importadas: ${loaded.copies.map((c) => `${c.count}× ${friendlyBase(c.name, 1)}`).join(', ')}.` : '')
+            + filNote,
         problems.length > 0);
       } catch (err) {
         failed = err; // qualquer erro antes do commit: a cena atual continua como estava
@@ -430,6 +522,43 @@ const density = () => +$('material').value || 1.24;
 const fmtG = (g) => g.toLocaleString('pt-BR', { maximumFractionDigits: g < 10 ? 1 : 0 });
 const fmtCm3 = (mm3) => (mm3 / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
+// --- Nomes legíveis na lista (o nome interno, usado na exportação, não muda) --------------
+const GLOSSARIO = {
+  torus: 'Argola', donut: 'Argola', ring: 'Argola', cube: 'Cubo', box: 'Caixa', cylinder: 'Cilindro', sphere: 'Esfera',
+  cone: 'Cone', disc: 'Disco', disk: 'Disco', plane: 'Placa', snowman: 'Boneco de neve', star: 'Estrela', heart: 'Coração',
+  lid: 'Tampa', cap: 'Tampa', hat: 'Chapéu', tree: 'Árvore', 'christmas tree': 'Árvore de Natal', base: 'Base', body: 'Corpo',
+  head: 'Cabeça', container: 'Pote', vase: 'Vaso', cup: 'Copo', bowl: 'Tigela', keychain: 'Chaveiro',
+};
+const EXT = /\.(stl|3mf|obj|step|stp|amf|ply)(?=\.|$)/gi;
+/** Nome amigável do arquivo/objeto de origem; `k` = número da peça, para o nome neutro "Peça k". */
+function friendlyBase(raw, k) {
+  const s = String(raw || '').replace(EXT, '').replace(/^mesa \d+ · /i, '')
+    .replace(/^(generic|shape|mesh|object|objeto|part|solid)[-_ ]+/i, '')
+    .replace(/\b(3d|model|modelo|print|printable|stl|final|v\d+)\b/gi, ' ')
+    .replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const g = GLOSSARIO[s.toLowerCase()];
+  if (g) return g;
+  // Sem nome que preste (vazio, só números, código, comprido demais): nome neutro e curto
+  if (!s || /^[\d\s.]+$/.test(s) || /^[0-9a-f]{8,}/i.test(s) || s.length > 30) return `Peça ${k}`;
+  return s[0].toUpperCase() + s.slice(1);
+}
+/** "snowman 3d model.stl.cor 3-2" → "Boneco de neve — cor 3 (2)"; "Generic-Torus" → "Argola". */
+function displayName(part, k) {
+  const plain = part.name.replace(EXT, '');
+  const [base, ...rest] = plain.split('.');
+  const tail = rest.map((t) => t.trim().replace(/^(cor \d+)-(\d+)$/, '$1 ($2)')).filter(Boolean);
+  return friendlyBase(base, k) + (tail.length ? ` — ${tail.join(', ')}` : '');
+}
+
+/** "4 itens selecionados (3 peças + 1 pino)"; sem pino: "3 peças selecionadas". */
+function itemsText(list, selected) {
+  const pins = list.filter(isLoosePin).length, pieces = list.length - pins;
+  const sel = (one, many) => (selected ? ` ${pv(list.length, one, many)}` : '');
+  if (!pins) return pl(pieces, 'peça', 'peças') + sel('selecionada', 'selecionadas');
+  if (!pieces) return pl(pins, 'pino', 'pinos') + sel('selecionado', 'selecionados');
+  return `${pl(list.length, 'item', 'itens')}${sel('selecionado', 'selecionados')} (${pl(pieces, 'peça', 'peças')} + ${pl(pins, 'pino', 'pinos')})`;
+}
+
 /** Pino solto (de corte ou da divisão por cor): pela marca ou, em peças antigas, pelo nome "….pino N". */
 const isLoosePin = (p) => p.pin || / pino \d+$|\.pino \d+$/.test(p.name);
 /** Nome da peça de origem: "Exemplo.cor 1" e "Exemplo.pino 1" vêm de "Exemplo". */
@@ -449,12 +578,10 @@ function renderTotals() {
   if (!list.length) { $('part-totals').textContent = ''; return; }
   const v = list.reduce((s, p) => s + volumeOf(p), 0);
   const mat = $('material').selectedOptions[0]?.textContent.split(' ')[0] || '';
-  const pins = list.filter(isLoosePin).length;
   const out = sel.length ? pinsLeftOut(sel).length : 0;
-  $('part-totals').textContent = (sel.length ? `${sel.length} selecionada(s)` : `${list.length} peça(s)`)
-    + (pins ? (pins === list.length ? ', só pinos' : `, com ${pins} pino(s)`) : '')
+  $('part-totals').textContent = itemsText(list, sel.length > 0)
     + `: ${fmtCm3(v)} cm³ · ${fmtG(weightOf(v, density()))} g de ${mat} (maciço)`
-    + (out ? `. Fora da seleção: ${out} pino(s) destas peças.` : '');
+    + (out ? `. Fora da seleção: ${pl(out, 'pino destas peças', 'pinos destas peças')}.` : '');
 }
 
 function renderParts() {
@@ -476,9 +603,10 @@ function renderParts() {
     const swatch = colors.length > 1
       ? `linear-gradient(135deg, ${colors.map((f) => state.filaments[f - 1]?.color || '#ccc').join(',')})`
       : state.filaments[part.filament - 1]?.color || '#ccc';
+    const filTag = colors.length > 1 ? colors.map((f) => `F${f}`).join('+') : `F${part.filament}`;
     li.innerHTML = `
-      <span class="swatch" style="background:${swatch}"></span>
-      <span class="name" title="${s} mm · ${fmtCm3(vol)} cm³ · ${g} g (maciço)"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(part.name)} <small style="color:var(--muted)">${s} · ${g} g</small></span>
+      <span class="swatch" style="background:${swatch}" title="Cor do filamento ${filTag} (painel Filamentos)"></span>
+      <span class="name" title="${escapeHtml(part.name)} · ${s} mm · ${fmtCm3(vol)} cm³ · ${g} g (maciço)"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(displayName(part, k + 1))}<span class="fil" title="Filamento">${filTag}</span> <small style="color:var(--muted)">${s} · ${g} g</small></span>
       <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
       <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
@@ -628,7 +756,7 @@ $('btn-ungroup').addEventListener('click', () => {
   const parts = selectedParts().filter((p) => p.group != null);
   if (!parts.length) return status('Nenhuma peça selecionada está em grupo.', true);
   commit({ parts: groupParts(state.parts, parts.map((p) => p.id), false) });
-  status(`${parts.length} peça(s) fora do grupo.`);
+  status(`${pl(parts.length, 'peça', 'peças')} fora do grupo.`);
 });
 
 $('btn-union').addEventListener('click', () => {
@@ -656,7 +784,7 @@ $('btn-decompose').addEventListener('click', () => {
       news.push(...r.map((x) => makePart({ ...x, name: `${part.name}.${x.suffix}`, filament: part.filament })));
     }
     replaceParts(parts, news);
-    status(`Resultado: ${news.length} peça(s).`);
+    status(`Resultado: ${pl(news.length, 'peça', 'peças')}.`);
   });
 });
 
@@ -759,7 +887,7 @@ $('btn-copy').addEventListener('click', () => {
   if (!parts) return;
   const n = Math.min(200, Math.max(1, Math.round(+$('copy-count').value || 1)));
   addCopies(parts, n);
-  status(`${n} cópia(s) criada(s) e organizadas na mesa.`);
+  status(`${pl(n, 'cópia criada', 'cópias criadas')} e ${pv(n, 'organizada', 'organizadas')} na mesa.`);
 });
 
 $('btn-fill').addEventListener('click', () => {
@@ -776,7 +904,7 @@ $('btn-fill').addEventListener('click', () => {
   }
   if (!n) return status('Não cabe nenhuma cópia a mais nesta mesa.', true);
   addCopies(parts, n);
-  status(`Mesa cheia: ${n} cópia(s) a mais (${(n + 1) * parts.length} peças no total).`);
+  status(`Mesa cheia: ${pl(n, 'cópia', 'cópias')} a mais (${pl((n + 1) * parts.length, 'peça', 'peças')} no total).`);
 });
 
 function addCopies(parts, n) {
@@ -847,7 +975,7 @@ $('btn-clean').addEventListener('click', () => {
     }
     if (!removed) return status(`Nenhum pedaço menor que ${minVolume} mm³.`);
     replaceParts(parts, news);
-    status(`${removed} pedaço(s) pequeno(s) removido(s).`);
+    status(`${pl(removed, 'pedaço pequeno removido', 'pedaços pequenos removidos')}.`);
   });
 });
 
@@ -905,7 +1033,7 @@ function updateCutPreview() {
   const show = info && $('cut-preview').checked && $('cut-preview').closest('.panel').hasAttribute('data-open');
   const crossed = info ? crossedPins(info.part, info.normal, info.offset) : 0;
   $('cut-warn').hidden = !crossed;
-  $('cut-warn').textContent = crossed ? `Atenção: este plano atravessa ${crossed} pino(s) de um corte anterior. Mova ou incline o plano.` : '';
+  $('cut-warn').textContent = crossed ? `Atenção: este plano atravessa ${pl(crossed, 'pino', 'pinos')} de um corte anterior. Mova ou incline o plano.` : '';
   viewer.setCutPlane(show ? info : null);
   viewer.setCutHandles(show ? cutHandles(info) : null, info ? Math.max(30, info.size / 1.3) : 0);
   updatePinPick(show ? info : null);
@@ -969,7 +1097,7 @@ function onSectionPick(s) {
   }
   updateCutPreview();
   status(cutPins.length
-    ? `${cutPins.length} pino(s) escolhido(s). Clique num pino para tirar; roda do mouse sobre ele muda a largura.`
+    ? `${pl(cutPins.length, 'pino escolhido', 'pinos escolhidos')}. Clique num pino para tirar; roda do mouse sobre ele muda a largura.`
     : 'Nenhum pino escolhido: o corte usa a posição automática (se os pinos estiverem ligados).');
 }
 
@@ -1100,12 +1228,12 @@ $('btn-cut').addEventListener('click', () => {
     replaceParts([info.part], cutParts, { nextJoint: state.nextJoint + r.joints });
     animateSplit(info.part, cutParts, info.normal);
     const notes = [];
-    if (conn.enabled) notes.push(r.pins ? `${r.pins} pino(s)` : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
+    if (conn.enabled) notes.push(r.pins ? pl(r.pins, 'pino', 'pinos') : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
     if (r.skipped) notes.push(r.skipped === 1 ? '1 pino escolhido ficou de fora (perto da borda ou parede fina)' : `${r.skipped} pinos escolhidos ficaram de fora (perto da borda ou parede fina)`);
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
-    if (crossed) notes.push(`atenção: o corte atravessou ${crossed} pino(s) de um corte anterior`);
-    status(`Corte feito: ${r.parts.length} peça(s)` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
+    if (crossed) notes.push(`atenção: o corte atravessou ${pl(crossed, 'pino', 'pinos')} de um corte anterior`);
+    status(`Corte feito: ${pl(r.parts.length, 'peça', 'peças')}` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
     updateCutPreview();
   });
 });
@@ -1369,7 +1497,7 @@ $('btn-edges').addEventListener('click', () => {
       news.push(makePart({ ...p, ...r.parts[0], name: p.name, filament: p.filament, home: homeFor(p, r.parts[0].positions) }));
     }
     replaceParts(parts, news);
-    status(`${kind === 'chamfer' ? 'Chanfro' : 'Arredondamento'} de ${radius.toLocaleString('pt-BR')} mm em ${parts.length} peça(s): ${(removed / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³ a menos.`);
+    status(`${kind === 'chamfer' ? 'Chanfro' : 'Arredondamento'} de ${radius.toLocaleString('pt-BR')} mm em ${pl(parts.length, 'peça', 'peças')}: ${(removed / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} cm³ a menos.`);
   });
 });
 
@@ -1414,7 +1542,7 @@ $('btn-assemble').addEventListener('click', () => {
   r.parts.forEach((p) => state.selected.add(p.id));
   commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
   frameSelection();
-  status(`${r.moved} peça(s) montada(s) de volta.` + (r.missing ? ` ${r.missing} sem posição guardada ficaram onde estavam.` : ''));
+  status(`${pl(r.moved, 'peça montada', 'peças montadas')} de volta.` + (r.missing ? ` ${pl(r.missing, 'peça sem posição guardada ficou', 'peças sem posição guardada ficaram')} onde ${pv(r.missing, 'estava', 'estavam')}.` : ''));
 });
 
 // Encostar faces: 1º clique = face da peça parada; 2º = face da peça que se move
@@ -1482,7 +1610,7 @@ $('btn-weld').addEventListener('click', () => {
     replaceParts(all, [welded]);
     const pieces = u.pieces || 1;
     status(`${all.length} peças soldadas num modelo` + (colors > 1 ? ` com ${colors} cores (pintura)` : '')
-      + (r.moved ? `, ${r.moved} montada(s) antes` : '')
+      + (r.moved ? `, ${r.moved} ${pv(r.moved, 'montada', 'montadas')} antes` : '')
       + (pieces > 1 ? `. Atenção: o modelo ficou com ${pieces} partes soltas (peças que não se encostam).` : '.'), pieces > 1);
   });
 });
@@ -1591,10 +1719,10 @@ $('btn-fit').addEventListener('click', () => {
     if (!changed) return status('As peças selecionadas já cabem na mesa.');
     const first = state.nextJoint;
     replaceParts(parts, news, { nextJoint: joint });
-    status(`Pronto: ${news.length} peça(s). Use "Vista explodida" para conferir os cortes.`
+    status(`Pronto: ${pl(news.length, 'peça', 'peças')}. Use "Vista explodida" para conferir os cortes.`
       + (joint > first ? ` Juntas ${first} a ${joint - 1} gravadas nas faces.` : '')
-      + (noLabel ? ` Em ${noLabel} corte(s) não coube o número.` : '')
-      + (noPins ? ` Atenção: em ${noPins} corte(s) nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
+      + (noLabel ? ` Em ${pl(noLabel, 'corte', 'cortes')} não coube o número.` : '')
+      + (noPins ? ` Atenção: em ${pl(noPins, 'corte', 'cortes')} nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
   });
 });
 
@@ -1625,8 +1753,11 @@ $('btn-colorsplit').addEventListener('click', () => {
     const lay = await layoutSplit(news.filter((p) => made.has(p.id)), parts);
     news = news.map((p) => lay.map.get(p.id) || p);
     replaceParts(parts, news);
-    status(`Dividido em ${pieces} peça(s).`
-      + (ignored ? ` ${ignored} mancha(s) de cor muito pequena(s) foram absorvidas pelo corpo.` : '')
+    // Os pinos gerados entram na seleção, para o contador e a exportação das selecionadas mostrarem tudo
+    for (const p of news) if (isLoosePin(p)) state.selected.add(p.id);
+    touch();
+    status(`Dividido em ${pl(pieces, 'peça', 'peças')}.`
+      + (ignored ? ` ${pl(ignored, 'mancha de cor muito pequena foi absorvida', 'manchas de cor muito pequenas foram absorvidas')} pelo corpo.` : '')
       + pinNote(pins, notFlat) + makeNote({ small, tight }) + lay.note);
     if (lay.map.size) viewer.frame(news);
   });
@@ -1762,7 +1893,7 @@ function finishStroke() {
   live = { partId: np.id, editor: s.editor };
   if (state.selected.delete(s.part.id)) state.selected.add(np.id);
   commit({ parts: state.parts.map((p) => (p === s.part ? np : p)) });
-  status(s.changed ? `Pintado: ${s.changed.toLocaleString('pt-BR')} triângulo(s) da pele mudaram de cor (pele com ${s.editor.n.toLocaleString('pt-BR')}).` : 'Nada mudou de cor.');
+  status(s.changed ? `Pintado: ${pl(s.changed, 'triângulo da pele mudou', 'triângulos da pele mudaram')} de cor (pele com ${s.editor.n.toLocaleString('pt-BR')}).` : 'Nada mudou de cor.');
 }
 
 $('btn-paint-height').addEventListener('click', () => {
@@ -1819,20 +1950,20 @@ async function layoutSplit(parts, replaced, stay = [], again = []) {
   const r = arrangeByFilament(flat, printer.bed, Math.max(0, +$('arrange-gap').value || 5), first);
   all.forEach((p, i) => map.set(p.id, makePart({ ...p, ...r.parts[i], name: p.name, filament: p.filament })));
   const list = r.byFilament.map((g) => `F${g.filament}${g.plates > 1 ? ` (${g.plates})` : ''}`).join(', ');
-  return { map, note: ` Peças deitadas e organizadas em ${r.plates} mesa(s) por cor: ${list}.` };
+  return { map, note: ` Peças deitadas e organizadas em ${pl(r.plates, 'mesa', 'mesas')} por cor: ${list}.` };
 }
 
 $('color-method').addEventListener('change', () => { $('color-contact-row').hidden = $('color-method').value !== 'casca'; });
 
 /** Avisos de produção: peças pequenas demais e encaixes que travam. */
 function makeNote({ small = 0, tight = 0 }) {
-  return (small ? ` Atenção: ${small} peça(s) com menos de 2,5 mm, difíceis de imprimir e colar; aumente "Ignorar manchas menores que" ou pinte à mão.` : '')
-    + (tight ? ` ${tight} encaixe(s) com partes que podem travar ao montar: confira e aumente a folga se precisar.` : '');
+  return (small ? ` Atenção: ${pl(small, 'peça', 'peças')} com menos de 2,5 mm, ${pv(small, 'difícil', 'difíceis')} de imprimir e colar; aumente "Ignorar manchas menores que" ou pinte à mão.` : '')
+    + (tight ? ` ${pl(tight, 'encaixe tem partes que podem', 'encaixes têm partes que podem')} travar ao montar: confira e aumente a folga se precisar.` : '');
 }
 
 function pinNote(pins, notFlat) {
   if (!$('color-pins').checked) return '';
-  return ` ${pins} pino(s) entre as peças.` + (notFlat ? ` ${notFlat} divisa(s) sem lugar para pino (curva ou fina demais).` : '');
+  return ` ${pins ? pl(pins, 'pino', 'pinos') : 'Nenhum pino'} entre as peças.` + (notFlat ? ` ${pl(notFlat, 'junção ficou', 'junções ficaram')} sem lugar para pino (curva ou fina demais).` : '');
 }
 
 // --- Dividir por cor: só a região clicada ------------------------------------------
@@ -1880,7 +2011,7 @@ function confirmRegion() {
     const lay = await layoutSplit(news.filter((p) => !rest.includes(p)), [pick.part], rest, again);
     news = [...news, ...(lay.map.size ? again : [])].map((p) => lay.map.get(p.id) || p);
     replaceParts(lay.map.size ? [pick.part, ...again] : [pick.part], news);
-    status(`Região separada: ${r.parts.filter((x) => !x.pin).length} peça(s).` + pinNote(r.pins, r.notFlat) + makeNote(r) + lay.note + ' Clique em outra região para continuar (Esc sai).');
+    status(`Região separada: ${pl(r.parts.filter((x) => !x.pin).length, 'peça', 'peças')}.` + pinNote(r.pins, r.notFlat) + makeNote(r) + lay.note + ' Clique em outra região para continuar (Esc sai).');
   });
 }
 
@@ -1925,7 +2056,7 @@ function exportList() {
   } else list = state.parts.filter((p) => !p.hidden);
   return Object.assign(list, { extraPins });
 }
-const pinsNote = (list) => (list.extraPins ? ` Inclui ${list.extraPins} pino(s) das peças selecionadas, que não estava(m) selecionado(s).` : '');
+const pinsNote = (list) => (list.extraPins ? ` Inclui ${pl(list.extraPins, 'pino', 'pinos')} das peças selecionadas, que não ${pv(list.extraPins, 'estava selecionado', 'estavam selecionados')}.` : '');
 
 /** Linha no painel Exportar dizendo o que vai no arquivo; também liga/desliga os botões. */
 function renderExportCount() {
@@ -1935,9 +2066,9 @@ function renderExportCount() {
   const hidden = only ? 0 : state.parts.filter((p) => p.hidden).length;
   $('export-count').textContent = !state.parts.length ? 'Abra um arquivo ou o exemplo para exportar.'
     : !list.length ? 'Nenhuma peça selecionada: selecione na lista ou desmarque "Só as peças selecionadas".'
-    : `Vai no arquivo: ${list.length - pins} peça(s)` + (pins ? ` + ${pins} pino(s)` : '')
-      + (list.extraPins ? ` (${list.extraPins} pino(s) entra(m) junto com as peças selecionadas)` : '')
-      + (hidden ? `; ${hidden} peça(s) escondida(s) fica(m) de fora` : '') + '.';
+    : `Vai no arquivo: ${pl(list.length - pins, 'peça', 'peças')}` + (pins ? ` + ${pl(pins, 'pino', 'pinos')}` : '')
+      + (list.extraPins ? ` (${pl(list.extraPins, 'pino entra', 'pinos entram')} junto com as peças selecionadas)` : '')
+      + (hidden ? `; ${pl(hidden, 'peça escondida fica', 'peças escondidas ficam')} de fora` : '') + '.';
   for (const id of ['btn-export-3mf', 'btn-export-stl']) {
     $(id).disabled = !list.length;
     $(id).title = !state.parts.length ? 'Abra um arquivo primeiro' : !list.length ? 'Nenhuma peça para exportar' : '';
@@ -1954,19 +2085,19 @@ $('btn-export-3mf').addEventListener('click', () => {
       const r = exportBambu3MF(list, state.filaments, printer.bed, state.name, printer.margin ?? 5, {
         printer: printer.name, material: mat.selectedOptions[0]?.textContent.split(' ')[0] || 'PLA', density: density(),
       });
-      status(`3MF do Bambu/Orca gerado com ${list.length} peça(s) em ${r.plates} mesa(s)`
+      status(`3MF do Bambu/Orca gerado com ${pl(list.length, 'peça', 'peças')} em ${pl(r.plates, 'mesa', 'mesas')}`
         + (r.kept ? ' (as mesas da cena)' : ' (distribuídas de novo: havia peça fora das mesas)')
-        + (r.painted ? `; ${r.painted.toLocaleString('pt-BR')} triângulo(s) com pintura.` : '.') + pinsNote(list));
+        + (r.painted ? `; ${pl(r.painted, 'triângulo', 'triângulos')} com pintura.` : '.') + pinsNote(list));
     });
   }
   const plates = export3MF(list, state.filaments, printer.bed.map((v) => v - (printer.margin ?? 5) * 2), state.name);
-  status(`3MF gerado com ${list.length} peça(s)${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.` + pinsNote(list));
+  status(`3MF gerado com ${pl(list.length, 'peça', 'peças')}${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.` + pinsNote(list));
 });
 $('btn-export-stl').addEventListener('click', () => {
   const list = exportList();
-  if (!list.length) return;
+  if (!list.length) return status('Nada para exportar.', true);
   exportSTLZip(list, state.name);
-  status(`${list.length} STL(s) compactados em .zip.` + pinsNote(list));
+  status(`${pl(list.length, 'STL compactado', 'STLs compactados')} em .zip.` + pinsNote(list));
 });
 
 // --- Desfazer / refazer ---------------------------------------------------------
@@ -1983,7 +2114,7 @@ function historyStep(back) {
   const n = state.parts.length;
   const more = back ? (canUndo() ? ' Ctrl+Z desfaz mais' : ' Nada mais para desfazer') : (canRedo() ? ' Ctrl+Y refaz mais' : ' Nada mais para refazer');
   const other = back ? (canRedo() ? '; Ctrl+Y refaz.' : '.') : (canUndo() ? '; Ctrl+Z desfaz.' : '.');
-  status(`${back ? 'Desfeito' : 'Refeito'}: a cena tem ${n ? `${n} peça(s)` : 'nenhuma peça'}.` + more + other);
+  status(`${back ? 'Desfeito' : 'Refeito'}: a cena tem ${n ? pl(n, 'peça', 'peças') : 'nenhuma peça'}.` + more + other);
 }
 $('btn-undo').addEventListener('click', () => historyStep(true));
 $('btn-redo').addEventListener('click', () => historyStep(false));
@@ -2049,7 +2180,7 @@ function renderPlates() {
   for (let k = 0; k < n; k++) {
     const last = k === n - 1 && k > 0 && !count[k];
     const b = tab(`<span class="pn">${k + 1}</span><span class="n">${count[k]}</span>`,
-      `Ver só a mesa ${k + 1} (${count[k]} peça(s)). "Organizar" e as cópias vão para a mesa escolhida. Duplo clique seleciona as peças dela.`,
+      `Ver só a mesa ${k + 1} (${pl(count[k], 'peça', 'peças')}). "Organizar" e as cópias vão para a mesa escolhida. Duplo clique seleciona as peças dela.`,
       activePlate === k, () => { activePlate = k; renderPlates(); viewer.framePlate(k); });
     b.addEventListener('dblclick', () => {
       state.selected.clear();
@@ -2081,6 +2212,28 @@ function renderPlates() {
 
 // --- Atualização geral ------------------------------------------------------------
 
+let lastSelKey = '';
+
+/** Legenda na vista 3D: as cores na tela são as dos filamentos (e avisa quando vêm da paleta, não do arquivo). */
+function renderLegend() {
+  const el = $('fil-legend');
+  const used = new Set();
+  for (const p of state.parts) {
+    if (p.hidden) continue;
+    used.add(p.filament);
+    if (p.paint) for (const f of new Set(p.paint.fil)) used.add(f);
+  }
+  if (!used.size) { el.hidden = true; return; }
+  const list = [...used].sort((a, b) => a - b);
+  const auto = list.filter((f) => state.filaments[f - 1]?.auto);
+  el.innerHTML = `<span class="lg-title">Cores = filamentos:</span>`
+    + list.map((f) => `<span><span class="sw" style="background:${state.filaments[f - 1]?.color || '#ccc'}"></span>F${f}</span>`).join('')
+    + (auto.length ? `<span class="lg-note">${auto.map((f) => `F${f}`).join(', ')}: ${pv(auto.length, 'cor', 'cores')} da paleta do Parte3D, não do arquivo.</span>` : '');
+  el.title = 'As peças aparecem com a cor do filamento de cada uma. Clique para mudar as cores no painel Filamentos.';
+  el.hidden = false;
+}
+$('fil-legend').addEventListener('click', () => openTool('filaments'));
+
 onChange(() => {
   viewer.setParts(state.parts, state.filaments, state.selected);
   renderPlates();
@@ -2103,8 +2256,18 @@ onChange(() => {
   renderExportCount();
   const info = state.parts.filter((p) => state.selected.has(p.id));
   $('overlay-info').textContent = info.length === 1
-    ? `${info[0].name}\n${bbox(info[0].positions).size.map((v) => v.toFixed(1)).join(' × ')} mm`
-    : info.length > 1 ? `${info.length} peças selecionadas` : '';
+    ? `${displayName(info[0], state.parts.indexOf(info[0]) + 1)}\n${bbox(info[0].positions).size.map((v) => v.toFixed(1)).join(' × ')} mm`
+    : info.length > 1 ? itemsText(info, true) : '';
+  // Dividir cor só com seleção; o erro antigo ("selecione uma peça") sai assim que a seleção muda
+  $('btn-colorsplit').disabled = !info.length;
+  $('btn-colorsplit').title = info.length ? '' : 'Selecione uma peça (clique nela ou na lista)';
+  $('colorsplit-hint').hidden = info.length > 0 || !state.parts.length;
+  const selKey = [...state.selected].join();
+  if (selKey !== lastSelKey && $('status').classList.contains('error')) {
+    status(info.length ? `${itemsText(info, true)}.` : 'Pronto.');
+  }
+  lastSelKey = selKey;
+  renderLegend();
 });
 
 // Acesso pelo console do navegador, para depuração e testes manuais

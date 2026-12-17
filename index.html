@@ -18,9 +18,14 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="css/app.css">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <meta name="theme-color" content="#1b1e24">
+  <meta name="theme-color" content="#0F3D3E">
+  <!-- Fontes da marca (Baloo 2 nos títulos, Nunito na interface); sem internet, cai na fonte do sistema -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@800&family=Nunito:wght@400;700;800&display=swap">
   <script type="importmap">
   {
     "imports": {
@@ -34,7 +39,10 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Parte3D <span class="version" id="app-version"></span></div>
+    <div class="brand" aria-label="Parte3D">
+      <span class="logo"><span class="logo-word">Parte <span class="selo3d">3D</span></span><span class="logo-stripes" aria-hidden="true"></span></span>
+      <span class="version" id="app-version"></span>
+    </div>
     <div class="topbar-actions">
       <button id="btn-panel" class="narrow-only" aria-controls="sidebar" aria-expanded="true" title="Mostra ou esconde o painel de ferramentas (a vista 3D ocupa a tela toda)">☰ <span class="lbl" id="btn-panel-lbl">Só 3D</span></button>
       <button id="btn-install" hidden title="Instala o Parte3D como aplicativo (abre em janela própria e funciona sem internet)">⤓ <span class="lbl">Instalar</span></button>
@@ -327,14 +335,15 @@
         <h2>Dividir por cor</h2>
         <div class="panel-body">
           <p class="hint">Lê a pintura feita no Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge (3MF), as cores do 3MF e os materiais do OBJ. Cada mancha de cor vira uma peça.</p>
-          <label class="inline" title="Peças para montar: manchas que olham para um lado só viram embutidos; as que dão a volta no modelo viram blocos inteiros, com divisas lisas e, quando dá, planas. Casca fina: o método antigo, só uma película da cor com a profundidade escolhida.">Método <select id="color-method"><option value="producao">Peças para montar</option><option value="casca">Casca fina (antigo)</option></select></label>
+          <label class="inline" title="Peças para montar: manchas que olham para um lado só viram embutidos; as que dão a volta no modelo viram blocos inteiros, com junções lisas e, quando dá, planas. Casca fina: o método antigo, só uma película da cor com a profundidade escolhida.">Método <select id="color-method"><option value="producao">Peças para montar</option><option value="casca">Casca fina (antigo)</option></select></label>
           <label class="inline"><span title="Quanto as peças embutidas entram no modelo">Profundidade do embutido (mm)</span> <input type="number" id="color-depth" value="1.5" min="0.2" step="0.1"></label>
           <label class="inline" title="Vão entre cada peça de cor e o corpo (dos lados e no fundo). 0 = peças coladas, para imprimir juntas no multicor.">Folga do encaixe (mm) <input type="number" id="color-gap" value="0.15" min="0" step="0.05"></label>
           <label class="inline" id="color-contact-row" hidden title="Parte da área de cada peça de cor, no meio da mancha, que encosta no corpo sem folga (segura a peça); o resto, nas bordas, fica com a folga. 0 = folga em tudo. Só vale com folga maior que 0.">Área de contato sem folga (%) <input type="number" id="color-contact" value="0" min="0" max="100" step="10"></label>
-          <label class="check" title="Furos dos dois lados da divisa e pino solto (ou fixo), conforme o painel Pinos. Se o pino escolhido não couber, usa um mais fino (até 2,5 mm). Embutidos não levam pino."><input type="checkbox" id="color-pins" checked> Pinos entre as peças</label>
+          <label class="check" title="Furos dos dois lados da junção e pino solto (ou fixo), conforme o painel Pinos. Se o pino escolhido não couber, usa um mais fino (até 2,5 mm). Embutidos não levam pino."><input type="checkbox" id="color-pins" checked> Pinos entre as peças</label>
           <label class="inline" title="Manchas menores que isto ficam na cor vizinha. Aumente para não gerar peças pequenas demais para imprimir.">Ignorar manchas menores que (mm²) <input type="number" id="color-min" value="1" min="0" step="1"></label>
           <label class="check" title="Deixa as peças onde estão. Desmarcado: cada peça é deitada na melhor face e vai para uma mesa da sua cor."><input type="checkbox" id="color-inplace"> Dividir no lugar (sem deitar nem organizar)</label>
           <button id="btn-colorsplit" class="primary">Dividir peças selecionadas</button>
+          <p class="hint" id="colorsplit-hint" hidden>Selecione uma peça para dividir: clique nela na tela ou na lista de peças.</p>
           <button id="btn-join-colors" class="ghost" title="O caminho inverso: une as peças selecionadas (ou todas, se nenhuma) num modelo só, com a cor de cada peça guardada como pintura. Serve para 3MF com uma peça por cor.">Juntar peças num modelo pintado</button>
           <label class="check" title="Clique numa mancha de cor: só ela vira peça. Espaço confirma, Esc cancela."><input type="checkbox" id="region-on"> Escolher a região clicando (Espaço confirma)</label>
         </div>
@@ -412,17 +421,35 @@
       <nav class="plate-tabs" id="plate-tabs" aria-label="Mesas"></nav>
       <div class="welcome" id="welcome" hidden>
         <div class="welcome-card">
-          <h1>Modelo colorido de AMS?</h1>
-          <p class="welcome-lead">Separe em peças por cor e imprima sem AMS, direto no navegador.</p>
-          <div class="welcome-actions">
-            <button type="button" id="welcome-example" class="primary big">Ver com o exemplo</button>
-            <button type="button" id="welcome-open" class="ghost big">Abrir meu arquivo</button>
+          <img class="mascot" src="icons/marca/mascote-256.png" width="128" height="128" alt="Capivara da CapiMaker, mascote do Parte3D">
+          <div class="welcome-body">
+            <h1>Modelo colorido de AMS?</h1>
+            <span class="stripes" aria-hidden="true"></span>
+            <p class="welcome-lead">Separe em peças por cor e imprima sem AMS, direto no navegador.</p>
+            <div class="welcome-actions">
+              <button type="button" id="welcome-example" class="primary big">Ver com o exemplo</button>
+              <button type="button" id="welcome-open" class="ghost big">Abrir meu arquivo</button>
+            </div>
+            <p class="welcome-sub">3MF pintado do Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge; também STL e OBJ. Pode arrastar o arquivo para cá.</p>
+            <ol class="welcome-steps"><li>Abrir</li><li>Impressora</li><li>Dividir cor</li><li>Exportar</li></ol>
+            <p class="privacy"><span aria-hidden="true">🔒</span> Seu arquivo não sai do seu computador. Grátis, sem cadastro.</p>
           </div>
-          <p class="welcome-sub">3MF pintado do Bambu Studio, OrcaSlicer, PrusaSlicer, Creality Print ou Orca-Flashforge; também STL e OBJ. Pode arrastar o arquivo para cá.</p>
-          <ol class="welcome-steps"><li>Abrir</li><li>Impressora</li><li>Dividir cor</li><li>Exportar</li></ol>
-          <p class="privacy"><span aria-hidden="true">🔒</span> Seu arquivo não sai do seu computador. Grátis, sem cadastro.</p>
+          <p class="slogan">Sua ideia, camada por camada.</p>
         </div>
       </div>
+      <div class="empty-state" id="empty" hidden>
+        <div class="empty-card">
+          <img class="mascot" src="icons/marca/mascote-160.png" width="56" height="56" alt="">
+          <div>
+            <p>Nenhuma peça ainda. A capivara está com o bico quente: abra um arquivo ou veja o exemplo.</p>
+            <div class="welcome-actions">
+              <button type="button" id="empty-open" class="primary">Abrir arquivo</button>
+              <button type="button" id="empty-example" class="ghost">Ver o exemplo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="fil-legend" id="fil-legend" hidden></div>
       <div class="notice" id="notice" role="alert" hidden>
         <span id="notice-text"></span>
         <button type="button" id="notice-close" class="ghost" title="Fechar o aviso" aria-label="Fechar o aviso">×</button>
@@ -436,6 +463,15 @@
   </main>
 
   <footer class="statusbar" id="status">Pronto. Abra um arquivo para começar.</footer>
+
+  <!-- Pergunta com escolhas (substituir ou adicionar, arquivo grande...): no lugar do confirm() do navegador -->
+  <dialog class="ask" id="ask" aria-labelledby="ask-title">
+    <form method="dialog">
+      <div class="ask-head"><img src="icons/marca/mascote-160.png" width="44" height="44" alt=""><h2 id="ask-title"></h2></div>
+      <p id="ask-text"></p>
+      <div class="ask-buttons" id="ask-buttons"></div>
+    </form>
+  </dialog>
 
   <script type="module" src="src/main.js"></script>
 </body>

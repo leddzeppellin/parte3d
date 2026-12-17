@@ -12,7 +12,7 @@
 
 ## Estado atual (v0.9.0)
 
-**Funciona e está testado** (85 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (87 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -49,6 +49,35 @@
     no arquivo; o resumo da lista avisa "Fora da seleção: N pino(s)". Desfazer/refazer (botões e atalhos, `historyStep`)
     escrevem "Desfeito/Refeito: a cena tem N peça(s)..." e fecham o aviso. Teste com o app num iframe de 375 px.
   - Sprint concluída e lançada na v0.9.0.
+- **Sprint 2A "identidade CapiMaker e faltas do reteste" (pedido em 2026-12-17; publicado no mesmo dia, depois de o
+  usuário aprovar as capturas):**
+  - Marca: variáveis em `:root` de app.css (`--pantanal` #0F3D3E fundo, `--agua` #2EC4B6 destaque/seleção/progresso,
+    `--filamento` #FF7A1A ação primária, `--sol` #FFD23F aviso, `--capivara`, `--nuvem` cartões claros; texto só branco
+    ou Pantanal). `--stripes` = as três faixas (logo, barra de progresso, `.sub-title`). Fontes Baloo 2 (títulos) e
+    Nunito (interface) pelo Google Fonts com `display=swap`; sem internet cai na fonte do sistema. Logo "Parte" + selo
+    "3D" laranja + faixas. Vista 3D com fundo Pantanal (viewer.js). Favicon `icons/favicon.svg` e ícones do app com as
+    faixas; `icons/og.png` com mascote + faixas + promessa. Fontes dessas imagens em `tools/marca/*.html`, regerar com
+    `node tools/marca/gerar.mjs` (servidor local ligado).
+  - Mascote: `icons/marca/mascote-oficial.png` (512), `mascote-256.png` e `mascote-160.png`, recortados em círculo a
+    partir de "Avatar de Capivara com Óculos Brilhantes.png" (Downloads do usuário). **Confirmar com o usuário que é o
+    mascote oficial**; se não for, trocar os três arquivos (mesmos nomes) e rodar `tools/marca/gerar.mjs`.
+  - Boas-vindas (`#welcome`, cartão Nuvem com mascote à esquerda, faixas, slogan) só na cena vazia antes da primeira
+    peça; depois, a tela vazia pequena `#empty` (classe `.empty-state`; `.empty` já é usada na lista de peças).
+  - Importação: `ask()` (main.js) é o diálogo da marca (`<dialog id="ask">`), no lugar do `confirm()`. Cena ocupada:
+    Cancelar / Adicionar / Substituir. Adicionar mantém os filamentos da cena e renumera as peças novas (cor igual
+    reaproveita filamento, senão entra no fim; `paint.fil` também é renumerado) e explica no status. Arquivo > 15 MB:
+    pergunta antes ("Abrir mesmo assim" / "Cancelar"). Cópias: `load3MF` também conta `model_instance` das mesas do
+    Bambu (o boneco de neve tinha 6 instâncias e um `<item>` só); falta de cópia vira aviso e entra no status.
+  - Textos: `pl(n, um, vários)` e `pv(...)` para plural de verdade; "divisa" virou "junção". Nomes na lista e na
+    vista: `displayName`/`friendlyBase` (tira extensão e "3d model", `GLOSSARIO` inglês→português, senão "Peça N");
+    `part.name` interno não muda (exportação igual). Contador: `itemsText` ("4 itens selecionados (3 peças + 1 pino)");
+    os pinos gerados pelo Dividir cor entram na seleção. Dividir cor desligado sem seleção (`#colorsplit-hint`); erro
+    vermelho antigo some quando a seleção muda. Botão desligado com o mesmo cinza em todos.
+  - Cor lilás do azul: era o brilho laranja da seleção (`emissive 0x6a3500`) somado ao azul; agora `SEL_GLOW` cinza
+    neutro. Legenda `#fil-legend` (canto de cima à direita) mostra as cores dos filamentos e avisa quando a cor vem da
+    paleta (`filament.auto`), não do arquivo; a lista mostra o filamento (F1, F2...) de cada peça.
+  - "Invoice maker": não existe no código nem no HTML servido pela VPS (idêntico ao repositório); vem de fora do app
+    (extensão ou ferramenta do navegador de quem testou). Há teste que falha se aparecer "invoice" na página.
 - **Dividir por cor para produção (v0.8.0)**, método padrão "Peças para montar" (`method: 'producao'` em `colorsplit`;
   manchas e divisas em `src/geo/colorparts.js`, montagem em `splitPieces` no worker):
   - `findPatches` separa as manchas (inclusive pelas junções em T do pincel), absorve as menores que o limite e mede quanto
@@ -325,8 +354,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular). Próximo:
-0. **Conferir a v0.9.0 num celular de verdade** (gestos na vista 3D, painel "Só 3D", boas-vindas) e a prévia do link
-   no WhatsApp; ajustar o que aparecer.
+0. **Sprint 2A publicado:** reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos + argola em 4
+   mesas, aviso de 6 cópias, Dividir e exportações. Conferir também num celular de verdade e a prévia no WhatsApp.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -356,6 +385,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Sprint 2A: identidade CapiMaker (cores, fontes, faixas, mascote, favicon, Open Graph), boas-vindas e tela vazia com mascote, plural de verdade e "junção", nomes legíveis, importação que pergunta (substituir/adicionar, arquivo grande), cópias do Bambu nas mesas, Dividir desligado sem seleção, contador de itens com pinos, desligado cinza, brilho de seleção neutro e legenda de filamentos. 87 testes. Publicado depois de o usuário aprovar as capturas e o mascote.
 - 2026-12-17 · PC Usuario-PC (Windows) · Lança a v0.9.0 (sprint "robustez e primeira impressão": P1, P2 e P3). 85 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint P3: layout de celular (vista 3D com altura mínima, painel recolhível "Só 3D"), botões sem peça desligados, pinos entram junto em "Só as selecionadas" com contagem visível, status no desfazer/refazer. 85 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint P2: porta de entrada (boas-vindas com a promessa e o exemplo, selo de privacidade, caminho 1-4 no alto da barra, Dividir cor/Exportar em destaque e Texto/Esboço/Reparar atrás de "Mais", meta description e Open Graph com icons/og.png). 84 testes.
