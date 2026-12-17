@@ -12,7 +12,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 - Boas-vindas na tela vazia: o que o Parte3D faz em uma frase, botão para ver com o exemplo e o selo "Seu arquivo não sai do seu computador" (também ao lado do botão de abrir).
 - Caminho principal no alto da barra: 1 Abrir → 2 Impressora → 3 Dividir cor → 4 Exportar; cada passo abre o painel certo.
 - Prévia bonita ao compartilhar o link (WhatsApp, Instagram etc.): título, descrição e imagem.
+- Celular e janela estreita: a vista 3D fica em cima com altura mínima e o painel embaixo; o botão "Só 3D" esconde o painel para a vista ocupar a tela toda. Os textos quebram linha em vez de ficarem cortados.
+- O painel Exportar diz o que vai no arquivo (peças e pinos).
 ### Alterado
+- Baixar 3MF, Baixar STLs, Selecionar todas e Excluir ficam desligados quando não há peça (Excluir também sem seleção), com o motivo na dica.
+- "Só as peças selecionadas" leva junto os pinos das peças escolhidas e avisa; a lista de peças mostra quando um pino delas ficou fora da seleção.
+- Desfazer e Refazer atualizam a mensagem da barra de status.
 - Dividir cor e Exportar vêm primeiro na grade de ferramentas; Texto, Esboço e Reparar ficam no bloco "Mais". O painel Impressora fica logo abaixo do Arquivo.
 
 ## [0.8.2] - 2026-12-16

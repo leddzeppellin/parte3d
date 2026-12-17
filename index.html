@@ -36,10 +36,11 @@
   <header class="topbar">
     <div class="brand">Parte3D <span class="version" id="app-version"></span></div>
     <div class="topbar-actions">
-      <button id="btn-install" hidden title="Instala o Parte3D como aplicativo (abre em janela própria e funciona sem internet)">⤓ Instalar</button>
-      <button id="btn-frame" title="Enquadrar as peças selecionadas (F)">⌖ Enquadrar</button>
-      <button id="btn-undo" title="Desfazer (Ctrl+Z)">↶ Desfazer</button>
-      <button id="btn-redo" title="Refazer (Ctrl+Y)">↷ Refazer</button>
+      <button id="btn-panel" class="narrow-only" aria-controls="sidebar" aria-expanded="true" title="Mostra ou esconde o painel de ferramentas (a vista 3D ocupa a tela toda)">☰ <span class="lbl" id="btn-panel-lbl">Só 3D</span></button>
+      <button id="btn-install" hidden title="Instala o Parte3D como aplicativo (abre em janela própria e funciona sem internet)">⤓ <span class="lbl">Instalar</span></button>
+      <button id="btn-frame" title="Enquadrar as peças selecionadas (F)" aria-label="Enquadrar">⌖ <span class="lbl">Enquadrar</span></button>
+      <button id="btn-undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶ <span class="lbl">Desfazer</span></button>
+      <button id="btn-redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷ <span class="lbl">Refazer</span></button>
     </div>
   </header>
 
@@ -357,6 +358,7 @@
             </select>
           </label>
           <label class="check"><input type="checkbox" id="export-only-selected"> Só as peças selecionadas</label>
+          <p class="hint" id="export-count" aria-live="polite"></p>
           <div class="btn-row">
             <button id="btn-export-3mf" class="primary">Baixar 3MF</button>
             <button id="btn-export-stl" class="ghost">Baixar STLs (.zip)</button>

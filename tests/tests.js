@@ -1412,6 +1412,54 @@ test('porta de entrada: promessa, selo, caminho principal e prévia para redes s
   for (const k of ['stamp', 'sketch']) assert(doc.querySelector(`.panel.tool[data-panel="${k}"]`), 'sumiu a ferramenta ' + k);
 });
 
+test('app no celular: vista 3D com altura mínima, botões sem peça desligados, pino junto na exportação, status no desfazer', async () => {
+  localStorage.removeItem('parte3d.panelOff');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:375px;height:740px;border:0;position:absolute;left:-2000px;top:0';
+  frame.src = '../index.html?teste=celular';
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 100)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'));
+    const $ = (id) => win.document.getElementById(id);
+    const S = win.__parte3d.state;
+    // Sem peça: botões desligados e o cartão de boas-vindas à mostra
+    for (const id of ['btn-export-3mf', 'btn-export-stl', 'btn-select-all', 'btn-delete']) assert($(id).disabled, id + ' devia estar desligado');
+    assert(!$('welcome').hidden, 'boas-vindas escondidas com a cena vazia');
+    const v = $('viewer').getBoundingClientRect();
+    assert(v.width >= 370 && v.height >= 260, `vista 3D pequena demais: ${v.width}×${v.height}`);
+    assert(win.document.documentElement.scrollWidth <= 375, 'página mais larga que a tela');
+    // Exemplo e dividir por cor (lógica intocada: 3 peças + 1 pino)
+    $('btn-example').click();
+    await wait(() => S.parts.length === 1);
+    assert(!$('btn-export-3mf').disabled && !$('btn-select-all').disabled && $('btn-delete').disabled, 'estado dos botões com peça');
+    S.selected.clear(); S.selected.add(S.parts[0].id);
+    $('btn-colorsplit').click();
+    await wait(() => S.parts.length > 1 && $('busy').hidden, 120000);
+    const pins = S.parts.filter((p) => p.pin);
+    assert(S.parts.length === 4 && pins.length === 1, 'peças: ' + S.parts.map((p) => p.name).join());
+    assert(!S.selected.has(pins[0].id), 'o pino não devia estar selecionado depois de dividir');
+    assert(/Fora da seleção: 1 pino/.test($('part-totals').textContent), 'contador sem o pino: ' + $('part-totals').textContent);
+    $('export-only-selected').checked = true;
+    $('export-only-selected').dispatchEvent(new win.Event('change'));
+    assert(/3 peça\(s\) \+ 1 pino/.test($('export-count').textContent), 'contagem da exportação: ' + $('export-count').textContent);
+    // Desfazer/refazer trocam a mensagem da barra
+    $('btn-undo').click();
+    assert(/^Desfeito: a cena tem 1 peça/.test($('status').textContent), 'status ao desfazer: ' + $('status').textContent);
+    $('btn-redo').click();
+    assert(/^Refeito: a cena tem 4 peça/.test($('status').textContent), 'status ao refazer: ' + $('status').textContent);
+    // "Só 3D" esconde o painel e a vista ocupa a tela
+    $('btn-panel').click();
+    await new Promise((r) => setTimeout(r, 50));
+    assert($('viewer').getBoundingClientRect().height > 550, 'vista não cresceu sem o painel');
+    $('btn-panel').click();
+  } finally {
+    frame.remove();
+    localStorage.removeItem('parte3d.panelOff');
+  }
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

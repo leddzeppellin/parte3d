@@ -184,6 +184,16 @@ function flowStep(k) {
 for (const b of document.querySelectorAll('#flow button')) b.addEventListener('click', () => flowStep(b.dataset.step));
 $('printer-panel').querySelector('h2').addEventListener('click', () => setTimeout(renderFlow));
 
+// Tela estreita: o painel pode sair para a vista 3D ocupar a tela toda (fica guardado no navegador)
+function setPanelOff(off) {
+  document.body.classList.toggle('panel-off', off);
+  $('btn-panel').setAttribute('aria-expanded', !off);
+  $('btn-panel-lbl').textContent = off ? 'Painel' : 'Só 3D';
+  localStorage.setItem('parte3d.panelOff', off ? '1' : '');
+}
+$('btn-panel').addEventListener('click', () => setPanelOff(!document.body.classList.contains('panel-off')));
+setPanelOff(localStorage.getItem('parte3d.panelOff') === '1');
+
 /** Cartão de boas-vindas na vista 3D enquanto a cena está vazia. */
 function renderWelcome() {
   $('welcome').hidden = state.parts.length > 0;
@@ -420,6 +430,18 @@ const density = () => +$('material').value || 1.24;
 const fmtG = (g) => g.toLocaleString('pt-BR', { maximumFractionDigits: g < 10 ? 1 : 0 });
 const fmtCm3 = (mm3) => (mm3 / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
+/** Pino solto (de corte ou da divisão por cor): pela marca ou, em peças antigas, pelo nome "….pino N". */
+const isLoosePin = (p) => p.pin || / pino \d+$|\.pino \d+$/.test(p.name);
+/** Nome da peça de origem: "Exemplo.cor 1" e "Exemplo.pino 1" vêm de "Exemplo". */
+const baseOf = (p) => p.name.replace(/\.[^.]*$/, '');
+
+/** Pinos soltos visíveis e não selecionados que pertencem às peças selecionadas (mesma peça de origem). */
+function pinsLeftOut(sel) {
+  const bases = new Set(sel.filter((p) => !isLoosePin(p)).map(baseOf));
+  const ids = new Set(sel.map((p) => p.id));
+  return state.parts.filter((p) => !ids.has(p.id) && !p.hidden && isLoosePin(p) && bases.has(baseOf(p)));
+}
+
 /** Linha de resumo: volume e peso (maciço) das selecionadas, ou de todas as visíveis. */
 function renderTotals() {
   const sel = state.parts.filter((p) => state.selected.has(p.id));
@@ -427,8 +449,12 @@ function renderTotals() {
   if (!list.length) { $('part-totals').textContent = ''; return; }
   const v = list.reduce((s, p) => s + volumeOf(p), 0);
   const mat = $('material').selectedOptions[0]?.textContent.split(' ')[0] || '';
-  $('part-totals').textContent = `${sel.length ? `${sel.length} selecionada(s)` : `${list.length} peça(s)`}: `
-    + `${fmtCm3(v)} cm³ · ${fmtG(weightOf(v, density()))} g de ${mat} (maciço)`;
+  const pins = list.filter(isLoosePin).length;
+  const out = sel.length ? pinsLeftOut(sel).length : 0;
+  $('part-totals').textContent = (sel.length ? `${sel.length} selecionada(s)` : `${list.length} peça(s)`)
+    + (pins ? (pins === list.length ? ', só pinos' : `, com ${pins} pino(s)`) : '')
+    + `: ${fmtCm3(v)} cm³ · ${fmtG(weightOf(v, density()))} g de ${mat} (maciço)`
+    + (out ? `. Fora da seleção: ${out} pino(s) destas peças.` : '');
 }
 
 function renderParts() {
@@ -1349,7 +1375,6 @@ $('btn-edges').addEventListener('click', () => {
 
 // --- Montar e soldar ----------------------------------------------------------------
 
-const isLoosePin = (p) => / pino \d+$|\.pino \d+$/.test(p.name);
 
 /** Peças de volta ao lugar de montagem. Devolve { parts (novas ou iguais), moved, missing }. */
 function assembled(parts) {
@@ -1886,11 +1911,39 @@ $('btn-add-filament').addEventListener('click', () => {
 
 // --- Exportar ---------------------------------------------------------------------
 
+/**
+ * Peças que vão no arquivo. "Só as selecionadas" leva junto os pinos soltos das peças escolhidas (senão o pino
+ * ficaria de fora sem ninguém perceber); `extraPins` diz quantos entraram assim.
+ */
 function exportList() {
-  const list = $('export-only-selected').checked ? state.parts.filter((p) => state.selected.has(p.id)) : state.parts.filter((p) => !p.hidden);
-  if (!list.length) status('Nada para exportar.', true);
-  return list;
+  let list, extraPins = 0;
+  if ($('export-only-selected').checked) {
+    const sel = state.parts.filter((p) => state.selected.has(p.id));
+    const pins = pinsLeftOut(sel);
+    extraPins = pins.length;
+    list = [...sel, ...pins];
+  } else list = state.parts.filter((p) => !p.hidden);
+  return Object.assign(list, { extraPins });
 }
+const pinsNote = (list) => (list.extraPins ? ` Inclui ${list.extraPins} pino(s) das peças selecionadas, que não estava(m) selecionado(s).` : '');
+
+/** Linha no painel Exportar dizendo o que vai no arquivo; também liga/desliga os botões. */
+function renderExportCount() {
+  const list = exportList();
+  const pins = list.filter(isLoosePin).length;
+  const only = $('export-only-selected').checked;
+  const hidden = only ? 0 : state.parts.filter((p) => p.hidden).length;
+  $('export-count').textContent = !state.parts.length ? 'Abra um arquivo ou o exemplo para exportar.'
+    : !list.length ? 'Nenhuma peça selecionada: selecione na lista ou desmarque "Só as peças selecionadas".'
+    : `Vai no arquivo: ${list.length - pins} peça(s)` + (pins ? ` + ${pins} pino(s)` : '')
+      + (list.extraPins ? ` (${list.extraPins} pino(s) entra(m) junto com as peças selecionadas)` : '')
+      + (hidden ? `; ${hidden} peça(s) escondida(s) fica(m) de fora` : '') + '.';
+  for (const id of ['btn-export-3mf', 'btn-export-stl']) {
+    $(id).disabled = !list.length;
+    $(id).title = !state.parts.length ? 'Abra um arquivo primeiro' : !list.length ? 'Nenhuma peça para exportar' : '';
+  }
+}
+$('export-only-selected').addEventListener('change', renderExportCount);
 $('btn-export-3mf').addEventListener('click', () => {
   const list = exportList();
   if (!list.length) return;
@@ -1903,17 +1956,17 @@ $('btn-export-3mf').addEventListener('click', () => {
       });
       status(`3MF do Bambu/Orca gerado com ${list.length} peça(s) em ${r.plates} mesa(s)`
         + (r.kept ? ' (as mesas da cena)' : ' (distribuídas de novo: havia peça fora das mesas)')
-        + (r.painted ? `; ${r.painted.toLocaleString('pt-BR')} triângulo(s) com pintura.` : '.'));
+        + (r.painted ? `; ${r.painted.toLocaleString('pt-BR')} triângulo(s) com pintura.` : '.') + pinsNote(list));
     });
   }
   const plates = export3MF(list, state.filaments, printer.bed.map((v) => v - (printer.margin ?? 5) * 2), state.name);
-  status(`3MF gerado com ${list.length} peça(s)${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.`);
+  status(`3MF gerado com ${list.length} peça(s)${plates > 1 ? `, distribuídas em ${plates} mesas lado a lado` : ''}.` + pinsNote(list));
 });
 $('btn-export-stl').addEventListener('click', () => {
   const list = exportList();
   if (!list.length) return;
   exportSTLZip(list, state.name);
-  status(`${list.length} STL(s) compactados em .zip.`);
+  status(`${list.length} STL(s) compactados em .zip.` + pinsNote(list));
 });
 
 // --- Desfazer / refazer ---------------------------------------------------------
@@ -1923,8 +1976,17 @@ function frameSelection() {
   viewer.frame(sel.length ? sel : state.parts.filter((p) => !p.hidden));
 }
 $('btn-frame').addEventListener('click', frameSelection);
-$('btn-undo').addEventListener('click', () => undo());
-$('btn-redo').addEventListener('click', () => redo());
+/** Desfazer/refazer avisam na barra de status (a mensagem da operação anterior não vale mais). */
+function historyStep(back) {
+  if (!(back ? undo() : redo())) return;
+  hideNotice();
+  const n = state.parts.length;
+  const more = back ? (canUndo() ? ' Ctrl+Z desfaz mais' : ' Nada mais para desfazer') : (canRedo() ? ' Ctrl+Y refaz mais' : ' Nada mais para refazer');
+  const other = back ? (canRedo() ? '; Ctrl+Y refaz.' : '.') : (canUndo() ? '; Ctrl+Z desfaz.' : '.');
+  status(`${back ? 'Desfeito' : 'Refeito'}: a cena tem ${n ? `${n} peça(s)` : 'nenhuma peça'}.` + more + other);
+}
+$('btn-undo').addEventListener('click', () => historyStep(true));
+$('btn-redo').addEventListener('click', () => historyStep(false));
 window.addEventListener('keydown', (e) => {
   if (regionPick && e.key === ' ' && !e.target.matches('input[type=number], input[type=text], select, textarea')) {
     e.preventDefault();
@@ -1933,8 +1995,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.target.matches('input, select, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-  else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); historyStep(true); }
+  else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); historyStep(false); }
   else if (e.key === 'Delete') $('btn-delete').click();
   else if (e.key === 'Escape' && ($('paint-on').checked || $('region-on').checked)) {
     $('paint-on').checked = false;
@@ -2031,6 +2093,14 @@ onChange(() => {
   $('check-report').hidden = true;
   $('btn-undo').disabled = !canUndo();
   $('btn-redo').disabled = !canRedo();
+  // Botões que não fazem sentido sem peça (ou sem seleção) ficam desligados, com o motivo na dica
+  const none = !state.parts.length;
+  $('btn-select-all').disabled = none;
+  $('btn-select-all').title = none ? 'Nenhuma peça na cena' : '';
+  $('btn-select-all').textContent = !none && state.selected.size === state.parts.length ? 'Tirar seleção' : 'Selecionar todas';
+  $('btn-delete').disabled = !state.selected.size;
+  $('btn-delete').title = none ? 'Nenhuma peça na cena' : !state.selected.size ? 'Selecione as peças que quer excluir' : 'Exclui as peças selecionadas (Delete)';
+  renderExportCount();
   const info = state.parts.filter((p) => state.selected.has(p.id));
   $('overlay-info').textContent = info.length === 1
     ? `${info[0].name}\n${bbox(info[0].positions).size.map((v) => v.toFixed(1)).join(' × ')} mm`

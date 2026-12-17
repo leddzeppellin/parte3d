@@ -23,6 +23,8 @@ export function makePart(data) {
     pins: data.pins?.length && data.home && data.positions && data.home.length === data.positions.length ? data.pins : null,
     // Grupo (número): peças do mesmo grupo são selecionadas e movidas juntas
     group: data.group ?? null,
+    // Pino solto gerado por corte ou divisão por cor (vai junto na exportação das peças dele)
+    pin: !!data.pin,
     hidden: false,
   };
 }
