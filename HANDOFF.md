@@ -60,7 +60,7 @@
   - `@media (pointer: coarse), (max-width: 760px)`: alvos de toque de 44 px (topo, abas de mesa, botões, campos, linhas
     e ícones da lista, checkboxes de 22 px, cores dos filamentos); topo compactado, logo que encolhe e menor abaixo de 400 px para
     caber em 360 px sem rolar de lado.
-  - Celular de verdade (2026-12-17, usuário): girar com dois dedos funciona. **Falta conferir:** zoom com dois dedos e baixar o 3MF/zip.
+  - Celular de verdade (2026-12-17, usuário): girar e zoom com dois dedos e baixar o 3MF/zip funcionam.
 - **Sprint 2B "fluxo guiado e segurança do trabalho" (pedido em 2026-12-17, lançado como v0.10.0; não mexer na identidade
   nem na lógica de divisão/exportação):** muita coisa já vinha do 2A (pergunta substituir/adicionar ao abrir arquivo, aviso
   de memória com Cancelar, cena só trocada depois de o arquivo novo ser conferido). O 2B acrescenta:
@@ -380,8 +380,8 @@ A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pe
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque. Próximo:
 0. **v0.10.0 (sprints 2A e 2B) publicada:** reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
-   + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. Conferir num celular de verdade (v0.11.0):
-   zoom com dois dedos (girar já confirmado), tocar na peça, região clicada pela barra, baixar o 3MF/zip; e a prévia no WhatsApp.
+   + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
+   e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
    padrões de folga com o resultado.
    Para começar: só o gorro vermelho (cor 2-3) e a faixa branca dele (cor 4-11) da tigela multicor, na AD5X.
@@ -411,6 +411,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário no celular: zoom com dois dedos e download do 3MF/zip funcionam na v0.11.0.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário num celular de verdade: girar com dois dedos funciona na v0.11.0.
 - 2026-12-17 · PC Usuario-PC (Windows) · Corrige barra de cima mais larga que a tela no Chrome do Linux (CI): logo encolhe e fica menor até 400 px. 89 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint de celular e v0.11.0: barra de botões para região e curva (sem depender de teclado), painel aberto rola até aparecer, painel travado durante o processamento, alvos de toque de 44 px, topo cabe em 360 px. 89 testes.
