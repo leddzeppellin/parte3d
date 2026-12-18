@@ -6,6 +6,7 @@ import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
+import { smoothTrace, isClosedTrace, traceNormal } from './contour.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -201,7 +202,7 @@ function pointInPolys(x, y, polys) {
  * dentro do material dos dois lados do corte. Em superfícies curvas, um furo que está
  * dentro da seção ainda pode "vazar" pela lateral acima ou abaixo do corte.
  */
-function connectorPoints(man, fr, offset, conn) {
+function connectorPoints(man, fr, offset, conn, section = null) {
   const r = circumR(conn.shape, conn.diameter / 2 + conn.tolerance);
   const skin = Math.min(conn.wall, 1);
   const testR = r + skin;
@@ -213,7 +214,7 @@ function connectorPoints(man, fr, offset, conn) {
   const embedded = (p) => pinFits(man, fr, p, conn);
   const pts = [];
   const all2d = [];
-  for (const island of sectionIslands(man, fr, offset, r + conn.wall)) {
+  for (const island of sectionIslands(man, fr, offset, r + conn.wall, section)) {
     const { cands, cx, cy, w, h, bigEnough, sectionArea } = island;
     cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
     // Automático: 1 pino (2 em ilhas grandes). Por área: 1 pino a cada `perArea` cm² da face, até 9.
@@ -253,10 +254,13 @@ function pinFits(man, fr, p, conn) {
 }
 
 /** Ilhas da seção de corte já recuadas, com pontos candidatos para pinos. */
-function sectionIslands(man, fr, offset, inset) {
-  const local = man.transform(toFrameMatrix(fr));
-  const section = track(local.slice(offset));
-  free(local); // cópia da malha inteira: com milhões de triângulos, guardar até o fim estoura a memória
+function sectionIslands(man, fr, offset, inset, given = null) {
+  let section = given;
+  if (!section) {
+    const local = man.transform(toFrameMatrix(fr));
+    section = track(local.slice(offset));
+    free(local); // cópia da malha inteira: com milhões de triângulos, guardar até o fim estoura a memória
+  }
   const shrunk = track(section.offset(-inset, 'Round'));
   if (shrunk.isEmpty()) return [];
   const out = [];
@@ -345,6 +349,32 @@ function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
 }
 
 /**
+ * Põe os pinos nos pontos `pts` (raios `radii`), com eixo na normal fr.n: furos nos dois lados e pino solto em
+ * `pins`, ou pino fixo saindo de `pos` (o lado para onde fr.n aponta) para dentro de `neg`. Devolve { pos, neg }.
+ */
+function applyConnectors(pos, neg, fr, pts, radii, conn, pins) {
+  const tol = conn.tolerance;
+  const shape = conn.shape || 'cyl';
+  const half = conn.length / 2;
+  // A pirâmide dupla solta não imprime em pé sem suporte: com ela, o pino é sempre fixo
+  const fixed = conn.mode === 'fixed' || shape === 'pyr';
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], r = radii[i];
+    if (fixed) {
+      // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
+      pos = track(pos.add(halfAlong(fr, p, shape, r, half, -1, 0.4)));
+      neg = track(neg.subtract(halfAlong(fr, p, shape, r + tol, half + tol * 2, -1, 0.1)));
+    } else {
+      const hole = connectorAlong(fr, p, shape, r + tol, half + tol * 2);
+      pos = track(pos.subtract(hole));
+      neg = track(neg.subtract(hole));
+      pins.push(halfConnector(shape, r, conn.length));
+    }
+  }
+  return { pos, neg };
+}
+
+/**
  * Corta `man` no plano n·x = offset. Devolve { pos, neg, pins } em que pos fica
  * do lado para onde a normal aponta.
  */
@@ -374,24 +404,7 @@ function splitPlane(man, normal, offset, conn, label) {
       radii = pts.map(() => conn.diameter / 2);
     }
     placed = pts.length;
-    const tol = conn.tolerance;
-    const shape = conn.shape || 'cyl';
-    const half = conn.length / 2;
-    // A pirâmide dupla solta não imprime em pé sem suporte: com ela, o pino é sempre fixo
-    const fixed = conn.mode === 'fixed' || shape === 'pyr';
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i], r = radii[i];
-      if (fixed) {
-        // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
-        pos = track(pos.add(halfAlong(fr, p, shape, r, half, -1, 0.4)));
-        neg = track(neg.subtract(halfAlong(fr, p, shape, r + tol, half + tol * 2, -1, 0.1)));
-      } else {
-        const hole = connectorAlong(fr, p, shape, r + tol, half + tol * 2);
-        pos = track(pos.subtract(hole));
-        neg = track(neg.subtract(hole));
-        pins.push(halfConnector(shape, r, conn.length));
-      }
-    }
+    ({ pos, neg } = applyConnectors(pos, neg, fr, pts, radii, conn, pins));
   }
   if (conn?.labels && label && both) {
     const st = { pos, neg };
@@ -447,6 +460,16 @@ function keepPaint(out, part) {
   if (!part.paint) return null;
   const owner = new Int32Array(out.indices.length / 3);
   return unionPaint(out.positions, out.indices, owner, [{ paint: part.paint, filament: part.filament || 1 }]);
+}
+
+/** Como keepPaint, mas um pedaço que ficou de uma cor só sai sem pintura e com o filamento dessa cor. */
+function paintOrFilament(out, part) {
+  if (!part.paint) return { paint: null };
+  const owner = new Int32Array(out.indices.length / 3);
+  const p = unionPaint(out.positions, out.indices, owner, [{ paint: part.paint, filament: part.filament || 1 }], true);
+  if (!p) return { paint: null };
+  const used = new Set(p.fil);
+  return used.size > 1 ? { paint: p } : { paint: null, filament: p.fil[0] };
 }
 
 // --- Esboço e voxels ----------------------------------------------------------------
@@ -552,6 +575,98 @@ const OPS = {
     out.push(...pinParts(pins, man.boundingBox()));
     if (out.filter((o) => !o.pin).length < 2) throw new Error('O plano de corte não atravessa a peça.');
     return { parts: out, pins: placed, skipped, joints: labeled ? 1 : 0, labelMissed: conn?.labels && !labeled, pinSites: sites };
+  },
+
+  /**
+   * Corte por contorno: `trace` = pontos [x, y, z] desenhados sobre a superfície da peça (no sistema da peça), numa
+   * volta fechada; `normals` (opcional) = normal da superfície em cada ponto, para saber de que lado fica a
+   * protuberância. O traço, no plano médio dele, vira uma coluna que começa no ponto mais baixo do traço e sai
+   * para o lado da protuberância: a tampa do corte é plana e o corte atravessa a parede inteira (peça oca também).
+   * O resto é o maior pedaço da peça fora da coluna; o recorte é todo o restante (inclusive o que se curva para
+   * fora da coluna). `conn.enabled` põe pinos na tampa, com a folga `conn.tolerance`.
+   */
+  contourCut({ part, trace, normals, conn }, progress) {
+    if (!trace || !isClosedTrace(trace)) {
+      throw new Error('O contorno está aberto: continue o traço até voltar perto do começo (o ponto inicial acende) para fechar a volta.');
+    }
+    progress?.(0.05, 'conferindo a peça');
+    const whole = toManifold(part);
+    const total = whole.volume();
+    const box = whole.boundingBox();
+    const diag = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
+    const pts = smoothTrace(trace, 2, Math.max(0.05, diag / 2000));
+    const n0 = traceNormal(pts);
+    if (!n0) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
+    // Folga para fora do traço: a parede da coluna fica logo além da superfície (sem lascas finas no resto)
+    const grow = Math.max(0.05, Math.min(0.3, diag / 1500));
+    const build = (n) => {
+      const fr = basis(n);
+      let poly = pts.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
+      if (area2(poly) < 0) poly = poly.slice().reverse();
+      const low = Math.min(...pts.map((p) => dot(p, n)));
+      let section = track(new M.CrossSection([poly], 'Positive'));
+      if (section.isEmpty() || section.area() < 1e-3) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
+      section = track(section.offset(grow, 'Round'));
+      const o = [n[0] * low, n[1] * low, n[2] * low];
+      const column = track(track(section.extrude(diag * 2 + 10)).transform(frameMatrix(fr, o)));
+      // Uma booleana só: o que fica dentro da coluna e o que fica fora (subtrair o resto da peça inteira depois
+      // custaria uma booleana entre duas malhas grandes: dezenas de segundos em milhões de triângulos)
+      const [inside, outside] = whole.split(column);
+      track(inside); track(outside);
+      const comps = outside.decompose().map(track);
+      if (!comps.length) return null;
+      let rest = comps[0];
+      for (const c of comps) if (c.volume() > rest.volume()) rest = c;
+      // O que se curva para fora da coluna (e não é o resto) vai junto com o recorte
+      const extra = comps.filter((c) => c !== rest && c.volume() > 1e-6);
+      const cut = extra.length ? track(M.Manifold.union([inside, ...extra])) : inside;
+      const nPieces = cut.decompose().map(track).filter((c) => c.volume() > 1e-6).length;
+      return { n, fr, low, section, rest, cut, vCut: cut.volume(), pieces: nPieces };
+    };
+    // Lado da protuberância: para onde aponta, em média, a superfície ao longo do traço; na dúvida, o lado que
+    // recorta menos (a protuberância é a parte menor)
+    progress?.(0.25, 'cortando ao longo do contorno');
+    let side = 0;
+    if (normals?.length === trace.length) {
+      const s = normals.reduce((acc, m) => acc + dot(m, n0), 0) / normals.length;
+      if (Math.abs(s) > 0.15) side = Math.sign(s);
+    }
+    let best;
+    if (side) best = build(side > 0 ? n0 : n0.map((v) => -v));
+    else {
+      const up = build(n0), down = build(n0.map((v) => -v));
+      const ok = [up, down].filter((r) => r && r.vCut > 1e-3 && r.vCut < total * 0.999);
+      best = ok.sort((a, b) => a.vCut - b.vCut)[0] || up;
+    }
+    if (!best || best.vCut <= Math.max(1e-3, total * 1e-6) || best.rest.volume() <= 1e-3) {
+      throw new Error('O contorno não separa a peça em duas: trace em volta de uma parte que sai da peça (como um chifre ou uma alça), dando a volta completa.');
+    }
+    const { n, fr, low, section } = best;
+    let pos = best.cut, neg = best.rest;
+    // Pinos na tampa plana (eixo na normal); "pos" é o recorte, para onde a normal aponta
+    const pins = [];
+    let placed = 0;
+    if (conn?.enabled) {
+      progress?.(0.6, 'pondo os pinos de encaixe');
+      const at = connectorPoints(whole, fr, low, conn, section);
+      placed = at.length;
+      ({ pos, neg } = applyConnectors(pos, neg, fr, at, at.map(() => conn.diameter / 2), conn, pins));
+    }
+    progress?.(0.85, 'guardando a pintura');
+    const outCut = fromManifold(pos), outRest = fromManifold(neg);
+    const pc = paintOrFilament(outCut, part), pr = paintOrFilament(outRest, part);
+    return {
+      parts: [
+        { ...outCut, ...pc, suffix: 'recorte' },
+        { ...outRest, ...pr, suffix: 'resto' },
+        ...pinParts(pins, box),
+      ],
+      pins: placed,
+      pieces: best.pieces,
+      normal: n,
+      // Onde ficaram os pinos (como no corte por plano), para avisar se um corte novo atravessar um deles
+      pinSites: [],
+    };
   },
 
   /**

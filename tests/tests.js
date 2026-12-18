@@ -9,6 +9,7 @@ import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/lo
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
+import { smoothTrace, isClosedTrace, traceNormal } from '../src/geo/contour.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
@@ -1692,11 +1693,160 @@ test('celular: região e curva com botões na vista, painel que aparece ao abrir
   }
 });
 
+// --- Corte por contorno -------------------------------------------------------------------
+const towerRing = (z, k = 64) => {
+  // Torre do exemplo: cone de raio 14 (z = 25) a 10 (z = 75), centrado em x = -55; 40 lados
+  const r = 14 - 4 * (z - 25) / 50;
+  return Array.from({ length: k }, (_, i) => [-55 + r * Math.cos((i / k) * 2 * Math.PI), r * Math.sin((i / k) * 2 * Math.PI), z]);
+};
+const CONN = { enabled: true, mode: 'loose', diameter: 5, length: 10, tolerance: 0.15, wall: 2, shape: 'cyl', perArea: 0, labels: false };
+const cylMesh = (r, z0, z1, segs = 48) => {
+  const pos = [0, 0, z0, 0, 0, z1];
+  for (let j = 0; j < segs; j++) { const a = (2 * Math.PI * j) / segs; pos.push(r * Math.cos(a), r * Math.sin(a), z0, r * Math.cos(a), r * Math.sin(a), z1); }
+  const idx = [];
+  for (let j = 0; j < segs; j++) {
+    const a0 = 2 + j * 2, a1 = 2 + ((j + 1) % segs) * 2;
+    idx.push(0, a1, a0, 1, a0 + 1, a1 + 1, a0, a1, a1 + 1, a0, a1 + 1, a0 + 1);
+  }
+  return { positions: new Float32Array(pos), indices: new Uint32Array(idx), paint: null };
+};
+
+test('contorno: traço só aceita volta fechada; normal do traço aponta para quem vê girar anti-horário', () => {
+  const ring = towerRing(40);
+  assert(isClosedTrace(ring), 'volta fechada recusada');
+  assert(!isClosedTrace(ring.slice(0, 30)), 'meia volta aceita');
+  const n = traceNormal(ring);
+  assert(near(n[2], 1, 1e-6), 'normal ' + n);
+  const s = smoothTrace(ring, 2, 0.3);
+  assert(s.length > 50 && s.every((p) => near(p[2], 40, 1e-6)), 'suavizar tira a linha do lugar');
+});
+
+test('contorno: volta em torno da torre do exemplo separa recorte e resto, fechados, com tampa plana', async () => {
+  const ex = await run('example');
+  const r = await run('contourCut', { part: ex, trace: towerRing(40), conn: { enabled: false } });
+  assert(r.parts.length === 2 && r.pieces === 1, 'peças: ' + r.parts.map((p) => p.suffix) + ' / ' + r.pieces);
+  const [cut, rest] = r.parts;
+  assert(cut.suffix === 'recorte' && rest.suffix === 'resto', 'nomes ' + r.parts.map((p) => p.suffix));
+  const vc = await vol(cut), vr = await vol(rest), vt = await vol(ex);
+  // Tronco de cone de z = 40 a 75 (raios 12,8 → 10), lados do polígono de 40
+  const want = Math.PI * 35 / 3 * (12.8 ** 2 + 12.8 * 10 + 100) * (20 * Math.sin(Math.PI / 20) / Math.PI);
+  assert(Math.abs(vc - want) / want < 0.02, `recorte ${vc.toFixed(0)} mm³, esperado ~${want.toFixed(0)}`);
+  assert(Math.abs(vc + vr - vt) / vt < 0.001, `soma ${(vc + vr).toFixed(0)} vs ${vt.toFixed(0)}`);
+  const b = bbox(cut.positions);
+  assert(near(b.min[2], 40, 0.05) && b.max[2] > 74.9, 'tampa plana na altura do traço: ' + b.min[2]);
+  assert(!cut.paint && cut.filament === 3, 'a torre azul vira uma peça azul: ' + cut.filament);
+  assert(rest.paint && new Set(rest.paint.fil).has(2), 'o resto mantém a pintura');
+});
+
+test('contorno: peça oca (casca de 4 mm) com chifre: separa o chifre inteiro, as duas peças fechadas, sem vazar pela parede interna', async () => {
+  const outer = uvSphere(40, 48, 96), inner = uvSphere(36, 48, 96);
+  const no = outer.positions.length / 3;
+  const ii = inner.indices.slice();
+  for (let t = 0; t < ii.length; t += 3) [ii[t + 1], ii[t + 2]] = [ii[t + 2], ii[t + 1]];
+  const shell = {
+    positions: new Float32Array([...outer.positions, ...inner.positions]),
+    indices: new Uint32Array([...outer.indices, ...Array.from(ii, (v) => v + no)]),
+    paint: null,
+  };
+  const helm = await run('union', { parts: [shell, cylMesh(8, 37, 62)] });
+  const z0 = Math.sqrt(40 ** 2 - 8.05 ** 2);
+  const trace = Array.from({ length: 72 }, (_, i) => { const a = (i / 72) * 2 * Math.PI; return [8.05 * Math.cos(a), 8.05 * Math.sin(a), z0]; });
+  const normals = trace.map((p) => p.map((v) => v / 40));
+  const r = await run('contourCut', { part: helm, trace, normals, conn: CONN });
+  const [cut, rest] = r.parts;
+  const vc = await vol(cut), vr = await vol(rest), vt = await vol(helm);
+  const horn = Math.PI * 64 * (62 - z0) * (24 * Math.sin(Math.PI / 24) / Math.PI);
+  assert(Math.abs(vc - horn) / horn < 0.03, `chifre ${vc.toFixed(0)} mm³, esperado ~${horn.toFixed(0)}`);
+  assert(Math.abs(vc + vr - vt) / vt < 0.001, `soma ${(vc + vr).toFixed(0)} vs ${vt.toFixed(0)}`);
+  assert(bbox(cut.positions).min[2] > z0 - 0.05, 'o recorte desceu para dentro da casca: ' + bbox(cut.positions).min[2]);
+  assert(r.pieces === 1 && bbox(rest.positions).min[2] < -39, 'o resto continua sendo a casca inteira');
+  // Parede fina demais para o pino de 5 mm: nenhum pino, e nada quebra
+  assert(r.pins === 0 || r.parts.filter((p) => p.pin).length === r.pins, 'pinos ' + r.pins);
+});
+
+test('contorno: com pinos, furos nas duas faces da tampa e pino solto; sem pinos, faces lisas; aberto é recusado', async () => {
+  const ex = await run('example');
+  const r = await run('contourCut', { part: ex, trace: towerRing(40), conn: CONN });
+  const pins = r.parts.filter((p) => p.pin);
+  assert(r.pins >= 1 && pins.length === r.pins, 'pinos: ' + r.pins);
+  const plain = await run('contourCut', { part: ex, trace: towerRing(40), conn: { enabled: false } });
+  const [c1, r1] = r.parts, [c0, r0] = plain.parts;
+  const hole = Math.PI * 2.65 ** 2 * 5 * r.pins;
+  assert(await vol(c0) - await vol(c1) > hole * 0.8 && await vol(r0) - await vol(r1) > hole * 0.8, 'furo nos dois lados');
+  let msg = '';
+  try { await run('contourCut', { part: ex, trace: towerRing(40).slice(0, 30), conn: { enabled: false } }); } catch (e) { msg = e.message; }
+  assert(/aberto/.test(msg), 'mensagem: ' + msg);
+});
+
+test('app: corte por contorno traçado na tela, girando a vista no meio; Esc cancela e Desfazer volta', async () => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=contorno';
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 100)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'));
+    const $ = (id) => win.document.getElementById(id);
+    const { state: S, viewer: V } = win.__parte3d;
+    $('btn-example').click();
+    await wait(() => S.parts.length === 1 && $('busy').hidden);
+    win.document.querySelector('#part-list li').click();
+    win.document.querySelector('.tool-tile[data-panel=contour]').click();
+    $('contour-pins').checked = true;
+    $('btn-contour').click();
+    assert(!$('mode-bar').hidden && $('mode-bar').dataset.mode === 'contour' && /Girar sem perder o traço/.test($('contour-how').textContent), 'modo contorno');
+    const el = V.renderer.domElement, part = S.parts[0];
+    const fire = (type, xy, buttons = 1) => el.dispatchEvent(new win.PointerEvent(type, { clientX: xy[0], clientY: xy[1], button: 0, buttons, pointerId: 1, bubbles: true }));
+    const K = 120, z = 45, r = 14 - 4 * (z - 25) / 50;
+    const ring = Array.from({ length: K }, (_, i) => { const a = (i / K) * 2 * Math.PI; return { p: [-55 + r * Math.cos(a), r * Math.sin(a), z], n: [Math.cos(a), Math.sin(a)] }; });
+    const visible = (q) => { const c = V.camera.position; return (c.x - q.p[0]) * q.n[0] + (c.y - q.p[1]) * q.n[1] > 0; };
+    const i0 = ring.findIndex((q, i) => visible(q) && !visible(ring[(i - 1 + K) % K]));
+    let i = i0;
+    fire('pointerdown', V.screenOf(part.id, ring[i].p));
+    while (visible(ring[(i + 1) % K])) { i = (i + 1) % K; fire('pointermove', V.screenOf(part.id, ring[i].p)); }
+    fire('pointerup', V.screenOf(part.id, ring[i].p), 0);
+    assert(/1 trecho/.test($('mode-text').textContent) && $('mode-ok').disabled, 'meia volta não pode fechar');
+    // Gira a vista 180° (como arrastar fora da peça) e continua de onde parou
+    const t = V.controls.target, cp = V.camera.position;
+    cp.set(2 * t.x - cp.x, 2 * t.y - cp.y, cp.z);
+    V.controls.update();
+    await new Promise((res) => setTimeout(res, 120));
+    fire('pointerdown', V.screenOf(part.id, ring[i].p));
+    while (i !== i0 && visible(ring[(i + 1) % K])) { i = (i + 1) % K; fire('pointermove', V.screenOf(part.id, ring[i].p)); }
+    fire('pointermove', V.screenOf(part.id, ring[i0].p));
+    fire('pointerup', V.screenOf(part.id, ring[i0].p), 0);
+    // Soltar perto do começo fecha e corta (ou o botão "Fechar e cortar")
+    const diag = () => `${$('mode-text').textContent} / ok ${$('mode-ok').disabled ? 'desligado' : 'ligado'} / ${$('status').textContent}`;
+    if (!$('mode-bar').hidden && !$('mode-ok').disabled) $('mode-ok').click();
+    await wait(() => (S.parts.length === 3 && $('busy').hidden) || (!$('mode-bar').hidden && $('mode-ok').disabled), 60000);
+    assert(S.parts.length === 3, 'não cortou: ' + diag());
+    const names = S.parts.map((p) => p.name).join();
+    assert(/Exemplo\.recorte/.test(names) && /Exemplo\.resto/.test(names) && S.parts.some((p) => p.pin), 'peças: ' + names);
+    assert(S.parts.find((p) => p.name === 'Exemplo.recorte').filament === 3, 'recorte azul');
+    assert(/Cortado pelo contorno/.test($('status').textContent) && /pino/.test($('status').textContent), $('status').textContent);
+    // Desfazer volta a peça inteira
+    $('btn-undo').click();
+    assert(S.parts.length === 1 && S.parts[0].name === 'Exemplo', 'desfazer o corte');
+    // Esc cancela um traço em andamento sem mexer na peça
+    win.document.querySelector('#part-list li').click();
+    $('btn-contour').click();
+    const a = V.screenOf(S.parts[0].id, ring[i0].p);
+    fire('pointerdown', a); fire('pointermove', [a[0] + 15, a[1]]); fire('pointerup', [a[0] + 15, a[1]], 0);
+    win.document.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert($('mode-bar').hidden && !V.traceGroup && S.parts.length === 1 && /cancelado/.test($('status').textContent), 'Esc');
+  } finally {
+    frame.remove();
+  }
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');
 const results = [];
+const only = new URLSearchParams(location.search).get('so');
 for (const t of tests) {
+  if (only && !t.name.includes(only)) continue;
   const div = document.createElement('div');
   try {
     await t.fn();

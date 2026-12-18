@@ -56,6 +56,22 @@ let lastRestart = 0;
 
 start();
 
+/**
+ * Cancela o que o worker está fazendo: as chamadas pendentes falham com um erro marcado `cancelled` (não é falta de
+ * memória) e um worker novo começa. Nada da cena muda, porque as operações só trocam peças depois de terminar.
+ */
+export function cancelAll() {
+  for (const p of pending.values()) {
+    const err = new Error('Cancelado.');
+    err.cancelled = true;
+    p.reject(err);
+  }
+  pending.clear();
+  try { worker?.terminate(); } catch { /* já encerrado */ }
+  worker = null;
+  start();
+}
+
 /** Só os campos de geometria de uma peça (o resto não precisa ir para o worker). */
 export const geom = (part) => ({ positions: part.positions, indices: part.indices, paint: part.paint });
 

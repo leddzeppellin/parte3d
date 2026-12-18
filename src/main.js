@@ -4,7 +4,8 @@ import { PRINTERS, loadPrinterChoice, savePrinterChoice } from './printers.js';
 import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart, ensureFilaments, selectedParts, PALETTE, pickWithGroup, groupParts } from './state.js';
 import { loadFile, memoryHint, explainImportError } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
-import { run, geom } from './geo/client.js';
+import { run, geom, cancelAll } from './geo/client.js';
+import { isClosedTrace, traceGap } from './geo/contour.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
@@ -12,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -77,8 +78,10 @@ function ask({ title, text, buttons }) {
   });
 }
 
-async function busy(text, fn) {
+async function busy(text, fn, { cancel = false } = {}) {
   $('busy').hidden = false;
+  // Cancelar (operações longas que só trocam a cena no fim): encerra o worker; nada muda
+  $('busy-cancel').hidden = !cancel;
   $('busy-text').textContent = text;
   // Enquanto processa, o painel não responde (no celular o aguarde cobre só a vista: dava para tocar Dividir duas vezes)
   const side = document.querySelector('.sidebar');
@@ -102,15 +105,19 @@ async function busy(text, fn) {
   try {
     return await fn(onProgress);
   } catch (err) {
+    if (err?.cancelled) { status('Cancelado: nada mudou.'); return undefined; }
     console.error(err);
     status(err.message || String(err), true);
     return undefined;
   } finally {
     clearInterval(tick);
+    $('busy-cancel').hidden = true;
     side.inert = wasInert;
     $('busy').hidden = true;
   }
 }
+
+$('busy-cancel').addEventListener('click', () => cancelAll());
 
 // --- Painéis recolhíveis --------------------------------------------------------
 
@@ -133,11 +140,12 @@ const TOOL_ICONS = {
   sketch: '<path d="M3 21l1.5-5L16 4.5 19.5 8 8 19.5z"/><path d="M14 6.5 17.5 10"/>',
   mesh: '<path d="M12 3 21 20H3z"/><path d="M7.5 11.5h9M12 20 7.5 11.5M12 20l4.5-8.5"/>',
   filaments: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v6M5 17l4-3M19 17l-4-3"/>',
+  contour: '<path d="M7 20c-2-3-1-7 2-9s4-6 3-8"/><ellipse cx="12" cy="15" rx="7" ry="3" stroke-dasharray="2.5 2"/><path d="M12 3c2 2 3 5 2 8"/>',
   export: '<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
 };
 // Ordem dos blocos: o caminho principal (Dividir cor → Exportar) primeiro, depois do uso mais comum para o menos comum.
 // As secundárias ficam atrás de "Mais" (continuam lá, só não disputam a atenção de quem chega).
-const TOOL_ORDER = ['colors', 'export', 'fit', 'cut', 'pins', 'paint', 'filaments', 'size', 'assemble'];
+const TOOL_ORDER = ['colors', 'export', 'fit', 'cut', 'contour', 'pins', 'paint', 'filaments', 'size', 'assemble'];
 const TOOL_MAIN = new Set(['colors', 'export']);
 const TOOL_MORE = ['stamp', 'sketch', 'mesh'];
 let toolsMore = false;
@@ -145,6 +153,7 @@ const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel
 
 /** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
 function openTool(id) {
+  if (contour && id !== 'contour') stopContour('Contorno cancelado.');
   for (const [k, p] of toolPanels) {
     const want = k === id;
     // Abrir/fechar pelo título, para os efeitos de cada painel (pré-visualização do corte, modo pintura...) rodarem
@@ -1298,6 +1307,7 @@ $('btn-cut').addEventListener('click', () => {
 
 // { partId, dir (direção do olhar), center, size, pts (3D no plano da tela), closed, drawing }
 let curve = null;
+let contour = null; // corte por contorno em andamento: { part, strokes: [[{ p, n }]], hot, away, ignore, step }
 let regionPick = null; // região a separar (Dividir cor, região clicada): { part, region: Uint32Array, fil }
 let curveDown = null; // posição na tela do último ponto posto ao arrastar
 
@@ -1311,10 +1321,22 @@ function renderModeBar() {
   if (curve?.drawing) {
     bar.dataset.mode = 'curve';
     $('mode-text').textContent = `${pl(curve.pts.length, 'ponto', 'pontos')}`;
+    $('mode-undo').textContent = 'Apagar ponto';
     $('mode-ok').textContent = 'Terminar';
     $('mode-ok').disabled = curve.pts.length < (curve.purpose === 'sketch' ? 3 : 2);
     $('mode-undo').hidden = false;
     $('mode-undo').disabled = !curve.pts.length;
+    $('mode-cancel').textContent = 'Cancelar';
+    bar.hidden = false;
+  } else if (contour) {
+    bar.dataset.mode = 'contour';
+    const all = contourPoints();
+    $('mode-text').textContent = contour.strokes.length ? pl(contour.strokes.length, 'trecho', 'trechos') : 'Trace sobre a peça';
+    $('mode-ok').textContent = 'Fechar e cortar';
+    $('mode-ok').disabled = !isClosedTrace(all.map((q) => q.p));
+    $('mode-undo').hidden = false;
+    $('mode-undo').textContent = 'Desfazer trecho';
+    $('mode-undo').disabled = !contour.strokes.length;
     $('mode-cancel').textContent = 'Cancelar';
     bar.hidden = false;
   } else if ($('region-on').checked) {
@@ -1328,12 +1350,18 @@ function renderModeBar() {
   } else bar.hidden = true;
 }
 $('mode-ok').addEventListener('click', () => {
-  if ($('mode-bar').dataset.mode === 'curve') stopCurveDrawing(true);
+  const mode = $('mode-bar').dataset.mode;
+  if (mode === 'curve') stopCurveDrawing(true);
+  else if (mode === 'contour') finishContour();
   else confirmRegion();
 });
-$('mode-undo').addEventListener('click', () => { if (curve?.drawing) { curve.pts.pop(); showCurve(); } });
+$('mode-undo').addEventListener('click', () => {
+  if (contour) { undoContourStroke(); return; }
+  if (curve?.drawing) { curve.pts.pop(); showCurve(); }
+});
 $('mode-cancel').addEventListener('click', () => {
   if ($('mode-bar').dataset.mode === 'curve') { stopCurveDrawing(false); status('Curva cancelada.'); return; }
+  if (contour) { stopContour('Contorno cancelado: a peça não mudou.'); return; }
   $('region-on').checked = false;
   updatePaintMode();
   status('Escolha de região encerrada.');
@@ -1901,7 +1929,8 @@ const PAINT_HINTS = {
 function updatePaintMode() {
   const on = $('paint-on').checked;
   // O mouse sobre a peça serve a um modo por vez: pintar ou escolher região para dividir
-  const handler = on ? onPaint : $('region-on').checked ? onRegion : null;
+  if ((on || $('region-on').checked) && contour) stopContour();
+  const handler = on ? onPaint : $('region-on').checked ? onRegion : contour ? onContour : null;
   viewer.setPaintMode(handler, on && paintTool === 'brush' ? brushRadius() : 0);
   if (!$('region-on').checked) clearRegion();
   document.querySelectorAll('#paint-panel [data-for]').forEach((el) => { el.hidden = el.dataset.for !== paintTool; });
@@ -2062,6 +2091,134 @@ function makeNote({ small = 0, tight = 0 }) {
 function pinNote(pins, notFlat) {
   if (!$('color-pins').checked) return ' Sem pinos de encaixe (opção desmarcada): as peças vão coladas.';
   return ` ${pins ? pl(pins, 'pino', 'pinos') : 'Nenhum pino'} entre as peças.` + (notFlat ? ` ${pl(notFlat, 'junção ficou', 'junções ficaram')} sem lugar para pino (curva ou fina demais).` : '');
+}
+
+// --- Corte por contorno -------------------------------------------------------------
+// Traço sobre a superfície (raio na peça a cada movimento), em trechos: soltar pausa, o próximo trecho continua
+// de onde parou. Girar a vista sem perder o traço: arrastar fora da peça, botão direito ou Espaço segurado.
+// Perto do começo o ponto inicial acende; soltar ali fecha e corta (no worker, ver OPS.contourCut).
+
+const contourPoints = () => (contour ? contour.strokes.flat() : []);
+
+// "Criar pinos de encaixe": a mesma escolha (e o mesmo lugar guardado) do Dividir cor
+$('contour-pins').checked = $('color-pins').checked;
+$('contour-pins').addEventListener('change', (e) => {
+  $('color-pins').checked = e.target.checked;
+  localStorage.setItem('parte3d.colorPins', e.target.checked ? '1' : '0');
+});
+$('color-pins').addEventListener('change', (e) => { $('contour-pins').checked = e.target.checked; });
+
+function showContour() {
+  const pts = contourPoints();
+  viewer.setTrace(pts.length ? { partId: contour.part.id, points: pts.map((q) => q.p), normals: pts.map((q) => q.n), hot: contour.hot } : null);
+  renderModeBar();
+}
+
+function stopContour(msg) {
+  if (!contour) return;
+  contour = null;
+  viewer.setTrace(null);
+  updatePaintMode();
+  renderModeBar();
+  $('btn-contour').classList.remove('active');
+  $('btn-contour').textContent = 'Traçar contorno';
+  if (msg) status(msg);
+}
+
+function undoContourStroke() {
+  if (!contour?.strokes.length) return;
+  contour.strokes.pop();
+  contour.hot = false;
+  showContour();
+  status(contour.strokes.length ? 'Último trecho desfeito.' : 'Traço apagado. Trace sobre a peça.');
+}
+
+/** O traço chegou perto do começo (na tela e de verdade, não só alinhado atrás dele)? */
+function nearStart(e) {
+  const pts = contourPoints();
+  if (pts.length < 8) return false;
+  const s = viewer.screenOf(contour.part.id, pts[0].p);
+  if (!s) return false;
+  const d = Math.hypot(e.clientX - s[0], e.clientY - s[1]);
+  if (d > 48) contour.away = true;
+  return contour.away && d < 26 && isClosedTrace(pts.map((q) => q.p));
+}
+
+function onContour(phase, hit, e) {
+  if (!contour) return;
+  if (phase === 'start') {
+    contour.ignore = hit.partId !== contour.part.id;
+    if (contour.ignore) { status('O contorno é numa peça só: trace sobre a peça escolhida (ou cancele e escolha outra).', true); return; }
+    contour.strokes.push([{ p: hit.point, n: hit.normal || [0, 0, 0] }]);
+  } else if (phase === 'move') {
+    if (contour.ignore || hit.partId !== contour.part.id) return;
+    const stroke = contour.strokes[contour.strokes.length - 1];
+    const last = stroke[stroke.length - 1].p;
+    if (Math.hypot(hit.point[0] - last[0], hit.point[1] - last[1], hit.point[2] - last[2]) < contour.step) return;
+    stroke.push({ p: hit.point, n: hit.normal || [0, 0, 0] });
+  } else {
+    if (contour.ignore) { contour.ignore = false; return; }
+    if (contour.hot) { finishContour(); return; }
+    const { length } = traceGap(contourPoints().map((q) => q.p));
+    status(`Traço de ${length.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mm. Gire a vista (arraste fora da peça ou segure Espaço) e continue de onde parou; perto do começo, solte para fechar.`);
+  }
+  if (e && phase !== 'end') contour.hot = nearStart(e);
+  showContour();
+}
+
+$('btn-contour').addEventListener('click', () => {
+  if (contour) { stopContour('Contorno cancelado: a peça não mudou.'); return; }
+  const sel = selectedParts().filter((p) => !isLoosePin(p));
+  if (sel.length !== 1) return status('Selecione uma peça (só uma) para traçar o contorno nela.', true);
+  $('paint-on').checked = false;
+  $('region-on').checked = false;
+  const b = bbox(sel[0].positions).size;
+  contour = { part: sel[0], strokes: [], hot: false, away: false, ignore: false, step: Math.max(0.05, Math.hypot(...b) / 2000) };
+  $('btn-contour').classList.add('active');
+  $('btn-contour').textContent = 'Parar de traçar';
+  updatePaintMode();
+  showContour();
+  status('Arraste sobre a peça para traçar em volta da parte que quer separar. Para girar sem perder o traço: arraste fora da peça, botão direito ou Espaço.');
+});
+
+function finishContour() {
+  if (!contour) return;
+  const pts = contourPoints();
+  if (!isClosedTrace(pts.map((q) => q.p))) {
+    contour.hot = false;
+    showContour();
+    return status('O contorno ainda está aberto: continue até voltar perto do começo (o ponto inicial acende).', true);
+  }
+  const part = contour.part;
+  if (!state.parts.includes(part)) { stopContour(); return status('A peça mudou enquanto você traçava; trace de novo.', true); }
+  const trace = pts.map((q) => q.p), normals = pts.map((q) => q.n);
+  const conn = { ...connSettings(), enabled: $('contour-pins').checked, tolerance: Math.max(0, +$('contour-tol').value || 0) };
+  // Durante o corte o traço some da barra (não dá para mexer); se falhar, volta para desfazer um trecho e tentar de novo
+  const keep = contour;
+  contour = null;
+  updatePaintMode();
+  renderModeBar();
+  busy('Cortando pelo contorno', async (onProgress) => {
+    let r;
+    try {
+      r = await run('contourCut', { part: geom(part), trace, normals, conn }, onProgress);
+    } catch (err) {
+      if (state.parts.includes(part)) { contour = { ...keep, hot: false }; updatePaintMode(); showContour(); }
+      throw err;
+    }
+    viewer.setTrace(null);
+    $('btn-contour').classList.remove('active');
+    $('btn-contour').textContent = 'Traçar contorno';
+    const news = r.parts.map((x) => toPart(x, part, r.pinSites));
+    replaceParts([part], news);
+    for (const p of news) if (isLoosePin(p)) state.selected.add(p.id);
+    touch();
+    const cut = news.find((p) => p.name.endsWith('.recorte'));
+    status(`Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas.`
+      + (conn.enabled ? (r.pins ? ` ${pl(r.pins, 'pino', 'pinos')} de encaixe (folga ${conn.tolerance.toLocaleString('pt-BR')} mm).` : ' Nenhum pino coube na tampa (parede fina ou seção pequena): as peças vão coladas.') : ' Sem pinos: faces lisas, para colar.')
+      + (r.pieces > 1 ? ` Atenção: o recorte saiu em ${r.pieces} partes soltas; confira se o traço deu a volta certa.` : '')
+      + ' Ctrl+Z desfaz.');
+  }, { cancel: true });
 }
 
 // --- Dividir por cor: só a região clicada ------------------------------------------
@@ -2228,6 +2385,8 @@ function frameSelection() {
 $('btn-frame').addEventListener('click', frameSelection);
 /** Desfazer/refazer avisam na barra de status (a mensagem da operação anterior não vale mais). */
 function historyStep(back) {
+  // Traçando o contorno: Desfazer tira o último trecho (o corte em si entra no desfazer normal depois)
+  if (back && contour) { undoContourStroke(); return; }
   if (!(back ? undo() : redo())) return;
   hideNotice();
   const n = state.parts.length;
@@ -2248,6 +2407,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); historyStep(true); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); historyStep(false); }
   else if (e.key === 'Delete') $('btn-delete').click();
+  else if (e.key === 'Escape' && contour) stopContour('Contorno cancelado: a peça não mudou.');
   else if (e.key === 'Escape' && ($('paint-on').checked || $('region-on').checked)) {
     $('paint-on').checked = false;
     $('region-on').checked = false;

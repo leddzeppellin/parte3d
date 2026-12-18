@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.11.0)
+## Estado atual (v0.12.0)
 
-**Funciona e está testado** (89 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (94 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -49,6 +49,29 @@
     no arquivo; o resumo da lista avisa "Fora da seleção: N pino(s)". Desfazer/refazer (botões e atalhos, `historyStep`)
     escrevem "Desfeito/Refeito: a cena tem N peça(s)..." e fecham o aviso. Teste com o app num iframe de 375 px.
   - Sprint concluída e lançada na v0.9.0.
+- **Corte por contorno (v0.12.0, pedido do Rick em 2026-12-17, recortando o chifre do elmo do Loki):** ferramenta
+  "Contorno" na grade (painel `data-panel="contour"`).
+  - Traçar: `viewer.setPaintMode(onContour)` (mesmo mecanismo do pincel: arrastar sobre a peça desenha, fora dela gira);
+    Espaço segurado ou botão direito giram sem perder o traço (`viewer.spaceDown`). Cada soltar fecha um trecho; o
+    próximo continua de onde parou. `viewer.setTrace` desenha na cor Filamento, afastado 0,15 mm pela normal, com a parte
+    escondida apagada; o ponto inicial acende (amarelo Sol) a menos de 26 px na tela **e** com o traço fechado em 3D
+    (`isClosedTrace`: fim a no máximo 15% do comprimento do começo). Soltar aceso, ou "Fechar e cortar" na barra, corta.
+    Desfazer/Ctrl+Z tira o último trecho enquanto traça; Esc ou trocar de ferramenta cancela.
+  - Cortar (`OPS.contourCut`, `src/geo/contour.js`): **não é por faces** (numa casca oca o recorte sairia só com a pele
+    de fora). O traço suavizado vira um polígono no plano de Newell dele; esse polígono (alargado 0,05–0,3 mm, para não
+    deixar lascas no resto) é extrudado numa coluna a partir do ponto **mais baixo** do traço, para o lado da
+    protuberância (média das normais da superfície no traço; na dúvida, o lado que recorta menos). `whole.split(coluna)`:
+    o resto é o maior pedaço de fora; o recorte é o de dentro mais os pedaços de fora que não são o resto (o que se
+    curva para fora da coluna). A tampa sai plana (apoia na mesa) e o corte atravessa a parede inteira, também em peça oca.
+  - Pinos: `connectorPoints(whole, fr, low, conn, section)` dentro do polígono, `applyConnectors` (extraído de
+    `splitPlane`). A checkbox "Criar pinos de encaixe" é a mesma do Dividir cor (mesmo `localStorage`); a folga vem do
+    campo do painel (padrão 0,15 mm). Em casca fina o pino de 5 mm não cabe: o status diz que as peças vão coladas.
+  - Pedaço que ficou de uma cor só sai com o filamento dessa cor (`paintOrFilament`, `unionPaint(..., uniform)`).
+  - Desempenho (esfera de 1,96 milhão de triângulos): 5 s sem pintura, 7 s com pintura em tudo, com progresso e
+    **Cancelar** no aguarde (`cancelAll` em client.js encerra o worker; nada muda). A grade de `unionPaint` passou a usar
+    chave numérica (mais rápida para todos que a usam).
+  - **Não testado:** num elmo real e no boneco de neve real (arquivos não estão nesta máquina); testado com uma casca
+    esférica de 4 mm com chifre (`tests`), com a torre do Exemplo e traçando na tela com giro no meio.
 - **Sprint de celular (v0.11.0, 2026-12-17; sem roteiro escrito: auditoria em 375 e 360 px):**
   - barra de ações na vista (`#mode-bar`, `renderModeBar`) para os modos de tocar na peça: região do Dividir cor
     ("Separar região"/"Sair") e curva do corte/esboço ("Terminar"/"Apagar ponto"/"Cancelar"); antes só havia Espaço,
@@ -378,8 +401,9 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque. Próximo:
-0. **v0.10.0 (sprints 2A e 2B) publicada:** reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno. Próximo:
+0. **v0.12.0 publicada (Corte por contorno):** o Rick testar no elmo do Loki real (casca oca): traçar em volta da base do
+   chifre, girando no meio, e conferir as duas peças no fatiador. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
    + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
    e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
@@ -411,6 +435,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Corte por contorno e v0.12.0: traço sobre a superfície com giro no meio, corte por coluna (atravessa casca oca, tampa plana), pinos com folga configurável, Cancelar no aguarde, grade da pintura mais rápida. 94 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário no celular: zoom com dois dedos e download do 3MF/zip funcionam na v0.11.0.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário num celular de verdade: girar com dois dedos funciona na v0.11.0.
 - 2026-12-17 · PC Usuario-PC (Windows) · Corrige barra de cima mais larga que a tela no Chrome do Linux (CI): logo encolhe e fica menor até 400 px. 89 testes.

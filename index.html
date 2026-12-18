@@ -174,6 +174,17 @@
             Terminando perto do começo, a curva fecha e recorta o que está dentro dela. Este corte não põe pinos.</p>
         </div>
       </section>
+      <section class="panel tool" data-panel="contour" data-label="Contorno" hidden>
+        <h2>Corte por contorno</h2>
+        <div class="panel-body">
+          <p class="hint">Trace uma linha sobre a peça, em volta da parte que quer separar (um chifre, uma alça), até
+            voltar ao começo. O corte atravessa a parede inteira, também em peça oca, e a tampa sai plana para apoiar na mesa.</p>
+          <label class="check" title="Furos nas duas faces do corte e um pino solto (formato e tamanho do painel Pinos). A escolha é a mesma do Dividir cor e fica guardada."><input type="checkbox" id="contour-pins" checked> Criar pinos de encaixe</label>
+          <label class="inline" title="Vão entre o pino e o furo, para encaixar sem forçar. 0,15 a 0,2 mm costuma servir.">Folga do encaixe (mm) <input type="number" id="contour-tol" value="0.15" min="0" max="1" step="0.05"></label>
+          <button id="btn-contour" class="primary">Traçar contorno</button>
+          <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar e cortar. Esc cancela.</p>
+        </div>
+      </section>
       <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto" hidden>
         <h2>Texto, formas e bordas</h2>
         <div class="panel-body">
@@ -468,6 +479,7 @@
         <div id="busy-text">Processando…</div>
         <div class="progress"><div id="busy-bar"></div></div>
         <div id="busy-wait" class="busy-wait" aria-live="polite"></div>
+        <button type="button" id="busy-cancel" class="ghost" hidden>Cancelar</button>
       </div>
     </section>
   </main>

@@ -4,6 +4,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.12.0] - 2026-12-17
+### Adicionado
+- Corte por contorno: trace uma linha sobre a peça, em volta da parte que quer separar, girando a vista no meio (arraste fora da peça, botão direito ou Espaço); perto do começo o ponto inicial acende e soltar fecha e corta. O corte atravessa a parede inteira, também em peça oca, e a tampa sai plana para apoiar na mesa. Pinos de encaixe opcionais, com folga ajustável (padrão 0,15 mm). Esc cancela; Desfazer tira o último trecho ou o corte.
+- Botão "Cancelar" durante o corte por contorno: nada muda na cena.
+### Alterado
+- Levar a pintura para peças novas ficou mais rápido em modelos com milhões de triângulos.
+
 ## [0.11.0] - 2026-12-17
 ### Adicionado
 - Barra de botões na vista 3D para escolher a região a separar ("Separar região", "Sair") e para desenhar a curva ("Terminar", "Apagar ponto", "Cancelar"): funciona no celular, sem teclado.

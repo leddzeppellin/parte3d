@@ -46,6 +46,20 @@ export class Viewer {
     this.scene.add(this.partGroup);
 
     this.cache = new Map(); // id da peça -> { group, base, overlay, center }
+    // Espaço segurado: no modo de traçar/pintar, arrastar sobre a peça gira a vista (sem perder o traço)
+    this.spaceDown = false;
+    const typing = (e) => e.target?.matches?.('input, select, textarea');
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Space' || typing(e) || !this.paintHandler) return;
+      e.preventDefault();
+      if (!this.spaceDown) { this.spaceDown = true; this.renderer.domElement.style.cursor = 'grab'; }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code !== 'Space') return;
+      this.spaceDown = false;
+      if (this.paintHandler) this.renderer.domElement.style.cursor = 'crosshair';
+    });
+    window.addEventListener('blur', () => { this.spaceDown = false; });
     this.explode = 0;
     this.sceneCenter = new THREE.Vector3();
     this.pickHandler = null;
@@ -420,6 +434,53 @@ export class Viewer {
     this.renderer.domElement.style.cursor = handler ? 'crosshair' : '';
   }
 
+  /** Posição na tela (clientX, clientY) de um ponto no sistema da peça; null se a peça não está na cena. */
+  screenOf(partId, p) {
+    const entry = this.cache.get(partId);
+    if (!entry) return null;
+    this.camera.updateMatrixWorld(); // a vista pode ter girado depois do último quadro
+    const v = entry.group.localToWorld(new THREE.Vector3(p[0], p[1], p[2])).project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+  }
+
+  /**
+   * Traço do corte por contorno sobre a peça: `points` no sistema da peça, `normals` para afastar a linha um
+   * pouco da superfície, `hot` = o ponto inicial acende (soltar ali fecha). null apaga.
+   */
+  setTrace(t) {
+    if (this.traceGroup) {
+      this.traceGroup.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      this.traceGroup.parent?.remove(this.traceGroup);
+      this.traceGroup = null;
+    }
+    const entry = t?.points?.length ? this.cache.get(t.partId) : null;
+    if (!entry) return;
+    const off = t.offset ?? 0.15;
+    const flat = new Float32Array(t.points.length * 3);
+    t.points.forEach((p, i) => {
+      const n = t.normals?.[i] || [0, 0, 0];
+      for (let k = 0; k < 3; k++) flat[i * 3 + k] = p[k] + n[k] * off;
+    });
+    const g = new THREE.Group();
+    const geo = () => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(flat, 3)); return b; };
+    const FIL = 0xff7a1a; // Filamento (marca CapiMaker)
+    // Linha e pontos grossos onde se vê; a parte escondida atrás da peça aparece apagada
+    const line = new THREE.Line(geo(), new THREE.LineBasicMaterial({ color: FIL }));
+    const dots = new THREE.Points(geo(), new THREE.PointsMaterial({ color: FIL, size: 4, sizeAttenuation: false }));
+    const ghost = new THREE.Line(geo(), new THREE.LineBasicMaterial({ color: FIL, transparent: true, opacity: 0.3, depthTest: false }));
+    ghost.renderOrder = 20;
+    g.add(line, dots, ghost);
+    // Ponto inicial: acende (amarelo Sol, maior) quando o traço chega perto dele
+    const start = new THREE.BufferGeometry();
+    start.setAttribute('position', new THREE.BufferAttribute(flat.slice(0, 3), 3));
+    const mark = new THREE.Points(start, new THREE.PointsMaterial({ color: t.hot ? 0xffd23f : FIL, size: t.hot ? 18 : 10, sizeAttenuation: false, depthTest: false }));
+    mark.renderOrder = 22;
+    g.add(mark);
+    entry.group.add(g);
+    this.traceGroup = g;
+  }
+
   setBrushRadius(r) {
     this.paintRadius = r;
     if (this.brushCursor) this.brushCursor.scale.setScalar(Math.max(r, 0.01));
@@ -551,6 +612,7 @@ export class Viewer {
 
   /** Raio do mouse a partir de um evento (o mesmo objeto é reaproveitado). */
   rayFrom(e) {
+    this.camera.updateMatrixWorld();
     const r = this.renderer.domElement.getBoundingClientRect();
     this._ndc ||= new THREE.Vector2();
     this._ray ||= new THREE.Raycaster();
@@ -834,7 +896,7 @@ export class Viewer {
         this.drawHandler('down', e);
         return;
       }
-      if (!this.paintHandler) return;
+      if (!this.paintHandler || this.spaceDown) return; // com Espaço segurado, gira a vista
       const hit = this.hitAt(e);
       if (!hit) return;
       // Pinta em vez de girar a câmera

@@ -351,9 +351,10 @@ export function meshReport(positions, indices) {
  * `owner[t]` = índice da peça de onde veio o triângulo t da malha nova (ou -1).
  * Peça sem pintura: o triângulo inteiro leva o filamento dela. Peça pintada: ficam os triângulos
  * da pintura dela cujo centro cai sobre um triângulo da malha nova vindo dela (somem os que ficaram
- * escondidos dentro da união). Devolve { tris, fil } ou null se tudo tem uma cor só.
+ * escondidos dentro da união). Devolve { tris, fil } ou null se tudo tem uma cor só (com `uniform`, só se não
+ * sobrou pintura nenhuma).
  */
-export function unionPaint(positions, indices, owner, parts) {
+export function unionPaint(positions, indices, owner, parts, uniform = false) {
   const nTri = indices.length / 3;
   const tris = [], fil = [];
   const P = positions;
@@ -379,7 +380,8 @@ export function unionPaint(positions, indices, owner, parts) {
     let ext = 0;
     for (const b of tb) ext += Math.max(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]);
     const cell = Math.max((ext / tb.length) * 2, 1e-3);
-    const key = (i, j, k) => `${i},${j},${k}`;
+    // Chave numérica da célula (texto era o mais lento com milhões de triângulos); ±2^16 células por eixo
+    const key = (i, j, k) => ((i + 65536) * 131072 + (j + 65536)) * 131072 + (k + 65536);
     const grid = new Map();
     tb.forEach((b, n) => {
       for (let i = Math.floor(b.lo[0] / cell); i <= Math.floor(b.hi[0] / cell); i++)
@@ -403,7 +405,8 @@ export function unionPaint(positions, indices, owner, parts) {
     }
   });
   const distinct = new Set(fil);
-  if (distinct.size < 2) return null;
+  // `uniform`: devolve também a pintura de uma cor só (quem chama quer saber que cor sobrou)
+  if (distinct.size < (uniform ? 1 : 2)) return null;
   return { tris: new Float32Array(tris), fil: Uint8Array.from(fil) };
 }
 
