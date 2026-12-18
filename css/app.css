@@ -322,7 +322,8 @@ button:disabled:hover { border-color: var(--line); }
   .narrow-only { display: inline-block; }
   .topbar { padding: 6px 5px; gap: 4px; }
   .topbar-actions { gap: 2px; }
-  .topbar .brand { gap: 5px; }
+  .topbar .brand { gap: 5px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .topbar-actions { flex: none; }
   .topbar-actions button { padding: 6px 9px; }
   .topbar-actions .lbl { display: none; }
   #btn-panel .lbl { display: inline; }
@@ -371,8 +372,8 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
   opacity: 1; cursor: not-allowed; box-shadow: none; }
 .hint { color: var(--muted); }
 
-/* Celulares de 360 px (Android comum): logo um pouco menor para a barra caber sem rolar de lado */
-@media (max-width: 370px) {
+/* Celulares de 360 a 400 px: logo um pouco menor para a barra caber sem rolar de lado */
+@media (max-width: 400px) {
   .topbar .brand { font-size: 18px; gap: 4px; }
   .topbar .brand .selo3d { font-size: 12px; }
   .topbar .brand .version { font-size: 11px; }

@@ -58,7 +58,7 @@
   - `busy()` deixa a `.sidebar` `inert` enquanto processa (no celular o aguarde cobre só a vista: dava para tocar
     Dividir duas vezes);
   - `@media (pointer: coarse), (max-width: 760px)`: alvos de toque de 44 px (topo, abas de mesa, botões, campos, linhas
-    e ícones da lista, checkboxes de 22 px, cores dos filamentos); topo compactado e logo menor abaixo de 370 px para
+    e ícones da lista, checkboxes de 22 px, cores dos filamentos); topo compactado, logo que encolhe e menor abaixo de 400 px para
     caber em 360 px sem rolar de lado.
   - **Não testado:** gestos de dois dedos (girar, zoom) e exportar/baixar num celular de verdade.
 - **Sprint 2B "fluxo guiado e segurança do trabalho" (pedido em 2026-12-17, lançado como v0.10.0; não mexer na identidade
@@ -411,6 +411,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-17 · PC Usuario-PC (Windows) · Corrige barra de cima mais larga que a tela no Chrome do Linux (CI): logo encolhe e fica menor até 400 px. 89 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint de celular e v0.11.0: barra de botões para região e curva (sem depender de teclado), painel aberto rola até aparecer, painel travado durante o processamento, alvos de toque de 44 px, topo cabe em 360 px. 89 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint 2B e v0.10.0: Exemplo pergunta substituir/adicionar/cancelar, aviso de cópias com quantas ficaram de fora e por quê, aguarde que mostra o tempo e sugere falta de memória, painel Filamentos explicado e com troca do filamento da peça, checkbox "Criar pinos de encaixe" lembrada, versão 0.10.0 (cache v3). 88 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Sprint 2A: identidade CapiMaker (cores, fontes, faixas, mascote, favicon, Open Graph), boas-vindas e tela vazia com mascote, plural de verdade e "junção", nomes legíveis, importação que pergunta (substituir/adicionar, arquivo grande), cópias do Bambu nas mesas, Dividir desligado sem seleção, contador de itens com pinos, desligado cinza, brilho de seleção neutro e legenda de filamentos. 87 testes. Publicado depois de o usuário aprovar as capturas e o mascote.
