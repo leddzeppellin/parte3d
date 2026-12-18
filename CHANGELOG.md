@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.12.1] - 2026-12-18
+### Corrigido
+- Corte por contorno: ao passar o mouse pela borda da peça (por exemplo, a lateral de um chifre), o traço não salta mais para a parte de trás do modelo; antes o recorte podia sair em pedaços soltos.
+
 ## [0.12.0] - 2026-12-17
 ### Adicionado
 - Corte por contorno: trace uma linha sobre a peça, em volta da parte que quer separar, girando a vista no meio (arraste fora da peça, botão direito ou Espaço); perto do começo o ponto inicial acende e soltar fecha e corta. O corte atravessa a parede inteira, também em peça oca, e a tampa sai plana para apoiar na mesa. Pinos de encaixe opcionais, com folga ajustável (padrão 0,15 mm). Esc cancela; Desfazer tira o último trecho ou o corte.

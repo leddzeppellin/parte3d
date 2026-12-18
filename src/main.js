@@ -5,7 +5,7 @@ import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart,
 import { loadFile, memoryHint, explainImportError } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom, cancelAll } from './geo/client.js';
-import { isClosedTrace, traceGap } from './geo/contour.js';
+import { isClosedTrace, isTraceSlip, traceGap } from './geo/contour.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.12.0';
+export const VERSION = '0.12.1';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -2150,11 +2150,21 @@ function onContour(phase, hit, e) {
     contour.ignore = hit.partId !== contour.part.id;
     if (contour.ignore) { status('O contorno é numa peça só: trace sobre a peça escolhida (ou cancele e escolha outra).', true); return; }
     contour.strokes.push([{ p: hit.point, n: hit.normal || [0, 0, 0] }]);
+    contour.slips = 0;
   } else if (phase === 'move') {
     if (contour.ignore || hit.partId !== contour.part.id) return;
     const stroke = contour.strokes[contour.strokes.length - 1];
     const last = stroke[stroke.length - 1].p;
-    if (Math.hypot(hit.point[0] - last[0], hit.point[1] - last[1], hit.point[2] - last[2]) < contour.step) return;
+    const jump = Math.hypot(hit.point[0] - last[0], hit.point[1] - last[1], hit.point[2] - last[2]);
+    if (jump < contour.step) return;
+    if (e && jump > 3 * contour.step && contour.slips < 6) {
+      // Na borda da silhueta o raio passa raspando e acerta outra parte da peça lá atrás: o ponto 3D salta
+      // muito mais do que o mouse andou. Ignora esse ponto (se o salto se repetir várias vezes, era de propósito).
+      const ppu = viewer.pixelsPerUnit(contour.part.id, last);
+      const s = viewer.screenOf(contour.part.id, last);
+      if (s && isTraceSlip(jump, ppu, Math.hypot(e.clientX - s[0], e.clientY - s[1]))) { contour.slips++; return; }
+    }
+    contour.slips = 0;
     stroke.push({ p: hit.point, n: hit.normal || [0, 0, 0] });
   } else {
     if (contour.ignore) { contour.ignore = false; return; }
@@ -2173,7 +2183,7 @@ $('btn-contour').addEventListener('click', () => {
   $('paint-on').checked = false;
   $('region-on').checked = false;
   const b = bbox(sel[0].positions).size;
-  contour = { part: sel[0], strokes: [], hot: false, away: false, ignore: false, step: Math.max(0.05, Math.hypot(...b) / 2000) };
+  contour = { part: sel[0], strokes: [], hot: false, away: false, ignore: false, slips: 0, step: Math.max(0.05, Math.hypot(...b) / 2000) };
   $('btn-contour').classList.add('active');
   $('btn-contour').textContent = 'Parar de traçar';
   updatePaintMode();

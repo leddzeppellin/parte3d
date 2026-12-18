@@ -9,7 +9,7 @@ import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/lo
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
-import { smoothTrace, isClosedTrace, traceNormal } from '../src/geo/contour.js';
+import { smoothTrace, isClosedTrace, isTraceSlip, traceNormal } from '../src/geo/contour.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
@@ -1719,6 +1719,15 @@ test('contorno: traço só aceita volta fechada; normal do traço aponta para qu
   assert(near(n[2], 1, 1e-6), 'normal ' + n);
   const s = smoothTrace(ring, 2, 0.3);
   assert(s.length > 50 && s.every((p) => near(p[2], 40, 1e-6)), 'suavizar tira a linha do lugar');
+});
+
+test('contorno: ponto que escorrega pela borda da silhueta é ignorado, parede vista de lado não', () => {
+  // Elmo do Loki: na borda do chifre o raio passou raspando e acertou o elmo a ~100 mm, com o mouse parado
+  assert(isTraceSlip(100, 3, 2), 'salto de 100 mm com o mouse quase parado');
+  assert(!isTraceSlip(1, 3, 3), 'passo normal');
+  assert(!isTraceSlip(4, 3, 3), 'parede bem inclinada (o ponto anda 4x mais do que o mouse)');
+  assert(!isTraceSlip(30, 3, 90), 'mouse rápido, mas o salto acompanha');
+  assert(!isTraceSlip(100, 0, 2), 'sem escala na tela: não decide');
 });
 
 test('contorno: volta em torno da torre do exemplo separa recorte e resto, fechados, com tampa plana', async () => {

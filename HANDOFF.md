@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.12.0)
+## Estado atual (v0.12.1)
 
-**Funciona e está testado** (94 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (95 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -70,8 +70,17 @@
   - Desempenho (esfera de 1,96 milhão de triângulos): 5 s sem pintura, 7 s com pintura em tudo, com progresso e
     **Cancelar** no aguarde (`cancelAll` em client.js encerra o worker; nada muda). A grade de `unionPaint` passou a usar
     chave numérica (mais rápida para todos que a usam).
-  - **Não testado:** num elmo real e no boneco de neve real (arquivos não estão nesta máquina); testado com uma casca
-    esférica de 4 mm com chifre (`tests`), com a torre do Exemplo e traçando na tela com giro no meio.
+  - **Elmo do Loki real (v0.12.1, 2026-12-18):** o arquivo do Rick (148.400 triângulos, fechado, 224,3 cm³; está em
+    `modelos/loki/`, fora do Git) é uma placa lateral do elmo com dois chifres. Os chifres são maciços (a casca é a
+    placa). Traçado pela interface em 3 trechos, girando a vista: volta horizontal a z=145 dá recorte de 26,7 cm³; volta
+    inclinada na base do chifre (perpendicular ao chifre) dá recorte de 44,8 cm³ + resto de 179,2 cm³, os dois fechados,
+    tampa plana (214 vértices no plano), 1 pino com furo dos dois lados, cerca de 1 s. A soma bate com o original menos os furos.
+  - **Corrigido no elmo (v0.12.1):** na borda da silhueta o raio passava raspando no chifre e acertava o elmo atrás
+    (~100 mm), e o traço ia e voltava: recorte saía em 4 partes soltas (o app avisava). Agora um ponto que salta
+    muito mais em 3D do que o mouse andou na tela é ignorado (`isTraceSlip` em contour.js, `pixelsPerUnit` no viewer);
+    se o salto se repetir 6 vezes seguidas, era de propósito e entra.
+  - **Não testado:** no boneco de neve real (não está nesta máquina) e numa protuberância oca de verdade (o elmo do
+    Loki tem chifres maciços; a casca oca segue coberta pela esfera de 4 mm com chifre dos `tests`).
 - **Sprint de celular (v0.11.0, 2026-12-17; sem roteiro escrito: auditoria em 375 e 360 px):**
   - barra de ações na vista (`#mode-bar`, `renderModeBar`) para os modos de tocar na peça: região do Dividir cor
     ("Separar região"/"Sair") e curva do corte/esboço ("Terminar"/"Apagar ponto"/"Cancelar"); antes só havia Espaço,
@@ -402,8 +411,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno. Próximo:
-0. **v0.12.0 publicada (Corte por contorno):** o Rick testar no elmo do Loki real (casca oca): traçar em volta da base do
-   chifre, girando no meio, e conferir as duas peças no fatiador. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
+0. **v0.12.1 publicada (Corte por contorno testado no elmo do Loki):** o Rick traçar com a mão na base do chifre e
+   conferir as duas peças no fatiador (o teste daqui foi com traço gerado e eventos de mouse). Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
    + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
    e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
@@ -435,6 +444,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-18 · PC Usuario-PC (Windows) · Corte por contorno no elmo do Loki real: chifre cortado reto e inclinado, peças fechadas, tampa plana; corrige traço que escorregava pela borda da silhueta para o fundo (isTraceSlip). v0.12.1, 95 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Corte por contorno e v0.12.0: traço sobre a superfície com giro no meio, corte por coluna (atravessa casca oca, tampa plana), pinos com folga configurável, Cancelar no aguarde, grade da pintura mais rápida. 94 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário no celular: zoom com dois dedos e download do 3MF/zip funcionam na v0.11.0.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário num celular de verdade: girar com dois dedos funciona na v0.11.0.

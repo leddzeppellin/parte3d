@@ -444,6 +444,18 @@ export class Viewer {
     return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
   }
 
+  /** Quantos pixels da tela mede 1 mm da peça em `p`, de frente para a câmera (para achar saltos do traço). */
+  pixelsPerUnit(partId, p) {
+    const entry = this.cache.get(partId);
+    if (!entry) return 0;
+    this.camera.updateMatrixWorld();
+    const w = entry.group.localToWorld(new THREE.Vector3(p[0], p[1], p[2]));
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    const a = w.clone().project(this.camera), b = w.add(right).project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return Math.hypot((b.x - a.x) / 2 * r.width, (b.y - a.y) / 2 * r.height);
+  }
+
   /**
    * Traço do corte por contorno sobre a peça: `points` no sistema da peça, `normals` para afastar a linha um
    * pouco da superfície, `hot` = o ponto inicial acende (soltar ali fecha). null apaga.

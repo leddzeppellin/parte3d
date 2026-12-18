@@ -52,3 +52,14 @@ export function traceNormal(points) {
   const l = Math.hypot(n[0], n[1], n[2]);
   return l > 1e-9 ? n.map((v) => v / l) : null;
 }
+
+/**
+ * O ponto novo do traço "escorregou" pela borda da silhueta? Ali o raio passa raspando e acerta outra parte
+ * da peça lá atrás, e o ponto 3D salta muito mais do que o mouse andou na tela. `jump` em mm, `pxPerMm` na
+ * profundidade do último ponto, `screenMove` em pixels desde o último ponto. Paredes vistas bem de lado
+ * (até ~75°) ainda passam.
+ */
+export function isTraceSlip(jump, pxPerMm, screenMove) {
+  if (!(pxPerMm > 0)) return false;
+  return jump * pxPerMm > 4 * screenMove + 12;
+}
