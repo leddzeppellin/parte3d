@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.12.1';
+export const VERSION = '0.13.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -1331,12 +1331,21 @@ function renderModeBar() {
   } else if (contour) {
     bar.dataset.mode = 'contour';
     const all = contourPoints();
-    $('mode-text').textContent = contour.strokes.length ? pl(contour.strokes.length, 'trecho', 'trechos') : 'Trace sobre a peça';
-    $('mode-ok').textContent = 'Fechar e cortar';
-    $('mode-ok').disabled = !isClosedTrace(all.map((q) => q.p));
+    const needsPreview = $('contour-cap').value === 'flat' || $('contour-joint').value !== 'none';
+    if (contour.preview) {
+      $('mode-text').textContent = 'Prévia do corte';
+      $('mode-ok').textContent = contour.preview.noJoint ? 'Cortar sem encaixe' : 'Cortar';
+      $('mode-ok').disabled = !contour.preview.ready;
+      $('mode-undo').textContent = 'Voltar ao traço';
+      $('mode-undo').disabled = false;
+    } else {
+      $('mode-text').textContent = contour.strokes.length ? pl(contour.strokes.length, 'trecho', 'trechos') : 'Trace sobre a peça';
+      $('mode-ok').textContent = needsPreview ? 'Fechar e ver prévia' : 'Fechar e cortar';
+      $('mode-ok').disabled = !isClosedTrace(all.map((q) => q.p));
+      $('mode-undo').textContent = 'Desfazer trecho';
+      $('mode-undo').disabled = !contour.strokes.length;
+    }
     $('mode-undo').hidden = false;
-    $('mode-undo').textContent = 'Desfazer trecho';
-    $('mode-undo').disabled = !contour.strokes.length;
     $('mode-cancel').textContent = 'Cancelar';
     bar.hidden = false;
   } else if ($('region-on').checked) {
@@ -2100,16 +2109,52 @@ function pinNote(pins, notFlat) {
 
 const contourPoints = () => (contour ? contour.strokes.flat() : []);
 
-// "Criar pinos de encaixe": a mesma escolha (e o mesmo lugar guardado) do Dividir cor
-$('contour-pins').checked = $('color-pins').checked;
-$('contour-pins').addEventListener('change', (e) => {
-  $('color-pins').checked = e.target.checked;
-  localStorage.setItem('parte3d.colorPins', e.target.checked ? '1' : '0');
-});
-$('color-pins').addEventListener('change', (e) => { $('contour-pins').checked = e.target.checked; });
+// Opções do contorno (tampa e encaixe): só do contorno, guardadas à parte do Dividir cor
+const CONTOUR_KEYS = { cap: 'contour-cap', joint: 'contour-joint', count: 'contour-pin-count', diam: 'contour-pin-diam',
+  len: 'contour-pin-len', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
+try {
+  const saved = JSON.parse(localStorage.getItem('parte3d.contour') || '{}');
+  for (const [k, id] of Object.entries(CONTOUR_KEYS)) if (saved[k] != null) $(id).value = saved[k];
+} catch { /* preferências estragadas: fica o padrão */ }
+
+function contourConn() {
+  const num = (id, d) => { const v = +$(id).value; return Number.isFinite(v) ? v : d; };
+  return {
+    kind: $('contour-joint').value,
+    count: Math.max(0, Math.round(num('contour-pin-count', 0))),
+    diameter: Math.max(1, num('contour-pin-diam', 5)),
+    length: Math.max(2, num('contour-pin-len', 12)),
+    dtWidth: num('contour-dt-w', 8), dtDepth: num('contour-dt-d', 4), dtAngle: num('contour-dt-a', 15),
+    tolerance: Math.max(0, num('contour-tol', 0.15)),
+  };
+}
+
+function syncContourOptions() {
+  const kind = $('contour-joint').value;
+  $('contour-pin-opts').hidden = kind !== 'pins';
+  $('contour-dt-opts').hidden = kind !== 'dovetail';
+  $('contour-joint-hint').textContent = {
+    none: 'Sem encaixe: as faces do corte saem lisas, para colar.',
+    pins: 'Pinos soltos, perpendiculares à tampa (também na curva), com furo nas duas peças. Quantos = 0: automático pela área do corte.',
+    dovetail: 'Trilho no resto e canaleta no recorte: o recorte entra deslizando e não sai puxando. Precisa de tampa reta na direção de deslizar (a prévia mostra o aparo).',
+  }[kind] || '';
+}
+syncContourOptions();
+let replanTimer = 0;
+for (const id of Object.values(CONTOUR_KEYS)) {
+  $(id).addEventListener('change', () => {
+    const o = {};
+    for (const [k, i] of Object.entries(CONTOUR_KEYS)) o[k] = $(i).value;
+    localStorage.setItem('parte3d.contour', JSON.stringify(o));
+    syncContourOptions();
+    // Com a prévia aberta, refaz a prévia com as opções novas
+    if (contour?.preview) { clearTimeout(replanTimer); replanTimer = setTimeout(() => { if (contour?.preview) { contour.preview = null; finishContour(); } }, 250); }
+  });
+}
 
 function showContour() {
   const pts = contourPoints();
+  if (!contour?.preview) viewer.setContourPreview(null);
   viewer.setTrace(pts.length ? { partId: contour.part.id, points: pts.map((q) => q.p), normals: pts.map((q) => q.n), hot: contour.hot } : null);
   renderModeBar();
 }
@@ -2118,6 +2163,7 @@ function stopContour(msg) {
   if (!contour) return;
   contour = null;
   viewer.setTrace(null);
+  viewer.setContourPreview(null);
   updatePaintMode();
   renderModeBar();
   $('btn-contour').classList.remove('active');
@@ -2126,11 +2172,21 @@ function stopContour(msg) {
 }
 
 function undoContourStroke() {
+  if (contour?.preview) { backToTrace(); return; }
   if (!contour?.strokes.length) return;
   contour.strokes.pop();
   contour.hot = false;
   showContour();
   status(contour.strokes.length ? 'Último trecho desfeito.' : 'Traço apagado. Trace sobre a peça.');
+}
+
+/** Sai da prévia e volta ao traço (para desfazer trechos ou continuar traçando). */
+function backToTrace() {
+  if (!contour?.preview) return;
+  contour.preview = null;
+  viewer.setContourPreview(null);
+  showContour();
+  status('De volta ao traço: desfaça trechos ou continue; ao fechar, a prévia aparece de novo.');
 }
 
 /** O traço chegou perto do começo (na tela e de verdade, não só alinhado atrás dele)? */
@@ -2146,11 +2202,24 @@ function nearStart(e) {
 
 function onContour(phase, hit, e) {
   if (!contour) return;
+  if (contour.preview) {
+    if (phase === 'start') status('A prévia está aberta: "Cortar" confirma; "Voltar ao traço" para mudar o traço.');
+    return;
+  }
   if (phase === 'start') {
     contour.ignore = hit.partId !== contour.part.id;
     if (contour.ignore) { status('O contorno é numa peça só: trace sobre a peça escolhida (ou cancele e escolha outra).', true); return; }
+    const prev = contourPoints();
     contour.strokes.push([{ p: hit.point, n: hit.normal || [0, 0, 0] }]);
     contour.slips = 0;
+    contour.farStart = 0;
+    if (prev.length) {
+      // Retomar longe do fim do trecho anterior liga os dois por uma reta por dentro da peça: avisa
+      const last = prev[prev.length - 1].p;
+      const gap = Math.hypot(hit.point[0] - last[0], hit.point[1] - last[1], hit.point[2] - last[2]);
+      const { length } = traceGap(prev.map((q) => q.p));
+      if (gap > Math.max(3, length * 0.05)) contour.farStart = gap;
+    }
   } else if (phase === 'move') {
     if (contour.ignore || hit.partId !== contour.part.id) return;
     const stroke = contour.strokes[contour.strokes.length - 1];
@@ -2170,7 +2239,12 @@ function onContour(phase, hit, e) {
     if (contour.ignore) { contour.ignore = false; return; }
     if (contour.hot) { finishContour(); return; }
     const { length } = traceGap(contourPoints().map((q) => q.p));
-    status(`Traço de ${length.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mm. Gire a vista (arraste fora da peça ou segure Espaço) e continue de onde parou; perto do começo, solte para fechar.`);
+    if (contour.farStart) {
+      status(`Este trecho começou a ${contour.farStart.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mm do fim do anterior: a ligação entre eles passa reta, por dentro da peça. Se não foi de propósito, "Desfazer trecho" e recomece no ponto branco (o fim do traço).`, true);
+      showContour();
+      return;
+    }
+    status(`Traço de ${length.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mm. Gire a vista (arraste fora da peça ou segure Espaço) e continue do ponto branco (o fim do traço); perto do começo, solte para fechar.`);
   }
   if (e && phase !== 'end') contour.hot = nearStart(e);
   showContour();
@@ -2191,6 +2265,30 @@ $('btn-contour').addEventListener('click', () => {
   status('Arraste sobre a peça para traçar em volta da parte que quer separar. Para girar sem perder o traço: arraste fora da peça, botão direito ou Espaço.');
 });
 
+/** Texto da prévia (e do fim do corte) sobre a tampa e o encaixe. */
+function contourNotes(r, conn) {
+  const pv = r.preview || r;
+  const notes = [];
+  const trim = pv.trim || 0;
+  if (pv.cap === 'flat') {
+    notes.push(trim > 50 ? `tampa plana: o plano apara ${fmtCm3(trim)} cm³ da base (em vermelho)` : 'tampa plana: o plano quase não apara nada');
+  } else if (pv.cap === 'ruled') {
+    notes.push(trim > 50 ? `a cauda pede tampa reta na direção de deslizar: apara ${fmtCm3(trim)} cm³ da base (em vermelho)` : 'tampa reta na direção de deslizar, quase sem aparo');
+  } else notes.push('tampa seguindo a curva do traço');
+  const j = pv.joint || {};
+  if (conn.kind === 'pins' && (r.preview ? j.placed : r.pins)) {
+    const k = r.preview ? j.placed : r.pins;
+    notes.push(`${pl(k, 'pino', 'pinos')} de encaixe${r.preview ? ' (em amarelo)' : ''}, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+  }
+  if (conn.kind === 'dovetail' && !j.warn) {
+    notes.push(`cauda de andorinha${r.preview ? ' (trilho em amarelo)' : ''}: o recorte entra deslizando, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+  }
+  if (conn.kind === 'none') notes.push('sem encaixe: faces lisas, para colar');
+  if (j.warn) notes.push(`atenção: ${j.warn}`);
+  if (pv.pieces > 1) notes.push(`atenção: o recorte ${r.preview ? 'vai sair' : 'saiu'} em ${pv.pieces} partes soltas; confira se o traço deu a volta certa`);
+  return notes;
+}
+
 function finishContour() {
   if (!contour) return;
   const pts = contourPoints();
@@ -2201,19 +2299,51 @@ function finishContour() {
   }
   const part = contour.part;
   if (!state.parts.includes(part)) { stopContour(); return status('A peça mudou enquanto você traçava; trace de novo.', true); }
+  const conn = contourConn();
+  const cap = $('contour-cap').value;
+  // Tampa plana ou encaixe: primeiro a prévia (o aparo e onde os encaixes nascem), depois "Cortar"
+  if ((cap === 'flat' || conn.kind !== 'none') && !contour.preview?.ready) { previewContour(part, pts, conn, cap); return; }
+  cutContour(part, pts, conn, cap, contour.preview?.normal || null);
+}
+
+function previewContour(part, pts, conn, cap) {
+  const keep = contour;
+  keep.hot = false;
   const trace = pts.map((q) => q.p), normals = pts.map((q) => q.n);
-  const conn = { ...connSettings(), enabled: $('contour-pins').checked, tolerance: Math.max(0, +$('contour-tol').value || 0) };
+  busy('Preparando a prévia do corte', async (onProgress) => {
+    let r;
+    try {
+      r = await run('contourCut', { part: geom(part), trace, normals, conn, cap, preview: true }, onProgress);
+    } catch (err) {
+      if (contour === keep) { keep.preview = null; showContour(); }
+      throw err;
+    }
+    if (contour !== keep) return;
+    const j = r.preview.joint || {};
+    // O encaixe escolhido não coube: o botão diz que o corte sai sem ele (nada de encaixe quebrado em silêncio)
+    keep.preview = { ready: true, normal: r.normal, noJoint: conn.kind !== 'none' && !!j.warn && !j.placed };
+    viewer.setContourPreview(part.id, r.preview.meshes);
+    showContour();
+    const notes = contourNotes(r, conn);
+    status(`Prévia: ${notes.join('; ')}. "Cortar" confirma; mude as opções no painel para refazer a prévia, ou "Voltar ao traço".`,
+      !!(r.preview.joint?.warn || r.preview.pieces > 1));
+  }, { cancel: true });
+}
+
+function cutContour(part, pts, conn, cap, normal) {
+  const trace = pts.map((q) => q.p), normals = pts.map((q) => q.n);
   // Durante o corte o traço some da barra (não dá para mexer); se falhar, volta para desfazer um trecho e tentar de novo
   const keep = contour;
   contour = null;
+  viewer.setContourPreview(null);
   updatePaintMode();
   renderModeBar();
   busy('Cortando pelo contorno', async (onProgress) => {
     let r;
     try {
-      r = await run('contourCut', { part: geom(part), trace, normals, conn }, onProgress);
+      r = await run('contourCut', { part: geom(part), trace, normals, conn, cap, normal }, onProgress);
     } catch (err) {
-      if (state.parts.includes(part)) { contour = { ...keep, hot: false }; updatePaintMode(); showContour(); }
+      if (state.parts.includes(part)) { contour = { ...keep, hot: false, preview: null }; updatePaintMode(); showContour(); }
       throw err;
     }
     viewer.setTrace(null);
@@ -2224,10 +2354,9 @@ function finishContour() {
     for (const p of news) if (isLoosePin(p)) state.selected.add(p.id);
     touch();
     const cut = news.find((p) => p.name.endsWith('.recorte'));
-    status(`Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas.`
-      + (conn.enabled ? (r.pins ? ` ${pl(r.pins, 'pino', 'pinos')} de encaixe (folga ${conn.tolerance.toLocaleString('pt-BR')} mm).` : ' Nenhum pino coube na tampa (parede fina ou seção pequena): as peças vão coladas.') : ' Sem pinos: faces lisas, para colar.')
-      + (r.pieces > 1 ? ` Atenção: o recorte saiu em ${r.pieces} partes soltas; confira se o traço deu a volta certa.` : '')
-      + ' Ctrl+Z desfaz.');
+    const notes = contourNotes(r, conn);
+    status(`Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
+      !!(r.joint?.warn || r.pieces > 1));
   }, { cancel: true });
 }
 

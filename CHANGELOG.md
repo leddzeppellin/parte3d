@@ -4,6 +4,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.13.0] - 2026-12-18
+### Alterado
+- Corte por contorno: a tampa do corte agora segue a curva desenhada, em vez de um plano. Na base curva de um chifre, a base sai limpa, sem a "saia" aparada, sem lasca solta, e as duas peças casam.
+- As opções de encaixe do contorno ficam no painel dele (não mexem mais no "Criar pinos" do Dividir cor).
+### Adicionado
+- Tampa plana como opção ("Plana, para apoiar na mesa"): antes de cortar, a prévia mostra em vermelho o que o plano vai aparar.
+- Encaixe no corte por contorno: nenhum, pinos (quantos, diâmetro e altura; nascem perpendiculares à tampa, também na curva) ou cauda de andorinha (largura, profundidade e ângulo; o recorte entra deslizando e não sai puxando). A prévia mostra onde nascem; se não couber, o app avisa e diz o que cabe.
+- Ponto branco no fim do traço e aviso quando um trecho recomeça longe dele.
+### Corrigido
+- "Fechar e cortar" liga também quando o traço passa um pouco do ponto inicial.
+
 ## [0.12.1] - 2026-12-18
 ### Corrigido
 - Corte por contorno: ao passar o mouse pela borda da peça (por exemplo, a lateral de um chifre), o traço não salta mais para a parte de trás do modelo; antes o recorte podia sair em pedaços soltos.

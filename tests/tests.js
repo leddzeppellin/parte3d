@@ -9,7 +9,7 @@ import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/lo
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
-import { smoothTrace, isClosedTrace, isTraceSlip, traceNormal } from '../src/geo/contour.js';
+import { smoothTrace, isClosedTrace, closableTrace, isTraceSlip, traceNormal, membrane } from '../src/geo/contour.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
@@ -1730,6 +1730,114 @@ test('contorno: ponto que escorrega pela borda da silhueta é ignorado, parede v
   assert(!isTraceSlip(100, 0, 2), 'sem escala na tela: não decide');
 });
 
+test('contorno: quem passa do começo também fecha (as pontas que sobram saem); membrana passa pelo traço', () => {
+  const ring = towerRing(40, 64);
+  const over = [...ring, ...ring.slice(0, 12)]; // volta e mais um pedaço, como quem passa do ponto inicial
+  const c = closableTrace(over);
+  assert(c && c.length >= 60 && c.length <= 66, 'passou do começo: ' + (c && c.length));
+  assert(isClosedTrace(over) && !isClosedTrace(ring.slice(0, 30)), 'meia volta não fecha');
+  // Membrana: vale a altura do traço na borda, fica entre a menor e a maior dentro, plana se o traço é plano
+  const poly = Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * 2 * Math.PI; return [10 * Math.cos(a), 10 * Math.sin(a)]; });
+  const h = poly.map(([x]) => 5 + 0.3 * x + 0.02 * x * x);
+  const f = membrane(poly, h);
+  assert(near(f(poly[3][0], poly[3][1]), h[3], 1e-6), 'na borda');
+  const mid = f(0, 0);
+  assert(mid > Math.min(...h) && mid < Math.max(...h), 'dentro: ' + mid);
+  const g = membrane(poly, poly.map(() => 7));
+  assert(near(g(2, -3), 7, 1e-9) && near(g(30, 0), 7, 1e-9), 'traço plano dá tampa plana');
+});
+
+// Chifre (cilindro r) saindo de uma esfera maciça de 40 mm, fora do centro: a base do chifre é curva (não cabe num
+// plano). O traço é a junta chifre-esfera, como o Rick desenhou no elmo do Loki.
+async function hornOnSphere(r = 10, cx = 18, top = 75) {
+  const horn = cylMesh(r, 0, top);
+  for (let i = 0; i < horn.positions.length; i += 3) horn.positions[i] += cx;
+  const part = await run('union', { parts: [{ ...uvSphere(40, 48, 96), paint: null }, horn] });
+  const rr = r + 0.05;
+  const trace = Array.from({ length: 120 }, (_, i) => {
+    const a = (i / 120) * 2 * Math.PI, x = cx + rr * Math.cos(a), y = rr * Math.sin(a);
+    return [x, y, Math.sqrt(1600 - x * x - y * y)];
+  });
+  const normals = trace.map((p) => p.map((v) => v / 40));
+  // Volume do chifre acima da esfera (integral na grade, com o fator do polígono de 48 lados)
+  let above = 0;
+  const N = 300, k = (48 * Math.sin((2 * Math.PI) / 48)) / (2 * Math.PI);
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = cx - r + ((i + 0.5) / N) * 2 * r, y = -r + ((j + 0.5) / N) * 2 * r;
+    if ((x - cx) ** 2 + y ** 2 <= r * r) above += (top - Math.sqrt(1600 - x * x - y * y)) * ((2 * r) / N) ** 2;
+  }
+  const zmin = Math.min(...trace.map((p) => p[2]));
+  return { part, trace, normals, above: above * k, zmin, r, cx };
+}
+const overlapOf = async (a, b) => (await vol(a)) + (await vol(b)) - (await vol(await run('union', { parts: [a, b] })));
+const moved = (m, d) => {
+  const p = Float32Array.from(m.positions);
+  for (let i = 0; i < p.length; i += 3) { p[i] += d[0]; p[i + 1] += d[1]; p[i + 2] += d[2]; }
+  return { positions: p, indices: m.indices, paint: null };
+};
+
+test('contorno: base curva (chifre na esfera): tampa segue a curva, sem saia; tampa plana apara e a prévia mostra', async () => {
+  const h = await hornOnSphere(14, 16, 70);
+  const vt = await vol(h.part);
+  const curve = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' } });
+  const [c1, r1] = curve.parts;
+  const v1 = await vol(c1), w1 = await vol(r1);
+  assert(curve.cap === 'curve' && curve.pieces === 1 && curve.parts.length === 2, 'peças ' + curve.pieces);
+  // A membrana fica até ~2,5 mm abaixo da esfera no meio do chifre (ela é lisa, a esfera curva): uns 3% a mais
+  assert(Math.abs(v1 - h.above) / h.above < 0.05, `recorte ${v1.toFixed(0)} mm³, chifre acima da esfera ~${h.above.toFixed(0)}`);
+  assert(Math.abs(v1 + w1 - vt) / vt < 0.001, 'soma');
+  const b = bbox(c1.positions);
+  assert(b.min[2] > h.zmin - 0.1, 'recorte não desce abaixo do traço: ' + b.min[2]);
+  assert(b.min[0] > h.cx - h.r - 0.5 && b.max[0] < h.cx + h.r + 0.5, 'sem saia para fora do traço');
+  // Tampa plana: a prévia mostra o aparo (em vermelho) antes; o corte leva a base junto
+  const pv = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' }, cap: 'flat', preview: true });
+  assert(pv.preview && pv.preview.cap === 'flat' && pv.preview.meshes.some((m) => m.role === 'trim'), 'prévia do aparo');
+  const flat = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' }, cap: 'flat', normal: pv.normal });
+  const v2 = await vol(flat.parts[0]);
+  assert(v2 > v1 * 1.01, `a tampa plana leva a base junto: ${v2.toFixed(0)} vs ${v1.toFixed(0)}`);
+  assert(Math.abs(pv.preview.trim - (v2 - v1)) / (v2 - v1) < 0.1, `aparo ${pv.preview.trim.toFixed(0)} vs ${(v2 - v1).toFixed(0)}`);
+  // Plano perpendicular à normal do traço, no ponto mais baixo dele
+  const n = flat.normal, along = (P) => { let m = Infinity; for (let i = 0; i < P.length; i += 3) m = Math.min(m, P[i] * n[0] + P[i + 1] * n[1] + P[i + 2] * n[2]); return m; };
+  const low = Math.min(...h.trace.map((q) => q[0] * n[0] + q[1] * n[1] + q[2] * n[2]));
+  assert(near(along(flat.parts[0].positions), low, 0.3), `tampa plana no ponto mais baixo do traço: ${along(flat.parts[0].positions)} vs ${low}`);
+});
+
+test('contorno: pinos na tampa curva, perpendiculares a ela, com furo nas duas peças; pino grande demais avisa e sugere', async () => {
+  const h = await hornOnSphere();
+  const none = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' } });
+  const conn = { kind: 'pins', count: 2, diameter: 4, length: 10, tolerance: 0.15 };
+  const pv = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, preview: true });
+  assert(pv.preview.joint.placed === 2 && pv.preview.meshes.some((m) => m.role === 'joint'), 'prévia dos pinos: ' + JSON.stringify(pv.preview.joint));
+  const r = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, normal: pv.normal });
+  assert(r.pins === 2 && r.parts.filter((p) => p.pin).length === 2, 'pinos ' + r.pins);
+  const hole = Math.PI * 2.15 ** 2 * 5.3 * 2 * 0.9;
+  assert(await vol(none.parts[0]) - await vol(r.parts[0]) > hole && await vol(none.parts[1]) - await vol(r.parts[1]) > hole, 'furo nas duas peças');
+  const big = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { ...conn, count: 0, diameter: 19 }, preview: true });
+  assert(big.preview.joint.placed === 0 && /Cabe pino de até/.test(big.preview.joint.warn), 'aviso: ' + big.preview.joint.warn);
+});
+
+test('contorno: cauda de andorinha trava puxando, desliza de lado, peças fechadas; face pequena avisa', async () => {
+  const h = await hornOnSphere(14, 16, 70);
+  const conn = { kind: 'dovetail', dtWidth: 8, dtDepth: 4, dtAngle: 15, tolerance: 0.15 };
+  const pv = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, preview: true });
+  assert(!pv.preview.joint.warn && pv.preview.meshes.some((m) => m.role === 'joint'), 'prévia da cauda: ' + pv.preview.joint.warn);
+  assert(pv.preview.cap === 'ruled', 'tampa reta para deslizar: ' + pv.preview.cap);
+  const r = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, normal: pv.normal });
+  assert(r.parts.length === 2 && r.pieces === 1 && r.slide && !r.joint.warn, 'corte com cauda');
+  const [cut, rest] = r.parts;
+  for (const m of [cut, rest]) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, 'fechada'); }
+  const vt = await vol(h.part);
+  assert(await vol(cut) + await vol(rest) < vt && await vol(cut) + await vol(rest) > vt * 0.99, 'só a folga some');
+  const n = r.normal;
+  const pull = await overlapOf(moved(cut, n.map((x) => x * 2)), rest);
+  const slide = await overlapOf(moved(cut, r.slide.map((x) => x * 2)), rest);
+  assert(pull > 2, 'puxando, o trilho prende: ' + pull.toFixed(2));
+  assert(slide < 0.5, 'deslizando, sai sem bater: ' + slide.toFixed(2));
+  const small = await hornOnSphere(5, 18, 60);
+  const s = await run('contourCut', { part: small.part, trace: small.trace, normals: small.normals, conn, preview: true });
+  assert(/cauda/.test(s.preview.joint.warn || ''), 'face pequena: ' + s.preview.joint.warn);
+});
+
 test('contorno: volta em torno da torre do exemplo separa recorte e resto, fechados, com tampa plana', async () => {
   const ex = await run('example');
   const r = await run('contourCut', { part: ex, trace: towerRing(40), conn: { enabled: false } });
@@ -1802,7 +1910,9 @@ test('app: corte por contorno traçado na tela, girando a vista no meio; Esc can
     await wait(() => S.parts.length === 1 && $('busy').hidden);
     win.document.querySelector('#part-list li').click();
     win.document.querySelector('.tool-tile[data-panel=contour]').click();
-    $('contour-pins').checked = true;
+    $('contour-joint').value = 'pins';
+    $('contour-joint').dispatchEvent(new win.Event('change'));
+    $('contour-cap').value = 'curve';
     $('btn-contour').click();
     assert(!$('mode-bar').hidden && $('mode-bar').dataset.mode === 'contour' && /Girar sem perder o traço/.test($('contour-how').textContent), 'modo contorno');
     const el = V.renderer.domElement, part = S.parts[0];
@@ -1827,7 +1937,12 @@ test('app: corte por contorno traçado na tela, girando a vista no meio; Esc can
     fire('pointerup', V.screenOf(part.id, ring[i0].p), 0);
     // Soltar perto do começo fecha e corta (ou o botão "Fechar e cortar")
     const diag = () => `${$('mode-text').textContent} / ok ${$('mode-ok').disabled ? 'desligado' : 'ligado'} / ${$('status').textContent}`;
-    if (!$('mode-bar').hidden && !$('mode-ok').disabled) $('mode-ok').click();
+    if (!$('mode-bar').hidden && !$('mode-ok').disabled && $('mode-text').textContent !== 'Prévia do corte') $('mode-ok').click();
+    // Com pinos, fechar abre a prévia (pinos em amarelo); "Cortar" confirma
+    await wait(() => $('busy').hidden && ($('mode-text').textContent === 'Prévia do corte' || $('mode-ok').disabled), 60000);
+    assert($('mode-text').textContent === 'Prévia do corte' && V.previewGroup && /Prévia:.*pino/.test($('status').textContent), 'prévia: ' + diag());
+    assert($('mode-undo').textContent === 'Voltar ao traço' && $('mode-ok').textContent === 'Cortar', 'botões da prévia');
+    $('mode-ok').click();
     await wait(() => (S.parts.length === 3 && $('busy').hidden) || (!$('mode-bar').hidden && $('mode-ok').disabled), 60000);
     assert(S.parts.length === 3, 'não cortou: ' + diag());
     const names = S.parts.map((p) => p.name).join();

@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.12.1)
+## Estado atual (v0.13.0)
 
-**Funciona e está testado** (95 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (99 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -55,17 +55,34 @@
     Espaço segurado ou botão direito giram sem perder o traço (`viewer.spaceDown`). Cada soltar fecha um trecho; o
     próximo continua de onde parou. `viewer.setTrace` desenha na cor Filamento, afastado 0,15 mm pela normal, com a parte
     escondida apagada; o ponto inicial acende (amarelo Sol) a menos de 26 px na tela **e** com o traço fechado em 3D
-    (`isClosedTrace`: fim a no máximo 15% do comprimento do começo). Soltar aceso, ou "Fechar e cortar" na barra, corta.
-    Desfazer/Ctrl+Z tira o último trecho enquanto traça; Esc ou trocar de ferramenta cancela.
-  - Cortar (`OPS.contourCut`, `src/geo/contour.js`): **não é por faces** (numa casca oca o recorte sairia só com a pele
-    de fora). O traço suavizado vira um polígono no plano de Newell dele; esse polígono (alargado 0,05–0,3 mm, para não
-    deixar lascas no resto) é extrudado numa coluna a partir do ponto **mais baixo** do traço, para o lado da
-    protuberância (média das normais da superfície no traço; na dúvida, o lado que recorta menos). `whole.split(coluna)`:
-    o resto é o maior pedaço de fora; o recorte é o de dentro mais os pedaços de fora que não são o resto (o que se
-    curva para fora da coluna). A tampa sai plana (apoia na mesa) e o corte atravessa a parede inteira, também em peça oca.
-  - Pinos: `connectorPoints(whole, fr, low, conn, section)` dentro do polígono, `applyConnectors` (extraído de
-    `splitPlane`). A checkbox "Criar pinos de encaixe" é a mesma do Dividir cor (mesmo `localStorage`); a folga vem do
-    campo do painel (padrão 0,15 mm). Em casca fina o pino de 5 mm não cabe: o status diz que as peças vão coladas.
+    (`closableTrace`: fim a no máximo 15% do comprimento do começo; quem passa do começo também fecha, as pontas que
+    sobram saem). Soltar aceso, ou "Fechar e cortar"/"Fechar e ver prévia" na barra (liga assim que fecha), fecha.
+    O fim do traço tem um ponto branco; um trecho que recomeça longe dele (> 3 mm e > 5% do traço) avisa que a ligação
+    passa reta por dentro. Desfazer/Ctrl+Z tira o último trecho enquanto traça; Esc ou trocar de ferramenta cancela.
+  - Cortar (`OPS.contourCut` → `planContour`, `src/geo/contour.js`): **não é por faces** (numa casca oca o recorte
+    sairia só com a pele de fora). O traço suavizado vira um polígono no plano de Newell dele (alargado 0,05–0,3 mm),
+    extrudado numa coluna para o lado da protuberância (média das normais no traço; na dúvida, o lado que recorta
+    menos), de pé sobre a **tampa** (`capSurface`, sólido de altura feito à mão em `heightSolid`, ∩ coluna).
+    `whole.split(cortador)` (`splitByCutter`): o resto é o maior pedaço de fora; o recorte é o de dentro mais os
+    pedaços de fora que não são o resto; poeira < 0,2 mm³ sai.
+  - **Tampa (v0.13.0, teste do Rick no Loki):** a v0.12 punha um plano no ponto mais baixo do traço; numa base curva o
+    plano aparava a placa (saia oval, lasca solta, recorte em 3 partes). Agora o padrão é **'curve'**: a tampa é a
+    membrana de coordenadas de valor médio que passa pelo traço (`membrane` em contour.js, grade de 90 células), e o
+    corte segue a curva da base. **'flat'** (Tampa: Plana) continua possível, com **prévia do aparo** (vermelho:
+    `recorte ∩ (cortador plano − cortador curvo)`, barato). A cauda usa **'ruled'** (reta na
+    direção de deslizar, envelope de baixo do traço; `lowerEnvelope`).
+  - **Encaixe** (painel: Nenhum / Pinos / Cauda de andorinha; preferências em `localStorage['parte3d.contour']`, à parte
+    do Dividir cor). Pinos: `capSection` (triângulos do recorte sobre a tampa → seção 2D), `connectorPoints(..., surf,
+    frames)` com cada pino perpendicular à tampa no ponto dele (`applyConnectors` aceita um sistema por pino),
+    quantidade escolhida ou automática, conferidos contra um recorte da peça em volta da face (rápido). Se não cabe,
+    avisa e sugere (diâmetro que cabe, `inscribedRadius`, ou altura que cabe). Cauda (`planDovetail`): até 3 direções,
+    trilho trapezoidal (largura 3–30, profundidade 1,5–10, ângulo 5–25°) no resto, canaleta com a folga no recorte,
+    aberta de um lado, batente do outro; confere face contínua embaixo, parede em volta e que o recorte sai deslizando
+    (para o lado do batente) sem bater no resto; senão avisa e sugere largura ou pinos.
+  - **Prévia** (tampa plana ou com encaixe): fechar o traço calcula e mostra (aparo em vermelho, pinos/trilho em amarelo,
+    `viewer.setContourPreview`); barra "Voltar ao traço / Cancelar / Cortar" ("Cortar sem encaixe" se não coube);
+    mudar opções no painel refaz a prévia. O worker guarda o que a prévia calculou (`contourCache`, chave da peça,
+    traço e opções) e o corte só aplica (0,5 s no Loki).
   - Pedaço que ficou de uma cor só sai com o filamento dessa cor (`paintOrFilament`, `unionPaint(..., uniform)`).
   - Desempenho (esfera de 1,96 milhão de triângulos): 5 s sem pintura, 7 s com pintura em tudo, com progresso e
     **Cancelar** no aguarde (`cancelAll` em client.js encerra o worker; nada muda). A grade de `unionPaint` passou a usar
@@ -79,8 +96,16 @@
     (~100 mm), e o traço ia e voltava: recorte saía em 4 partes soltas (o app avisava). Agora um ponto que salta
     muito mais em 3D do que o mouse andou na tela é ignorado (`isTraceSlip` em contour.js, `pixelsPerUnit` no viewer);
     se o salto se repetir 6 vezes seguidas, era de propósito e entra.
-  - **Não testado:** no boneco de neve real (não está nesta máquina) e numa protuberância oca de verdade (o elmo do
-    Loki tem chifres maciços; a casca oca segue coberta pela esfera de 4 mm com chifre dos `tests`).
+  - **Loki com traço no pé do colar (v0.13.0, 2026-12-18):** traço "humano" gerado por raios em volta do chifre (o
+    ponto mais baixo do lado do colar, onde ele encontra a placa curva) e desenhado pela interface em 8 trechos. Tampa
+    curva: recorte 74 cm³, 71×70,5×122 mm (o Rick tinha 70,1×70,5×122,4 e 75,5 cm³), 1 peça, base limpa seguindo a
+    placa, resto com a face oval lisa, os dois fechados; pino de 12 mm não cabe (a placa tem ~4 mm), o app sugere 6 mm,
+    e com 6 mm sai 1 pino. Tampa plana: a prévia mostra 2,9 cm³ de aparo e avisa "3 partes soltas" (o defeito do Rick,
+    agora visível antes). Cauda de andorinha: avisa que não tem por onde deslizar (a placa curva bloqueia) e sugere
+    pinos. Tempo: prévia 8–16 s (a divisão na região densa do colar leva ~5–7 s), corte depois da prévia 0,5 s.
+  - **Não testado:** traço feito à mão pelo Rick (aqui foi gerado), cauda de andorinha impressa de verdade, boneco de
+    neve real (não está nesta máquina) e protuberância oca de verdade (a casca oca segue coberta pela esfera de 4 mm
+    dos `tests`).
 - **Sprint de celular (v0.11.0, 2026-12-17; sem roteiro escrito: auditoria em 375 e 360 px):**
   - barra de ações na vista (`#mode-bar`, `renderModeBar`) para os modos de tocar na peça: região do Dividir cor
     ("Separar região"/"Sair") e curva do corte/esboço ("Terminar"/"Apagar ponto"/"Cancelar"); antes só havia Espaço,
@@ -410,9 +435,10 @@ Meta: ter tudo o que o split3mf.com oferece. A tabela de comparação completa e
 Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com os pendentes de B e C fechados na v0.6.0.
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
-abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno. Próximo:
-0. **v0.12.1 publicada (Corte por contorno testado no elmo do Loki):** o Rick traçar com a mão na base do chifre e
-   conferir as duas peças no fatiador (o teste daqui foi com traço gerado e eventos de mouse). Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
+abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.13.0 publicada (tampa curva, prévia e encaixes no contorno):** o Rick traçar com a mão no pé do colar do
+   Loki e conferir no fatiador as duas peças e o pino de 6 mm; imprimir uma cauda de andorinha num teste simples
+   (chifre de 28 mm numa esfera, como no teste) para ver se desliza e trava em PLA com folga 0,15. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
    + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
    e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
 1. **Imprimir e montar** peças do "Dividir por cor" novo (folga de 0,15 mm, pinos) na AD5X, Bambu e Creality e ajustar os
@@ -444,6 +470,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.0: tampa seguindo a curva (membrana pelo traço) por padrão, tampa plana com prévia do aparo, encaixe Nenhum/Pinos/Cauda de andorinha com prévia e avisos, cache prévia→corte, fechar passando do começo, ponto do fim e aviso de retomada longe. Loki: base limpa. 99 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Corte por contorno no elmo do Loki real: chifre cortado reto e inclinado, peças fechadas, tampa plana; corrige traço que escorregava pela borda da silhueta para o fundo (isTraceSlip). v0.12.1, 95 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Corte por contorno e v0.12.0: traço sobre a superfície com giro no meio, corte por coluna (atravessa casca oca, tampa plana), pinos com folga configurável, Cancelar no aguarde, grade da pintura mais rápida. 94 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Registra o teste do usuário no celular: zoom com dois dedos e download do 3MF/zip funcionam na v0.11.0.

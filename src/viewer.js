@@ -489,8 +489,45 @@ export class Viewer {
     const mark = new THREE.Points(start, new THREE.PointsMaterial({ color: t.hot ? 0xffd23f : FIL, size: t.hot ? 18 : 10, sizeAttenuation: false, depthTest: false }));
     mark.renderOrder = 22;
     g.add(mark);
+    // Fim do traço (branco): é dali que o próximo trecho continua
+    if (t.points.length > 1 && !t.hot) {
+      const end = new THREE.BufferGeometry();
+      end.setAttribute('position', new THREE.BufferAttribute(flat.slice(flat.length - 3), 3));
+      const em = new THREE.Points(end, new THREE.PointsMaterial({ color: 0xffffff, size: 9, sizeAttenuation: false, depthTest: false }));
+      em.renderOrder = 23;
+      g.add(em);
+    }
     entry.group.add(g);
     this.traceGroup = g;
+  }
+
+  /**
+   * Prévia do corte por contorno sobre a peça: `meshes` = [{ positions, indices, role }], role 'trim' (o que a tampa
+   * plana apara, vermelho) ou 'joint' (pinos ou trilho da cauda, amarelo Sol). Aparece através da peça. null apaga.
+   */
+  setContourPreview(partId, meshes) {
+    if (this.previewGroup) {
+      this.previewGroup.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      this.previewGroup.parent?.remove(this.previewGroup);
+      this.previewGroup = null;
+    }
+    const entry = meshes?.length ? this.cache.get(partId) : null;
+    if (!entry) return;
+    const g = new THREE.Group();
+    for (const m of meshes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+      geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      geo.computeVertexNormals();
+      const trim = m.role === 'trim';
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        color: trim ? 0xff3b3b : 0xffd23f, transparent: true, opacity: trim ? 0.6 : 0.85, depthTest: false, roughness: 0.6,
+      }));
+      mesh.renderOrder = trim ? 18 : 19;
+      g.add(mesh);
+    }
+    entry.group.add(g);
+    this.previewGroup = g;
   }
 
   setBrushRadius(r) {

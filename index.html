@@ -178,11 +178,25 @@
         <h2>Corte por contorno</h2>
         <div class="panel-body">
           <p class="hint">Trace uma linha sobre a peça, em volta da parte que quer separar (um chifre, uma alça), até
-            voltar ao começo. O corte atravessa a parede inteira, também em peça oca, e a tampa sai plana para apoiar na mesa.</p>
-          <label class="check" title="Furos nas duas faces do corte e um pino solto (formato e tamanho do painel Pinos). A escolha é a mesma do Dividir cor e fica guardada."><input type="checkbox" id="contour-pins" checked> Criar pinos de encaixe</label>
-          <label class="inline" title="Vão entre o pino e o furo, para encaixar sem forçar. 0,15 a 0,2 mm costuma servir.">Folga do encaixe (mm) <input type="number" id="contour-tol" value="0.15" min="0" max="1" step="0.05"></label>
+            voltar ao começo. O corte atravessa a parede inteira, também em peça oca, e a tampa segue a curva do traço.</p>
+          <label class="inline" title="Seguindo a curva: a base sai limpa, do jeito que foi modelada. Plana: apoia na mesa ao imprimir, mas o plano apara a base onde ela é curva (a prévia mostra quanto, antes de cortar).">Tampa
+            <select id="contour-cap"><option value="curve">Seguindo a curva</option><option value="flat">Plana (apoiar na mesa)</option></select></label>
+          <label class="inline" title="Escolhido aqui, só para o corte por contorno (o Dividir cor tem a escolha dele).">Encaixe
+            <select id="contour-joint"><option value="none">Nenhum (faces lisas)</option><option value="pins" selected>Pinos</option><option value="dovetail">Cauda de andorinha</option></select></label>
+          <div class="row3" id="contour-pin-opts">
+            <label title="0 = automática, pela área do corte">Quantos <input type="number" id="contour-pin-count" value="0" min="0" max="9" step="1"></label>
+            <label>Diâmetro <input type="number" id="contour-pin-diam" value="5" min="1" max="20" step="0.5"></label>
+            <label>Altura <input type="number" id="contour-pin-len" value="12" min="2" max="40" step="1"></label>
+          </div>
+          <div class="row3" id="contour-dt-opts" hidden>
+            <label title="Largura do trilho junto da face (3 a 30 mm)">Largura <input type="number" id="contour-dt-w" value="8" min="3" max="30" step="0.5"></label>
+            <label title="Altura do trilho (1,5 a 10 mm)">Profund. <input type="number" id="contour-dt-d" value="4" min="1.5" max="10" step="0.5"></label>
+            <label title="Quanto o trilho abre para cima (5° a 25°): mais ângulo trava mais, mas força mais a peça">Ângulo° <input type="number" id="contour-dt-a" value="15" min="5" max="25" step="1"></label>
+          </div>
+          <label class="inline" title="Vão entre as peças do encaixe, para montar sem forçar. 0,15 a 0,2 mm costuma servir.">Folga do encaixe (mm) <input type="number" id="contour-tol" value="0.15" min="0" max="1" step="0.05"></label>
+          <p class="hint" id="contour-joint-hint"></p>
           <button id="btn-contour" class="primary">Traçar contorno</button>
-          <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar e cortar. Esc cancela.</p>
+          <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar. Com tampa plana ou encaixe, aparece uma prévia antes de cortar. Esc cancela.</p>
         </div>
       </section>
       <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto" hidden>

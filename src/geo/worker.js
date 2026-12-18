@@ -6,7 +6,7 @@ import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
-import { smoothTrace, isClosedTrace, traceNormal } from './contour.js';
+import { smoothTrace, closableTrace, traceNormal, membrane } from './contour.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -202,28 +202,42 @@ function pointInPolys(x, y, polys) {
  * dentro do material dos dois lados do corte. Em superfícies curvas, um furo que está
  * dentro da seção ainda pode "vazar" pela lateral acima ou abaixo do corte.
  */
-function connectorPoints(man, fr, offset, conn, section = null) {
+function connectorPoints(man, fr, offset, conn, section = null, surf = null, frames = null) {
   const r = circumR(conn.shape, conn.diameter / 2 + conn.tolerance);
   const skin = Math.min(conn.wall, 1);
   const testR = r + skin;
-  const to3D = ([x, y]) => [
+  // Tampa curva (corte por contorno): o ponto fica sobre a superfície e o pino nasce perpendicular a ela
+  const to3D = surf ? ([x, y]) => surf.point(x, y) : ([x, y]) => [
     fr.u[0] * x + fr.v[0] * y + fr.n[0] * offset,
     fr.u[1] * x + fr.v[1] * y + fr.n[1] * offset,
     fr.u[2] * x + fr.v[2] * y + fr.n[2] * offset,
   ];
-  const embedded = (p) => pinFits(man, fr, p, conn);
+  const frameAt = surf ? ([x, y]) => surf.frame(x, y) : () => fr;
+  const embedded = (c) => pinFits(man, frameAt(c), to3D(c), conn);
   const pts = [];
   const all2d = [];
-  for (const island of sectionIslands(man, fr, offset, r + conn.wall, section)) {
+  const islands = sectionIslands(man, fr, offset, r + conn.wall, section);
+  const totalArea = islands.reduce((a, isl) => a + isl.sectionArea, 0) || 1;
+  for (const island of islands) {
     const { cands, cx, cy, w, h, bigEnough, sectionArea } = island;
     cands.sort((a, b) => ((a[0] - cx) ** 2 + (a[1] - cy) ** 2) - ((b[0] - cx) ** 2 + (b[1] - cy) ** 2));
-    // Automático: 1 pino (2 em ilhas grandes). Por área: 1 pino a cada `perArea` cm² da face, até 9.
-    const want = conn.perArea > 0
-      ? Math.min(9, Math.max(1, Math.round(sectionArea / (conn.perArea * 100))))
-      : (bigEnough ? 2 : 1);
+    // Quantidade escolhida: dividida entre as ilhas pela área. Automático: 1 pino (2 em ilhas grandes).
+    // Por área: 1 pino a cada `perArea` cm² da face, até 9.
+    const want = conn.count > 0
+      ? Math.max(1, Math.round((conn.count * sectionArea) / totalArea))
+      : conn.perArea > 0
+        ? Math.min(9, Math.max(1, Math.round(sectionArea / (conn.perArea * 100))))
+        : (bigEnough ? 2 : 1);
     const minSep = want > 1
       ? Math.max(Math.max(w, h) * (want === 2 ? 0.45 : 0.9 / Math.sqrt(want)), conn.diameter * 2.5)
       : 0;
+    // Quantidade escolhida (2 ou mais): começa pelos pontos numa roda em volta do centro, para os pinos se
+    // espalharem (pelo mais central, o primeiro pino tomaria o meio e não sobraria lugar para os outros)
+    if (conn.count > 0 && want > 1) {
+      const rho = Math.min(minSep / (2 * Math.sin(Math.PI / want)), Math.max(w, h) / 2);
+      const dc = (a) => Math.abs(Math.hypot(a[0] - cx, a[1] - cy) - rho);
+      cands.sort((a, b) => dc(a) - dc(b));
+    }
     const accepted = [];
     let attempts = 0;
     // Distância mínima entre quaisquer dois pinos (de qualquer ilha): furos não podem se encostar
@@ -233,9 +247,10 @@ function connectorPoints(man, fr, offset, conn, section = null) {
       if (accepted.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < minSep)) continue;
       if (all2d.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < globalSep)) continue;
       attempts++;
-      if (embedded(to3D(c))) { accepted.push(c); all2d.push(c); }
+      if (embedded(c)) { accepted.push(c); all2d.push(c); }
     }
     pts.push(...accepted.map(to3D));
+    frames?.push(...accepted.map(frameAt));
   }
   return pts;
 }
@@ -349,7 +364,7 @@ function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
 }
 
 /**
- * Põe os pinos nos pontos `pts` (raios `radii`), com eixo na normal fr.n: furos nos dois lados e pino solto em
+ * Põe os pinos nos pontos `pts` (raios `radii`), com eixo na normal fr.n (ou fr[i].n, um sistema por pino): furos nos dois lados e pino solto em
  * `pins`, ou pino fixo saindo de `pos` (o lado para onde fr.n aponta) para dentro de `neg`. Devolve { pos, neg }.
  */
 function applyConnectors(pos, neg, fr, pts, radii, conn, pins) {
@@ -360,12 +375,13 @@ function applyConnectors(pos, neg, fr, pts, radii, conn, pins) {
   const fixed = conn.mode === 'fixed' || shape === 'pyr';
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], r = radii[i];
+    const f = Array.isArray(fr) ? fr[i] : fr; // um sistema por pino na tampa curva
     if (fixed) {
       // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
-      pos = track(pos.add(halfAlong(fr, p, shape, r, half, -1, 0.4)));
-      neg = track(neg.subtract(halfAlong(fr, p, shape, r + tol, half + tol * 2, -1, 0.1)));
+      pos = track(pos.add(halfAlong(f, p, shape, r, half, -1, 0.4)));
+      neg = track(neg.subtract(halfAlong(f, p, shape, r + tol, half + tol * 2, -1, 0.1)));
     } else {
-      const hole = connectorAlong(fr, p, shape, r + tol, half + tol * 2);
+      const hole = connectorAlong(f, p, shape, r + tol, half + tol * 2);
       pos = track(pos.subtract(hole));
       neg = track(neg.subtract(hole));
       pins.push(halfConnector(shape, r, conn.length));
@@ -540,6 +556,456 @@ function pinParts(pins, box) {
 
 const sideFilter =(n, offset, positive) => (x, y, z) => (dot([x, y, z], n) >= offset) === positive;
 
+
+// --- Corte por contorno -----------------------------------------------------------
+
+const CAP_GRID = 90; // células da grade da tampa curva, no lado maior
+
+/**
+ * Malha fechada da região entre z = H (embaixo, uma altura por vértice da grade) e z = top (em cima), sobre a grade
+ * u0 + i·du, v0 + j·dv no sistema fr. Feita à mão: grade embaixo, tampa em cima e quatro paredes.
+ */
+function heightSolid(fr, Hgrid, u0, du, nu, v0, dv, nv, top) {
+  const NV = nv + 1, nb = (nu + 1) * NV;
+  const P = new Float32Array(nb * 6);
+  const put = (k, u, v, z) => { for (let a = 0; a < 3; a++) P[k * 3 + a] = fr.u[a] * u + fr.v[a] * v + fr.n[a] * z; };
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    const k = i * NV + j, u = u0 + i * du, v = v0 + j * dv;
+    put(k, u, v, Hgrid[k]);
+    put(nb + k, u, v, top);
+  }
+  const T = [];
+  const id = (i, j) => i * NV + j;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const a = id(i, j), b = id(i + 1, j), c = id(i + 1, j + 1), d = id(i, j + 1);
+    T.push(a, c, b, a, d, c); // embaixo, virada para -n
+    T.push(nb + a, nb + b, nb + c, nb + a, nb + c, nb + d); // em cima
+  }
+  for (let i = 0; i < nu; i++) {
+    let a = id(i, 0), b = id(i + 1, 0);
+    T.push(a, b, nb + b, a, nb + b, nb + a); // v = v0
+    a = id(i, nv); b = id(i + 1, nv);
+    T.push(a, nb + b, b, a, nb + a, nb + b); // v = v1
+  }
+  for (let j = 0; j < nv; j++) {
+    let a = id(0, j), b = id(0, j + 1);
+    T.push(a, nb + b, b, a, nb + a, nb + b); // u = u0
+    a = id(nu, j); b = id(nu, j + 1);
+    T.push(a, b, nb + b, a, nb + b, nb + a); // u = u1
+  }
+  return track(new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: P, triVerts: new Uint32Array(T) })));
+}
+
+/** Envelope de baixo das alturas `hs` em função de `vs` (faixas de v), liso, nunca acima do traço. */
+function lowerEnvelope(vs, hs, v0, v1, bins = 48) {
+  const w = (v1 - v0) / bins;
+  const raw = new Array(bins).fill(Infinity);
+  vs.forEach((v, i) => { const k = Math.min(bins - 1, Math.max(0, Math.floor((v - v0) / w))); raw[k] = Math.min(raw[k], hs[i]); });
+  // Faixas sem ponto: a altura da vizinha mais perto
+  const filled = raw.map((x, k) => {
+    if (x < Infinity) return x;
+    for (let d = 1; d < bins; d++) {
+      if (k - d >= 0 && raw[k - d] < Infinity) return raw[k - d];
+      if (k + d < bins && raw[k + d] < Infinity) return raw[k + d];
+    }
+    return 0;
+  });
+  const g = filled.map((x, k) => Math.min(x, (filled[Math.max(0, k - 1)] + 2 * x + filled[Math.min(bins - 1, k + 1)]) / 4));
+  return (v) => {
+    const f = (v - v0) / w - 0.5;
+    const k = Math.max(0, Math.min(bins - 1, Math.floor(f)));
+    const t = Math.max(0, Math.min(1, f - k));
+    return g[k] + t * (g[Math.min(bins - 1, k + 1)] - g[k]);
+  };
+}
+
+/**
+ * Tampa do corte por contorno, no sistema fr (n = para o lado da protuberância):
+ * 'curve' = membrana que passa pelo traço (segue a curva da base, sem aparar), 'flat' = plano no ponto mais baixo do
+ * traço (apoia na mesa; apara o que fica entre o plano e o traço), 'ruled' = só sobe e desce ao longo de v (a cauda de
+ * andorinha desliza ao longo de u). Devolve o cortador (coluna do traço, de pé sobre a tampa) e a tampa H(u, v).
+ */
+function capSurface(pts, fr, mode, grow, diag) {
+  let poly = pts.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
+  let hs = pts.map((p) => dot(p, fr.n));
+  if (area2(poly) < 0) { poly = poly.slice().reverse(); hs = hs.slice().reverse(); }
+  let section = track(new M.CrossSection([poly], 'Positive'));
+  if (section.isEmpty() || section.area() < 1e-3) return null;
+  section = track(section.offset(grow, 'Round'));
+  const sb = section.bounds();
+  const pad = grow + 0.5;
+  const u0 = sb.min[0] - pad, v0 = sb.min[1] - pad;
+  const U = sb.max[0] + pad - u0, V = sb.max[1] + pad - v0;
+  const cell = Math.max(Math.max(U, V) / CAP_GRID, 0.08);
+  const low = Math.min(...hs);
+  let f, nu, nv;
+  if (mode === 'flat') { f = () => low; nu = 1; nv = 1; }
+  else if (mode === 'ruled') {
+    const g = lowerEnvelope(poly.map((q) => q[1]), hs, v0, v0 + V);
+    f = (u, v) => g(v); nu = 1; nv = Math.ceil(V / cell);
+  } else {
+    // Até 240 pontos do traço bastam para a membrana (a grade é mais grossa que isso)
+    const K = Math.min(240, poly.length);
+    const idx = Array.from({ length: K }, (_, k) => Math.floor((k * poly.length) / K));
+    f = membrane(idx.map((i) => poly[i]), idx.map((i) => hs[i]));
+    nu = Math.ceil(U / cell); nv = Math.ceil(V / cell);
+  }
+  const du = U / nu, dv = V / nv, NV = nv + 1;
+  const Hgrid = new Float64Array((nu + 1) * NV);
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) Hgrid[i * NV + j] = f(u0 + i * du, v0 + j * dv);
+  // Altura exata da tampa feita (mesmos triângulos da grade), para achar a face do corte depois
+  const H = (u, v) => {
+    const fu = Math.max(0, Math.min(nu - 1e-9, (u - u0) / du)), fv = Math.max(0, Math.min(nv - 1e-9, (v - v0) / dv));
+    const i = Math.floor(fu), j = Math.floor(fv), s = fu - i, t = fv - j;
+    const ha = Hgrid[i * NV + j], hb = Hgrid[(i + 1) * NV + j], hc = Hgrid[(i + 1) * NV + j + 1], hd = Hgrid[i * NV + j + 1];
+    return s >= t ? ha + s * (hb - ha) + t * (hc - hb) : ha + t * (hd - ha) + s * (hc - hd);
+  };
+  let lowH = Infinity;
+  for (const h of Hgrid) lowH = Math.min(lowH, h);
+  const top = Math.max(...hs) + diag * 2 + 10;
+  const hf = heightSolid(fr, Hgrid, u0, du, nu, v0, dv, nv, top);
+  const column = track(track(track(section.extrude(top - lowH + 2)).translate([0, 0, lowH - 1])).transform(frameMatrix(fr)));
+  const cutter = track(hf.intersect(column));
+  const point = (u, v) => { const h = H(u, v); return [0, 1, 2].map((a) => fr.u[a] * u + fr.v[a] * v + fr.n[a] * h); };
+  const frame = (u, v) => {
+    const e = Math.max(0.05, cell / 2);
+    const gu = (H(u + e, v) - H(u - e, v)) / (2 * e), gv = (H(u, v + e) - H(u, v - e)) / (2 * e);
+    return basis(norm([0, 1, 2].map((a) => fr.n[a] - gu * fr.u[a] - gv * fr.v[a])));
+  };
+  return { fr, mode, section, cutter, H, point, frame, low: lowH, poly, hs };
+}
+
+/** Divide `whole` pelo cortador: resto = maior pedaço de fora; recorte = o de dentro e as sobras grudadas nele. */
+function splitByCutter(whole, cutter, dust) {
+  const [inside, outside] = whole.split(cutter);
+  track(inside); track(outside);
+  const comps = outside.decompose().map(track);
+  if (!comps.length || inside.isEmpty()) return null;
+  let rest = comps[0];
+  for (const c of comps) if (c.volume() > rest.volume()) rest = c;
+  // O que se curva para fora da coluna (e não é o resto) vai junto com o recorte; poeira de conta (< dust) sai
+  const extra = comps.filter((c) => c !== rest && c.volume() > dust);
+  let cut = extra.length ? track(M.Manifold.union([inside, ...extra])) : inside;
+  const pieces = cut.decompose().map(track);
+  const real = pieces.filter((c) => c.volume() > dust);
+  if (!real.length) return null;
+  if (real.length < pieces.length) cut = real.length === 1 ? real[0] : track(M.Manifold.union(real));
+  return { rest, cut, vCut: cut.volume(), pieces: real.length };
+}
+
+/**
+ * Face do corte numa peça já cortada: os triângulos que estão sobre a tampa (e virados para baixo, -n), no plano
+ * (u, v) da tampa. É a "seção" para pôr pinos e conferir a cauda de andorinha, também na tampa curva.
+ */
+function capSection(piece, surf) {
+  const { fr, H } = surf;
+  const mesh = piece.getMesh();
+  const np = mesh.numProp, VP = mesh.vertProperties, TV = mesh.triVerts;
+  const polys = [];
+  const loc = (k) => {
+    const x = VP[k * np], y = VP[k * np + 1], z = VP[k * np + 2];
+    const p = [x, y, z];
+    return [dot(p, fr.u), dot(p, fr.v), dot(p, fr.n), p];
+  };
+  for (let t = 0; t < TV.length; t += 3) {
+    const a = loc(TV[t]), b = loc(TV[t + 1]), c = loc(TV[t + 2]);
+    if (![a, b, c].every((q) => Math.abs(q[2] - H(q[0], q[1])) < 0.01)) continue;
+    const nrm = cross([0, 1, 2].map((k) => b[3][k] - a[3][k]), [0, 1, 2].map((k) => c[3][k] - a[3][k]));
+    const len = Math.hypot(nrm[0], nrm[1], nrm[2]);
+    if (!(len > 1e-12) || dot(nrm, fr.n) > -0.2 * len) continue;
+    polys.push([[a[0], a[1]], [c[0], c[1]], [b[0], b[1]]]); // virada para -n: no plano fica horária; inverte
+  }
+  if (!polys.length) return null;
+  const cs = track(track(track(new M.CrossSection(polys, 'Positive')).offset(0.01, 'Miter')).offset(-0.01, 'Miter'));
+  return cs.isEmpty() ? null : cs;
+}
+
+/** Maior raio de círculo que cabe na seção (meia espessura da parte mais grossa da face). */
+function inscribedRadius(cs) {
+  let lo = 0, hi = 0;
+  const b = cs.bounds();
+  hi = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1]) / 2;
+  for (let k = 0; k < 18; k++) {
+    const mid = (lo + hi) / 2;
+    const s = cs.offset(-mid, 'Round');
+    const empty = s.isEmpty();
+    s.delete();
+    if (empty) hi = mid; else lo = mid;
+  }
+  return lo;
+}
+
+const rect2 = (x0, y0, x1, y1) => track(new M.CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'));
+const fmt1 = (x) => (Math.round(x * 10) / 10).toLocaleString('pt-BR');
+
+/**
+ * Cauda de andorinha no corte por contorno: trilho (macho) saindo da face do resto, canaleta (fêmea) no recorte, aberta
+ * num lado para o recorte entrar deslizando; o outro lado fecha (batente). A tampa precisa ser reta na direção de
+ * deslizar ('ruled' ou plana), então procura a direção que menos apara a base, em que o trilho cabe com parede em
+ * volta e o recorte sai deslizando sem bater no resto. Devolve { ok, split, surf, male, maleUp, slot } ou { ok: false, warn }.
+ */
+function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
+  const clamp = (x, a, b, d) => Math.min(b, Math.max(a, Number.isFinite(+x) && +x > 0 ? +x : d));
+  const wB = clamp(conn.dtWidth, 3, 30, 8), dD = clamp(conn.dtDepth, 1.5, 10, 4);
+  const ang = (clamp(conn.dtAngle, 5, 25, 15) * Math.PI) / 180;
+  const tol = Math.max(0, conn.tolerance || 0), wall = 1.6;
+  const spread = dD * Math.tan(ang), wTop = wB + 2 * spread;
+  const b0 = basis(n);
+  // Direções para deslizar: a que menos apara a base vem primeiro
+  const cands = [];
+  for (let k = 0; k < 8; k++) {
+    const th = (k * Math.PI) / 8;
+    const t = norm([0, 1, 2].map((a) => Math.cos(th) * b0.u[a] + Math.sin(th) * b0.v[a]));
+    const fr = { u: t, v: cross(n, t), n };
+    let score = 0;
+    if (cap !== 'flat') {
+      const vs = pts.map((p) => dot(p, fr.v)), hs = pts.map((p) => dot(p, n));
+      const g = lowerEnvelope(vs, hs, Math.min(...vs) - 1, Math.max(...vs) + 1);
+      for (let i = 0; i < pts.length; i++) {
+        const q = pts[(i + 1) % pts.length];
+        score += (hs[i] - g(vs[i])) * Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1], q[2] - pts[i][2]);
+      }
+    }
+    cands.push({ fr, score });
+  }
+  cands.sort((a, b) => a.score - b.score);
+  let warn = null;
+  let room = 0; // largura de trilho que caberia (para sugerir)
+  const trap = [[-wB / 2, 0], [wB / 2, 0], [wB / 2 + spread, dD], [-wB / 2 - spread, dD]];
+  const trapArea = ((wB + wTop) / 2) * dD;
+  for (const c of cands.slice(0, 3)) {
+    const { fr } = c;
+    const surf = capSurface(pts, fr, cap === 'flat' ? 'flat' : 'ruled', grow, diag);
+    if (!surf) continue;
+    const sp = splitByCutter(whole, surf.cutter, dust);
+    if (!sp) continue;
+    const cs = capSection(sp.cut, surf);
+    if (!cs) continue;
+    const isl = cs.decompose().map(track).sort((a, b) => b.area() - a.area())[0];
+    const ib = isl.bounds();
+    room = Math.max(room, (ib.max[1] - ib.min[1]) - 2 * (wall + tol) - 2 * spread);
+    const vc = (ib.min[1] + ib.max[1]) / 2;
+    const half = wTop / 2 + tol + wall;
+    const inter = track(cs.intersect(rect2(ib.min[0] - 20, vc - half, ib.max[0] + 20, vc + half)));
+    if (inter.isEmpty()) { warn = warn || 'small'; continue; }
+    const tb = inter.bounds();
+    const ta = tb.min[0], tz = tb.max[0], ext = tz - ta;
+    const stop = Math.max(wall, 3);
+    if (ext < stop + Math.max(2 * wB, 8)) { warn = warn || 'small'; continue; }
+    // Sistema do trilho: perfil no plano (b, m), comprido ao longo de t = fr.u; m = normal da tampa no meio
+    const tm = (ta + tz) / 2;
+    const e = 0.5;
+    const gv = (surf.H(tm, vc + e) - surf.H(tm, vc - e)) / (2 * e);
+    const m = norm([0, 1, 2].map((a) => n[a] - gv * fr.v[a]));
+    const bdir = cross(m, fr.u);
+    let dev = 0;
+    for (let k = -4; k <= 4; k++) {
+      const v = vc + (k / 4) * (wTop / 2 + tol);
+      dev = Math.max(dev, Math.abs(surf.H(tm, v) - (surf.H(tm, vc) + gv * (v - vc))));
+    }
+    const embed = 1 + dev;
+    const o = [0, 1, 2].map((a) => fr.v[a] * vc + n[a] * surf.H(tm, vc));
+    const railFr = { u: bdir, v: m, n: fr.u };
+    const prism = (cs2, a, b) => track(track(track(cs2.extrude(b - a)).translate([0, 0, a])).transform(frameMatrix(railFr, o)));
+    // Trilho: o trapézio (largo em cima, é o que trava) mais uma base reta enterrada `embed` mm no resto
+    const trapCS = track(new M.CrossSection([[[-wB / 2, -embed], [wB / 2, -embed], [wB / 2, 0], [wB / 2 + spread, dD], [-wB / 2 - spread, dD], [-wB / 2, 0]]], 'Positive'));
+    const trap0 = track(new M.CrossSection([trap], 'Positive'));
+    const slotCS = track(trap0.offset(tol, 'Miter'));
+    const wallCS = track(trap0.offset(tol + wall, 'Miter'));
+    for (const s of [-1, 1]) {
+      // s = -1: o recorte entra (e sai) pelo lado de t menor; o batente fica no outro lado
+      const t0 = s < 0 ? ta - 5 : ta + stop, t1 = s < 0 ? tz - stop : tz + 5;
+      // Face contínua embaixo do trilho (não um anel de parede fina)
+      const r0 = s < 0 ? ta : ta + stop, r1 = s < 0 ? tz - stop : tz;
+      const foot = rect2(r0, vc - wTop / 2, r1, vc + wTop / 2);
+      if (track(cs.intersect(foot)).area() < 0.95 * (r1 - r0) * wTop) { warn = warn || 'thin'; continue; }
+      const rail = prism(trapCS, t0, t1);
+      const maleUp = track(rail.intersect(sp.cut));
+      if (maleUp.volume() < 0.9 * trapArea * (r1 - r0)) { warn = warn || 'thin'; continue; }
+      // Parede em volta da canaleta, dentro do recorte (sem furar a superfície de fora nem o oco)
+      const lo = s < 0 ? ta + wall : ta + stop - tol - wall, hi = s < 0 ? tz - stop + tol + wall : tz - wall;
+      const test = track(prism(wallCS, lo, hi).intersect(surf.cutter));
+      const tv = test.volume();
+      if (tv <= 0 || track(test.intersect(whole)).volume() < 0.97 * tv) { warn = warn || 'thin'; continue; }
+      // Deslizar: para sair, o recorte anda para o lado do batente (a ponta aberta da canaleta passa pelo trilho)
+      // sem bater no resto
+      let blocked = false;
+      for (const k of [0.5, 1.05]) {
+        const d = -s * k * (ext + 2);
+        const moved = track(sp.cut.translate([0, 1, 2].map((a) => fr.u[a] * d)));
+        if (track(moved.intersect(sp.rest)).volume() > Math.max(0.5, sp.vCut * 1e-4)) { blocked = true; break; }
+      }
+      if (blocked) { warn = 'blocked'; continue; }
+      const male = track(rail.intersect(whole));
+      const slot = prism(slotCS, s < 0 ? t0 - 1 : t0 - tol, s < 0 ? t1 + tol : t1 + 1);
+      return { ok: true, split: sp, surf, male, maleUp, slot, slide: fr.u.map((x) => -x * s) };
+    }
+  }
+  const msg = {
+    blocked: 'a cauda de andorinha não tem por onde deslizar: em todas as direções o recorte bate na peça ao sair. Use pinos',
+    thin: room >= 3
+      ? `a face do corte é fina demais para essa cauda (parede ou oco no caminho). Cabe uma de até ${fmt1(room)} mm de largura, ou use pinos`
+      : 'a face do corte é fina demais para cauda de andorinha (parede ou oco no caminho). Use pinos ou nenhum encaixe',
+    small: room >= 3
+      ? `a face do corte é pequena para essa cauda. Cabe uma de até ${fmt1(room)} mm de largura, ou use pinos`
+      : 'a face do corte é pequena demais para cauda de andorinha. Use pinos ou nenhum encaixe',
+  };
+  return { ok: false, warn: msg[warn] || msg.small };
+}
+
+
+// O que a prévia do contorno calculou, para o corte logo depois não refazer (as booleanas são o que demora)
+let contourCache = null; // { key, plan, objs }
+function dropContourCache() {
+  for (const o of contourCache?.objs || []) free(o);
+  contourCache = null;
+}
+
+/** Chave da prévia: a mesma peça, o mesmo traço e as mesmas opções. */
+function contourKey({ part, trace, cap = 'curve', conn = {}, normal = null }) {
+  let h = 0;
+  const mix = (x) => { h = (Math.imul(h ^ Math.round(x * 1e4), 2654435761) + 0x9e3779b9) | 0; };
+  const P = part.positions;
+  mix(P.length); mix(part.indices.length);
+  for (let i = 0; i < P.length; i += 97) mix(P[i]);
+  for (const p of trace || []) { mix(p[0]); mix(p[1]); mix(p[2]); }
+  const c = { ...conn };
+  return `${h}|${cap}|${JSON.stringify(c)}|${(trace || []).length}`;
+}
+
+/**
+ * Contas do corte por contorno (sem aplicar os encaixes): lado, tampa, divisão, aparo e onde os encaixes nascem.
+ * Ver OPS.contourCut.
+ */
+function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview = false, normal: hint = null }, progress) {
+  const closed = trace && closableTrace(trace);
+  if (!closed) {
+    throw new Error('O contorno está aberto: continue o traço até voltar perto do começo (o ponto inicial acende) para fechar a volta.');
+  }
+  progress?.(0.05, 'conferindo a peça');
+  const whole = toManifold(part);
+  const total = whole.volume();
+  const box = whole.boundingBox();
+  const diag = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
+  const pts = smoothTrace(closed, 2, Math.max(0.05, diag / 2000));
+  const n0 = traceNormal(pts);
+  if (!n0) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
+  // Folga para fora do traço: a parede da coluna fica logo além da superfície (sem lascas finas no resto)
+  const grow = Math.max(0.05, Math.min(0.3, diag / 1500));
+  const dust = Math.max(0.2, total * 1e-7);
+  const kind = conn.kind || (conn.enabled ? 'pins' : 'none');
+  const flat = cap === 'flat';
+  const attempt = (n, mode) => {
+    const surf = capSurface(pts, basis(n), mode, grow, diag);
+    if (!surf) return null;
+    const sp = splitByCutter(whole, surf.cutter, dust);
+    return sp && { ...sp, surf, n };
+  };
+  const bad = (r) => !r || r.vCut <= Math.max(1e-3, total * 1e-6) || r.rest.volume() <= 1e-3;
+  const refuse = () => new Error('O contorno não separa a peça em duas: trace em volta de uma parte que sai da peça (como um chifre ou uma alça), dando a volta completa.');
+  // Lado da protuberância: o que a prévia já achou; senão, para onde aponta, em média, a superfície ao longo do
+  // traço; na dúvida, o lado que recorta menos (a protuberância é a parte menor)
+  progress?.(0.2, 'cortando ao longo do contorno');
+  let side = 0;
+  if (hint && Math.abs(dot(norm(hint), n0)) > 0.99) side = Math.sign(dot(hint, n0));
+  else if (normals?.length === trace.length) {
+    const s = normals.reduce((acc, m) => acc + dot(m, n0), 0) / normals.length;
+    if (Math.abs(s) > 0.15) side = Math.sign(s);
+  }
+  let curve = null;
+  if (!side) {
+    const up = attempt(n0, 'curve'), down = attempt(n0.map((v) => -v), 'curve');
+    const ok = [up, down].filter((r) => r && r.vCut > 1e-3 && r.vCut < total * 0.999);
+    curve = ok.sort((a, b) => a.vCut - b.vCut)[0] || up;
+    if (bad(curve)) throw refuse();
+  }
+  const n = curve ? curve.n : side > 0 ? n0 : n0.map((v) => -v);
+  // Tampa que segue a curva: a referência do aparo (só o cortador; a divisão só se for ela a usada)
+  const curveSurf = curve ? curve.surf : capSurface(pts, basis(n), 'curve', grow, diag);
+  if (!curveSurf) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
+  let chosen = null;
+  let joint = null;
+  const info = { kind, placed: 0, wanted: 0, warn: null };
+  if (kind === 'dovetail') {
+    progress?.(0.35, 'procurando por onde a cauda de andorinha desliza');
+    joint = planDovetail(whole, pts, n, cap, grow, dust, conn, diag);
+    if (joint.ok) chosen = { ...joint.split, surf: joint.surf, n };
+    else info.warn = joint.warn;
+  }
+  if (!chosen && flat) chosen = attempt(n, 'flat');
+  if (!chosen) chosen = curve || attempt(n, 'curve');
+  if (bad(chosen)) throw refuse();
+  const capUsed = chosen.surf.mode;
+  // Aparo: o que a tampa reta (plana, ou reta para a cauda deslizar) muda em relação à tampa que segue a curva
+  let trim = 0, trimMan = null;
+  if (capUsed !== 'curve') {
+    progress?.(0.5, 'medindo o aparo da tampa');
+    const a = chosen.surf.cutter, b = curveSurf.cutter;
+    // A mais no recorte: dentro do cortador reto e fora do curvo (só olha o recorte, que é pequeno)
+    const more = track(chosen.cut.intersect(track(a.subtract(b))));
+    const parts = [more];
+    // A menos (o curvo pegaria e o reto não): raro na plana; acontece na tampa reta da cauda
+    const less = track(b.subtract(a));
+    if (less.volume() > 1e-3) parts.push(track(chosen.rest.intersect(less)));
+    trimMan = parts.length > 1 ? track(M.Manifold.union(parts)) : more;
+    trim = trimMan.volume();
+  }
+  const pinPts = [], pinFrames = [];
+  const pinConn = {
+    shape: 'cyl', mode: 'separate', wall: 1.2, perArea: 0, labels: false,
+    count: Math.max(0, Math.round(+conn.count || 0)),
+    diameter: Math.max(1, +conn.diameter || 5), length: Math.max(2, +conn.length || 12),
+    tolerance: Math.max(0, +conn.tolerance || 0),
+  };
+  if (kind === 'pins') {
+    progress?.(0.6, 'procurando lugar para os pinos');
+    const cs = capSection(chosen.cut, chosen.surf);
+    // Conferir cada furo contra a peça inteira é uma booleana na malha grande por tentativa: confere contra um
+    // pedaço em volta da face do corte (cabe o pino inteiro, com folga)
+    let local = whole;
+    if (cs) {
+      const b = cs.bounds(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+        const q = chosen.surf.point(b.min[0] + ((b.max[0] - b.min[0]) * i) / 4, b.min[1] + ((b.max[1] - b.min[1]) * j) / 4);
+        for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); }
+      }
+      const m = pinConn.length + 5;
+      const crop = track(track(M.Manifold.cube([hi[0] - lo[0] + 2 * m, hi[1] - lo[1] + 2 * m, hi[2] - lo[2] + 2 * m], false)).translate([lo[0] - m, lo[1] - m, lo[2] - m]));
+      local = track(whole.intersect(crop));
+      pinPts.push(...connectorPoints(local, chosen.surf.fr, 0, pinConn, cs, chosen.surf, pinFrames));
+    }
+    info.placed = pinPts.length;
+    info.wanted = pinConn.count || null;
+    if (!pinPts.length || (pinConn.count && pinPts.length < pinConn.count)) {
+      const rmax = cs ? inscribedRadius(cs) : 0;
+      const skin = Math.min(pinConn.wall, 1);
+      const dmax = Math.floor(2 * (rmax - skin - pinConn.tolerance) * 2) / 2;
+      info.warn = pinPts.length
+        ? `couberam ${pinPts.length} de ${pinConn.count} pinos (a face do corte não tem lugar para mais com parede em volta)`
+        : dmax >= 2 && dmax < pinConn.diameter
+          ? `nenhum pino de ${fmt1(pinConn.diameter)} mm coube: a face do corte tem ~${fmt1(2 * rmax)} mm na parte mais grossa. Cabe pino de até ${fmt1(dmax)} mm (e talvez mais curto)`
+          : dmax >= 2
+            ? (() => {
+              // Largura cabe: o que falta é fundo (parede fina de um dos lados). Procura a altura que cabe
+              for (const f of [0.75, 0.5, 0.35]) {
+                const L = Math.floor(pinConn.length * f * 2) / 2;
+                if (L < 3) break;
+                if (connectorPoints(local, chosen.surf.fr, 0, { ...pinConn, length: L, count: 1 }, cs, chosen.surf).length) {
+                  return `nenhum pino coube com ${fmt1(pinConn.length)} mm de altura (um dos lados do corte tem parede fina): cabe pino de ${fmt1(L)} mm de altura`;
+                }
+              }
+              return `nenhum pino coube com ${fmt1(pinConn.length)} mm de altura (um dos lados do corte tem parede fina): tente um pino mais curto ou corte sem encaixe`;
+            })()
+            : `a face do corte é fina demais para pinos (~${fmt1(2 * rmax)} mm na parte mais grossa): corte sem encaixe ou trace numa parte mais grossa`;
+    }
+  }
+  return {
+    pos: chosen.cut, neg: chosen.rest, pieces: chosen.pieces, vCut: chosen.vCut, n, capUsed, trim,
+    trimMan: preview ? trimMan : null, info, pinPts, pinFrames, pinConn, box,
+    joint: joint?.ok ? { male: joint.male, maleUp: joint.maleUp, slot: joint.slot, slide: joint.slide } : null,
+  };
+}
+
 // --- Operações ------------------------------------------------------------------
 
 const OPS = {
@@ -580,93 +1046,74 @@ const OPS = {
   /**
    * Corte por contorno: `trace` = pontos [x, y, z] desenhados sobre a superfície da peça (no sistema da peça), numa
    * volta fechada; `normals` (opcional) = normal da superfície em cada ponto, para saber de que lado fica a
-   * protuberância. O traço, no plano médio dele, vira uma coluna que começa no ponto mais baixo do traço e sai
-   * para o lado da protuberância: a tampa do corte é plana e o corte atravessa a parede inteira (peça oca também).
-   * O resto é o maior pedaço da peça fora da coluna; o recorte é todo o restante (inclusive o que se curva para
-   * fora da coluna). `conn.enabled` põe pinos na tampa, com a folga `conn.tolerance`.
+   * protuberância. O traço vira uma coluna (no plano médio dele, para o lado da protuberância) de pé sobre a tampa:
+   * `cap` = 'curve' (padrão: membrana que passa pelo traço, segue a curva da base sem aparar) ou 'flat' (plano no
+   * ponto mais baixo do traço, para apoiar na mesa; apara a base, e a prévia mostra quanto). O corte atravessa a
+   * parede inteira (peça oca também). Encaixe em `conn.kind`: 'none', 'pins' (perpendiculares à tampa, quantidade
+   * `conn.count` ou automática, `diameter`, `length`) ou 'dovetail' (`dtWidth`, `dtDepth`, `dtAngle`), sempre com a
+   * folga `conn.tolerance`. `preview` = só calcula e devolve o que mostrar antes de cortar (aparo e encaixes);
+   * `normal` = a normal que a prévia devolveu (o mesmo lado, sem conferir de novo).
    */
-  contourCut({ part, trace, normals, conn }, progress) {
-    if (!trace || !isClosedTrace(trace)) {
-      throw new Error('O contorno está aberto: continue o traço até voltar perto do começo (o ponto inicial acende) para fechar a volta.');
+  contourCut(args, progress) {
+    const { part, preview = false } = args;
+    // A prévia e o corte logo depois fazem as mesmas contas: o corte aproveita o que a prévia guardou
+    const key = contourKey(args);
+    let plan = !preview && contourCache?.key === key ? contourCache.plan : null;
+    if (!plan) {
+      dropContourCache();
+      plan = planContour(args, progress);
     }
-    progress?.(0.05, 'conferindo a peça');
-    const whole = toManifold(part);
-    const total = whole.volume();
-    const box = whole.boundingBox();
-    const diag = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
-    const pts = smoothTrace(trace, 2, Math.max(0.05, diag / 2000));
-    const n0 = traceNormal(pts);
-    if (!n0) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
-    // Folga para fora do traço: a parede da coluna fica logo além da superfície (sem lascas finas no resto)
-    const grow = Math.max(0.05, Math.min(0.3, diag / 1500));
-    const build = (n) => {
-      const fr = basis(n);
-      let poly = pts.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
-      if (area2(poly) < 0) poly = poly.slice().reverse();
-      const low = Math.min(...pts.map((p) => dot(p, n)));
-      let section = track(new M.CrossSection([poly], 'Positive'));
-      if (section.isEmpty() || section.area() < 1e-3) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
-      section = track(section.offset(grow, 'Round'));
-      const o = [n[0] * low, n[1] * low, n[2] * low];
-      const column = track(track(section.extrude(diag * 2 + 10)).transform(frameMatrix(fr, o)));
-      // Uma booleana só: o que fica dentro da coluna e o que fica fora (subtrair o resto da peça inteira depois
-      // custaria uma booleana entre duas malhas grandes: dezenas de segundos em milhões de triângulos)
-      const [inside, outside] = whole.split(column);
-      track(inside); track(outside);
-      const comps = outside.decompose().map(track);
-      if (!comps.length) return null;
-      let rest = comps[0];
-      for (const c of comps) if (c.volume() > rest.volume()) rest = c;
-      // O que se curva para fora da coluna (e não é o resto) vai junto com o recorte
-      const extra = comps.filter((c) => c !== rest && c.volume() > 1e-6);
-      const cut = extra.length ? track(M.Manifold.union([inside, ...extra])) : inside;
-      const nPieces = cut.decompose().map(track).filter((c) => c.volume() > 1e-6).length;
-      return { n, fr, low, section, rest, cut, vCut: cut.volume(), pieces: nPieces };
-    };
-    // Lado da protuberância: para onde aponta, em média, a superfície ao longo do traço; na dúvida, o lado que
-    // recorta menos (a protuberância é a parte menor)
-    progress?.(0.25, 'cortando ao longo do contorno');
-    let side = 0;
-    if (normals?.length === trace.length) {
-      const s = normals.reduce((acc, m) => acc + dot(m, n0), 0) / normals.length;
-      if (Math.abs(s) > 0.15) side = Math.sign(s);
+    const { n, capUsed, trim, info, pinPts, pinFrames, pinConn, joint, pieces, box } = plan;
+    if (preview) {
+      const meshes = [];
+      if (plan.trimMan && trim > 1e-3) meshes.push({ ...fromManifold(plan.trimMan), role: 'trim' });
+      if (pinPts.length) {
+        const r = pinConn.diameter / 2;
+        const solids = pinPts.map((p, i) => connectorAlong(pinFrames[i], p, 'cyl', r, pinConn.length / 2));
+        meshes.push({ ...fromManifold(solids.length > 1 ? track(M.Manifold.union(solids)) : solids[0]), role: 'joint' });
+      }
+      if (joint) meshes.push({ ...fromManifold(joint.maleUp), role: 'joint' });
+      // Guarda (fora da limpeza do fim da operação) o que o corte vai usar
+      const objs = [plan.pos, plan.neg, ...(joint ? [joint.male, joint.slot] : [])];
+      for (const o of objs) { const k = tracked.indexOf(o); if (k >= 0) tracked.splice(k, 1); }
+      plan.trimMan = null;
+      contourCache = { key, plan, objs };
+      return { preview: { meshes, trim, cap: capUsed, joint: info, pieces, cutVolume: plan.vCut }, normal: n };
     }
-    let best;
-    if (side) best = build(side > 0 ? n0 : n0.map((v) => -v));
-    else {
-      const up = build(n0), down = build(n0.map((v) => -v));
-      const ok = [up, down].filter((r) => r && r.vCut > 1e-3 && r.vCut < total * 0.999);
-      best = ok.sort((a, b) => a.vCut - b.vCut)[0] || up;
+    try {
+      let { pos, neg } = plan;
+      const pins = [];
+      if (pinPts.length) {
+        progress?.(0.7, 'pondo os pinos de encaixe');
+        ({ pos, neg } = applyConnectors(pos, neg, pinFrames, pinPts, pinPts.map(() => pinConn.diameter / 2), pinConn, pins));
+      }
+      if (joint) {
+        progress?.(0.7, 'fazendo a cauda de andorinha');
+        neg = track(M.Manifold.union([neg, joint.male]));
+        pos = track(pos.subtract(joint.slot));
+      }
+      progress?.(0.85, 'guardando a pintura');
+      const outCut = fromManifold(pos), outRest = fromManifold(neg);
+      const pc = paintOrFilament(outCut, part), pr = paintOrFilament(outRest, part);
+      return {
+        parts: [
+          { ...outCut, ...pc, suffix: 'recorte' },
+          { ...outRest, ...pr, suffix: 'resto' },
+          ...pinParts(pins, box),
+        ],
+        pins: pinPts.length,
+        pieces,
+        normal: n,
+        cap: capUsed,
+        trim,
+        joint: { ...info, placed: joint ? 1 : info.placed },
+        slide: joint ? joint.slide : null,
+        // Onde ficaram os pinos (como no corte por plano), para avisar se um corte novo atravessar um deles
+        pinSites: [],
+      };
+    } finally {
+      dropContourCache();
     }
-    if (!best || best.vCut <= Math.max(1e-3, total * 1e-6) || best.rest.volume() <= 1e-3) {
-      throw new Error('O contorno não separa a peça em duas: trace em volta de uma parte que sai da peça (como um chifre ou uma alça), dando a volta completa.');
-    }
-    const { n, fr, low, section } = best;
-    let pos = best.cut, neg = best.rest;
-    // Pinos na tampa plana (eixo na normal); "pos" é o recorte, para onde a normal aponta
-    const pins = [];
-    let placed = 0;
-    if (conn?.enabled) {
-      progress?.(0.6, 'pondo os pinos de encaixe');
-      const at = connectorPoints(whole, fr, low, conn, section);
-      placed = at.length;
-      ({ pos, neg } = applyConnectors(pos, neg, fr, at, at.map(() => conn.diameter / 2), conn, pins));
-    }
-    progress?.(0.85, 'guardando a pintura');
-    const outCut = fromManifold(pos), outRest = fromManifold(neg);
-    const pc = paintOrFilament(outCut, part), pr = paintOrFilament(outRest, part);
-    return {
-      parts: [
-        { ...outCut, ...pc, suffix: 'recorte' },
-        { ...outRest, ...pr, suffix: 'resto' },
-        ...pinParts(pins, box),
-      ],
-      pins: placed,
-      pieces: best.pieces,
-      normal: n,
-      // Onde ficaram os pinos (como no corte por plano), para avisar se um corte novo atravessar um deles
-      pinSites: [],
-    };
   },
 
   /**
