@@ -1802,6 +1802,23 @@ test('contorno: base curva (chifre na esfera): tampa segue a curva, sem saia; ta
   assert(near(along(flat.parts[0].positions), low, 0.3), `tampa plana no ponto mais baixo do traço: ${along(flat.parts[0].positions)} vs ${low}`);
 });
 
+test('contorno: traço na base abaulada, fora do chifre: a tampa continua o domo (o resto não fica com um bolso)', async () => {
+  // Como o elmo do Loki: o traço passa na placa abaulada, logo fora do colar. Só a membrana pelo traço afundava no
+  // domo e o recorte levava uma lente da placa (~750 mm³ aqui); a tampa agora continua a superfície em volta.
+  const h = await hornOnSphere(14, 16, 70);
+  const rr = 14.6;
+  const trace = Array.from({ length: 120 }, (_, i) => {
+    const a = (i / 120) * 2 * Math.PI, x = 16 + rr * Math.cos(a), y = rr * Math.sin(a);
+    return [x, y, Math.sqrt(1600 - x * x - y * y)];
+  });
+  const normals = trace.map((p) => p.map((v) => v / 40));
+  const r = await run('contourCut', { part: h.part, trace, normals, conn: { kind: 'none' } });
+  assert(r.pieces === 1 && r.parts.length === 2, 'peças');
+  const vs = await vol({ ...uvSphere(40, 48, 96), paint: null }), vr = await vol(r.parts[1]);
+  assert(vs - vr < 150, `o resto perdeu ${(vs - vr).toFixed(0)} mm³ da esfera (bolso na base)`);
+  assert(vr - vs < 400, `o resto ficou com ${(vr - vs).toFixed(0)} mm³ do chifre`);
+});
+
 test('contorno: pinos na tampa curva, perpendiculares a ela, com furo nas duas peças; pino grande demais avisa e sugere', async () => {
   const h = await hornOnSphere();
   const none = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' } });

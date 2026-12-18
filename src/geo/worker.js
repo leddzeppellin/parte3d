@@ -6,7 +6,7 @@ import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
-import { smoothTrace, closableTrace, traceNormal, membrane } from './contour.js';
+import { smoothTrace, closableTrace, traceNormal, capContinuation } from './contour.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -625,7 +625,7 @@ function lowerEnvelope(vs, hs, v0, v1, bins = 48) {
  * traço (apoia na mesa; apara o que fica entre o plano e o traço), 'ruled' = só sobe e desce ao longo de v (a cauda de
  * andorinha desliza ao longo de u). Devolve o cortador (coluna do traço, de pé sobre a tampa) e a tampa H(u, v).
  */
-function capSurface(pts, fr, mode, grow, diag) {
+function capSurface(pts, fr, mode, grow, diag, ctx = null) {
   let poly = pts.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
   let hs = pts.map((p) => dot(p, fr.n));
   if (area2(poly) < 0) { poly = poly.slice().reverse(); hs = hs.slice().reverse(); }
@@ -647,7 +647,10 @@ function capSurface(pts, fr, mode, grow, diag) {
     // Até 240 pontos do traço bastam para a membrana (a grade é mais grossa que isso)
     const K = Math.min(240, poly.length);
     const idx = Array.from({ length: K }, (_, k) => Math.floor((k * poly.length) / K));
-    f = membrane(idx.map((i) => poly[i]), idx.map((i) => hs[i]));
+    const pk = idx.map((i) => poly[i]), hk = idx.map((i) => hs[i]);
+    const req = Math.sqrt(Math.abs(area2(pk)) / Math.PI);
+    const around = ctx ? surfaceAround(ctx, fr, pk, hk, grow, Math.min(12, Math.max(2, req * 0.3))) : [];
+    f = capContinuation(pk, hk, around, req * 0.3);
     nu = Math.ceil(U / cell); nv = Math.ceil(V / cell);
   }
   const du = U / nu, dv = V / nv, NV = nv + 1;
@@ -673,6 +676,43 @@ function capSurface(pts, fr, mode, grow, diag) {
     return basis(norm([0, 1, 2].map((a) => fr.n[a] - gu * fr.u[a] - gv * fr.v[a])));
   };
   return { fr, mode, section, cutter, H, point, frame, low: lowH, poly, hs };
+}
+
+/**
+ * Pontos [u, v, h] da superfície logo fora do traço (faixa de largura `w` em volta do polígono, no plano da tampa):
+ * os vértices da peça ali, só os de cima (o lado para onde n aponta, onde o traço foi feito) e com altura plausível
+ * para continuar a superfície do traço. Um por célula de ~1 mm. `ctx` = { vp, np } da malha inteira.
+ */
+function surfaceAround(ctx, fr, poly, hs, grow, w) {
+  const { vp, np } = ctx;
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const [u, v] of poly) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  u0 -= w; u1 += w; v0 -= w; v1 += w;
+  const cell = Math.max(0.5, w / 6);
+  const best = new Map();
+  const n = poly.length;
+  for (let k = 0; k < vp.length; k += np) {
+    const p = [vp[k], vp[k + 1], vp[k + 2]];
+    const u = dot(p, fr.u), v = dot(p, fr.v);
+    if (u < u0 || u > u1 || v < v0 || v > v1) continue;
+    if (pointInPolys(u, v, [poly])) continue;
+    let bd = Infinity, hb = 0;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i], b = poly[(i + 1) % n];
+      const ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey;
+      const t = L2 > 0 ? Math.max(0, Math.min(1, ((u - a[0]) * ex + (v - a[1]) * ey) / L2)) : 0;
+      const d = (a[0] + t * ex - u) ** 2 + (a[1] + t * ey - v) ** 2;
+      if (d < bd) { bd = d; hb = hs[i] + t * (hs[(i + 1) % n] - hs[i]); }
+    }
+    const d = Math.sqrt(bd);
+    if (d < grow + 0.2 || d > w) continue;
+    const h = dot(p, fr.n);
+    if (Math.abs(h - hb) > d * 1.5 + 1) continue; // parede descendo ou outra peça: não continua a superfície
+    const key = Math.floor(u / cell) * 100003 + Math.floor(v / cell);
+    const old = best.get(key);
+    if (!old || h > old[2]) best.set(key, [u, v, h]);
+  }
+  return [...best.values()];
 }
 
 /** Divide `whole` pelo cortador: resto = maior pedaço de fora; recorte = o de dentro e as sobras grudadas nele. */
@@ -895,8 +935,11 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   const dust = Math.max(0.2, total * 1e-7);
   const kind = conn.kind || (conn.enabled ? 'pins' : 'none');
   const flat = cap === 'flat';
+  // Vértices da peça, para a tampa curva continuar a superfície em volta do traço
+  const wm = whole.getMesh();
+  const ctx = { vp: wm.vertProperties, np: wm.numProp };
   const attempt = (n, mode) => {
-    const surf = capSurface(pts, basis(n), mode, grow, diag);
+    const surf = capSurface(pts, basis(n), mode, grow, diag, ctx);
     if (!surf) return null;
     const sp = splitByCutter(whole, surf.cutter, dust);
     return sp && { ...sp, surf, n };
@@ -921,7 +964,7 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   }
   const n = curve ? curve.n : side > 0 ? n0 : n0.map((v) => -v);
   // Tampa que segue a curva: a referência do aparo (só o cortador; a divisão só se for ela a usada)
-  const curveSurf = curve ? curve.surf : capSurface(pts, basis(n), 'curve', grow, diag);
+  const curveSurf = curve ? curve.surf : capSurface(pts, basis(n), 'curve', grow, diag, ctx);
   if (!curveSurf) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
   let chosen = null;
   let joint = null;

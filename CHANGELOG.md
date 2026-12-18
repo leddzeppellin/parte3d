@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.13.1] - 2026-12-18
+### Corrigido
+- Corte por contorno numa base abaulada (o chifre do Loki sobre a placa curva): a tampa curva afundava na placa e o resto ficava com um "bolso" embaixo do colar. Agora a tampa continua a superfície que está em volta do traço.
+
 ## [0.13.0] - 2026-12-18
 ### Alterado
 - Corte por contorno: a tampa do corte agora segue a curva desenhada, em vez de um plano. Na base curva de um chifre, a base sai limpa, sem a "saia" aparada, sem lasca solta, e as duas peças casam.

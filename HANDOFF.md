@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.13.0)
+## Estado atual (v0.13.1)
 
-**Funciona e está testado** (99 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (100 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -68,7 +68,11 @@
   - **Tampa (v0.13.0, teste do Rick no Loki):** a v0.12 punha um plano no ponto mais baixo do traço; numa base curva o
     plano aparava a placa (saia oval, lasca solta, recorte em 3 partes). Agora o padrão é **'curve'**: a tampa é a
     membrana de coordenadas de valor médio que passa pelo traço (`membrane` em contour.js, grade de 90 células), e o
-    corte segue a curva da base. **'flat'** (Tampa: Plana) continua possível, com **prévia do aparo** (vermelho:
+    corte segue a curva da base. **v0.13.1 (Rick, 18/12, traço à mão no Loki):** só a membrana afundava na placa
+    abaulada (num círculo, u²+v² é constante: o traço não diz o bojo) e o resto ficava com um bolso embaixo do colar.
+    Agora `capContinuation`: membrana pelo traço + o "bojo" da quádrica (`fitQuadric`) ajustada no traço e na superfície
+    logo fora dele (`surfaceAround`: vértices de cima numa faixa de 2–12 mm), limitado a ±30% do raio. Esfera com
+    chifre, traço na esfera: o resto perdia 1.144 mm³ (bolso), agora < 150. **'flat'** (Tampa: Plana) continua possível, com **prévia do aparo** (vermelho:
     `recorte ∩ (cortador plano − cortador curvo)`, barato). A cauda usa **'ruled'** (reta na
     direção de deslizar, envelope de baixo do traço; `lowerEnvelope`).
   - **Encaixe** (painel: Nenhum / Pinos / Cauda de andorinha; preferências em `localStorage['parte3d.contour']`, à parte
@@ -436,8 +440,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.13.0 publicada (tampa curva, prévia e encaixes no contorno):** o Rick traçar com a mão no pé do colar do
-   Loki e conferir no fatiador as duas peças e o pino de 6 mm; imprimir uma cauda de andorinha num teste simples
+0. **v0.13.1 publicada (tampa curva sem bolso na base abaulada):** o Rick traçar de novo com a mão no pé do colar do
+   Loki (a v0.13.0 deixava um bolso no resto) e conferir no fatiador as duas peças e o pino de 6 mm; imprimir uma cauda de andorinha num teste simples
    (chifre de 28 mm numa esfera, como no teste) para ver se desliza e trava em PLA com folga 0,15. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
    + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
    e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
@@ -470,6 +474,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.1: a tampa curva continua a superfície em volta do traço (quádrica da placa + membrana), sem o bolso na base abaulada que o Rick achou no Loki. 100 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.0: tampa seguindo a curva (membrana pelo traço) por padrão, tampa plana com prévia do aparo, encaixe Nenhum/Pinos/Cauda de andorinha com prévia e avisos, cache prévia→corte, fechar passando do começo, ponto do fim e aviso de retomada longe. Loki: base limpa. 99 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Corte por contorno no elmo do Loki real: chifre cortado reto e inclinado, peças fechadas, tampa plana; corrige traço que escorregava pela borda da silhueta para o fundo (isTraceSlip). v0.12.1, 95 testes.
 - 2026-12-17 · PC Usuario-PC (Windows) · Corte por contorno e v0.12.0: traço sobre a superfície com giro no meio, corte por coluna (atravessa casca oca, tampa plana), pinos com folga configurável, Cancelar no aguarde, grade da pintura mais rápida. 94 testes.

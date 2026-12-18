@@ -4,7 +4,7 @@
 //   última cópia guardada.
 // - Bibliotecas do CDN (jsdelivr, sempre com versão fixa no endereço): cache primeiro; só baixa se ainda não tiver.
 // Na instalação já guarda a página, o CSS, os módulos do app e as bibliotecas; o resto entra no cache ao ser usado.
-const CACHE = 'parte3d-v7';
+const CACHE = 'parte3d-v8';
 
 const APP = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
