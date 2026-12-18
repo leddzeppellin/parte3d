@@ -421,6 +421,13 @@
       <div id="viewer"></div>
       <div class="overlay-info" id="overlay-info"></div>
       <nav class="plate-tabs" id="plate-tabs" aria-label="Mesas"></nav>
+      <!-- Ações dos modos de clicar na peça (região, curva), em botões: no celular não há Espaço, Enter nem Esc -->
+      <div class="mode-bar" id="mode-bar" hidden>
+        <span id="mode-text"></span>
+        <button type="button" id="mode-undo" class="ghost">Apagar ponto</button>
+        <button type="button" id="mode-cancel" class="ghost">Sair</button>
+        <button type="button" id="mode-ok" class="primary">Separar região</button>
+      </div>
       <div class="welcome" id="welcome" hidden>
         <div class="welcome-card">
           <img class="mascot" src="icons/marca/mascote-256.png" width="128" height="128" alt="Capivara da CapiMaker, mascote do Parte3D">

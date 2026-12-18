@@ -1643,6 +1643,55 @@ test('app: trabalho protegido (Exemplo pergunta, inválido não apaga, cópias, 
   }
 });
 
+test('celular: região e curva com botões na vista, painel que aparece ao abrir, painel travado ao processar e alvos de toque', async () => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:375px;height:812px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=celular2';
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 100)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'));
+    const $ = (id) => win.document.getElementById(id);
+    const S = win.__parte3d.state;
+    const side = win.document.querySelector('.sidebar');
+    win.localStorage.setItem('parte3d.panelOff', '');
+    $('btn-example').click();
+    await wait(() => S.parts.length === 1 && $('busy').hidden);
+    // Alvos de toque
+    const h = (el) => el.getBoundingClientRect().height;
+    assert(h(win.document.querySelector('#part-list .eye')) >= 40 && h(win.document.querySelector('#part-list li')) >= 44, 'ícones e linhas da lista pequenos demais');
+    assert(h($('btn-undo')) >= 44, 'botões do topo pequenos demais');
+    // Abrir a ferramenta rola a lista lateral até o painel, sem rolar a página
+    win.document.querySelector('.tool-tile[data-panel=colors]').click();
+    const panel = win.document.querySelector('.panel.tool[data-panel=colors]');
+    await wait(() => Math.abs(panel.getBoundingClientRect().top - side.getBoundingClientRect().top) < 12, 3000);
+    assert(win.scrollY === 0 && win.document.querySelector('.topbar').getBoundingClientRect().top === 0, 'a página rolou e escondeu a barra de cima');
+    // Região: a barra aparece com "Separar região" desligado até escolher; "Sair" encerra
+    $('region-on').click();
+    assert(!$('mode-bar').hidden && $('mode-ok').disabled && /Separar região/.test($('mode-ok').textContent), 'barra da região');
+    $('mode-cancel').click();
+    assert(!$('region-on').checked && $('mode-bar').hidden, 'Sair da região');
+    // Durante o processamento o painel não responde (nada de tocar Dividir duas vezes)
+    win.document.querySelector('#part-list li').click();
+    $('btn-colorsplit').click();
+    await wait(() => !$('busy').hidden, 3000);
+    assert(side.inert, 'painel ativo durante o processamento');
+    await wait(() => $('busy').hidden && S.parts.length > 1, 120000);
+    assert(!side.inert, 'painel continuou travado depois');
+    // Curva: botões Terminar / Apagar ponto / Cancelar no lugar de Enter, Backspace e Esc
+    S.selected.clear();
+    win.document.querySelector('#part-list li').click();
+    win.document.querySelector('.tool-tile[data-panel=cut]').click();
+    $('btn-curve-draw').click();
+    assert(!$('mode-bar').hidden && $('mode-bar').dataset.mode === 'curve' && $('mode-ok').disabled && /Terminar/.test($('mode-ok').textContent), 'barra da curva');
+    $('mode-cancel').click();
+    assert($('mode-bar').hidden && /cancelada/.test($('status').textContent), 'cancelar a curva');
+  } finally {
+    frame.remove();
+  }
+});
+
 // --- Execução ----------------------------------------------------------------------
 
 const out = document.getElementById('out');

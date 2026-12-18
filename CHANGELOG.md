@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.11.0] - 2026-12-17
+### Adicionado
+- Barra de botões na vista 3D para escolher a região a separar ("Separar região", "Sair") e para desenhar a curva ("Terminar", "Apagar ponto", "Cancelar"): funciona no celular, sem teclado.
+### Corrigido
+- No celular, abrir uma ferramenta leva a tela até o painel dela, sem esconder a barra de cima.
+- Enquanto o app processa, o painel não aceita toques (não dá mais para dividir duas vezes sem querer).
+- Botões, caixas de marcar e ícones da lista com tamanho de dedo (44 px) em telas de toque; a barra de cima cabe em celulares de 360 px.
+
 ## [0.10.0] - 2026-12-17
 ### Adicionado
 - Botão Exemplo com peças na cena pergunta antes: substituir, adicionar à cena ou cancelar (cancelar mantém a divisão).

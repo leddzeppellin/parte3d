@@ -293,10 +293,36 @@ button:disabled:hover { border-color: var(--line); }
 .narrow-only { display: none; }
 
 /* --- Tela estreita (celular, janela pequena): vista 3D em cima com altura mínima, painel embaixo e recolhível --- */
+/* Barra de ações dos modos de clicar na peça (região, curva): botões em vez de Espaço/Enter/Esc */
+.mode-bar { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 4; display: flex; align-items: center;
+  gap: 6px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--agua); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: 13px; }
+.mode-bar[hidden] { display: none; }
+.mode-bar #mode-text { color: var(--text); padding: 0 4px; }
+
+/* Toque (celular, tablet): alvos de pelo menos 44 px e caixas de marcar maiores */
+@media (pointer: coarse), (max-width: 760px) {
+  .topbar-actions button, .plate-tab, .mode-bar button { min-height: 44px; min-width: 44px; }
+  .panel-body button, .panel-body select, .panel-body input[type=number], .panel-body input[type=text], .tool-tile, .flow button { min-height: 44px; }
+  .panel h2 { min-height: 44px; display: flex; align-items: center; }
+  .part-list li { min-height: 44px; padding: 4px 6px; }
+  .part-list .eye { min-width: 40px; min-height: 40px; font-size: 16px; }
+  label.check { min-height: 40px; display: flex; align-items: center; gap: 10px; }
+  label.check input[type=checkbox], .panel-body input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+  .filament-list li { grid-template-columns: 40px 1fr 44px; }
+  .filament-list input[type=color] { width: 40px; height: 40px; }
+  .notice #notice-close { min-width: 44px; min-height: 44px; }
+  .mode-bar { bottom: auto; top: 34px; flex-wrap: nowrap; white-space: nowrap; }
+  .mode-bar button { padding: 6px 10px; }
+  #btn-panel { white-space: nowrap; padding: 6px 7px; }
+  .panel-body input[type=range] { min-height: 36px; }
+}
+
 @media (max-width: 760px) {
   .narrow-only { display: inline-block; }
-  .topbar { padding: 6px 8px; gap: 6px; }
-  .topbar-actions { gap: 4px; }
+  .topbar { padding: 6px 5px; gap: 4px; }
+  .topbar-actions { gap: 2px; }
+  .topbar .brand { gap: 5px; }
   .topbar-actions button { padding: 6px 9px; }
   .topbar-actions .lbl { display: none; }
   #btn-panel .lbl { display: inline; }
@@ -330,6 +356,7 @@ button:disabled:hover { border-color: var(--line); }
 
 
 /* --- Marca: logo, fontes de título, botões desligados --- */
+
 .brand { display: flex; align-items: center; gap: 8px; font-family: var(--font-title); font-weight: 800; font-size: 21px; line-height: 1; }
 .brand .logo { display: inline-flex; flex-direction: column; gap: 3px; }
 .brand .logo-word { display: inline-flex; align-items: center; gap: 5px; }
@@ -343,3 +370,10 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
   background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); color: rgba(244, 251, 249, .45);
   opacity: 1; cursor: not-allowed; box-shadow: none; }
 .hint { color: var(--muted); }
+
+/* Celulares de 360 px (Android comum): logo um pouco menor para a barra caber sem rolar de lado */
+@media (max-width: 370px) {
+  .topbar .brand { font-size: 18px; gap: 4px; }
+  .topbar .brand .selo3d { font-size: 12px; }
+  .topbar .brand .version { font-size: 11px; }
+}

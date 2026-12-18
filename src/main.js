@@ -12,7 +12,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -80,6 +80,10 @@ function ask({ title, text, buttons }) {
 async function busy(text, fn) {
   $('busy').hidden = false;
   $('busy-text').textContent = text;
+  // Enquanto processa, o painel não responde (no celular o aguarde cobre só a vista: dava para tocar Dividir duas vezes)
+  const side = document.querySelector('.sidebar');
+  const wasInert = side.inert;
+  side.inert = true;
   $('busy-bar').style.width = '0%';
   const t0 = Date.now();
   const wait = $('busy-wait');
@@ -103,6 +107,7 @@ async function busy(text, fn) {
     return undefined;
   } finally {
     clearInterval(tick);
+    side.inert = wasInert;
     $('busy').hidden = true;
   }
 }
@@ -147,7 +152,14 @@ function openTool(id) {
     p.hidden = !want;
   }
   renderToolGrid();
+  const open = toolPanels.get(id);
+  // Rola só a lista lateral (scrollIntoView rolaria a página e esconderia a barra de cima)
+  if (open && NARROW.matches) requestAnimationFrame(() => {
+    const side = open.closest('.sidebar');
+    side.scrollTo({ top: side.scrollTop + open.getBoundingClientRect().top - side.getBoundingClientRect().top - 4, behavior: 'smooth' });
+  });
 }
+const NARROW = window.matchMedia('(max-width: 760px)');
 
 function renderToolGrid() {
   const grid = $('tool-grid');
@@ -1286,13 +1298,49 @@ $('btn-cut').addEventListener('click', () => {
 
 // { partId, dir (direção do olhar), center, size, pts (3D no plano da tela), closed, drawing }
 let curve = null;
+let regionPick = null; // região a separar (Dividir cor, região clicada): { part, region: Uint32Array, fil }
 let curveDown = null; // posição na tela do último ponto posto ao arrastar
 
 const curvePts = () => (curve && $(curve.purpose === 'sketch' ? 'sketch-smooth' : 'curve-smooth').checked && curve.pts.length > 2
   ? smoothPath(curve.pts, curve.closed, 3)
   : curve?.pts || []);
 
+/** Barra de ações na vista para os modos de clicar: região a separar e curva sendo desenhada. */
+function renderModeBar() {
+  const bar = $('mode-bar');
+  if (curve?.drawing) {
+    bar.dataset.mode = 'curve';
+    $('mode-text').textContent = `${pl(curve.pts.length, 'ponto', 'pontos')}`;
+    $('mode-ok').textContent = 'Terminar';
+    $('mode-ok').disabled = curve.pts.length < (curve.purpose === 'sketch' ? 3 : 2);
+    $('mode-undo').hidden = false;
+    $('mode-undo').disabled = !curve.pts.length;
+    $('mode-cancel').textContent = 'Cancelar';
+    bar.hidden = false;
+  } else if ($('region-on').checked) {
+    bar.dataset.mode = 'region';
+    $('mode-text').textContent = regionPick ? 'Região escolhida' : 'Toque numa mancha de cor';
+    $('mode-ok').textContent = 'Separar região';
+    $('mode-ok').disabled = !regionPick;
+    $('mode-undo').hidden = true;
+    $('mode-cancel').textContent = 'Sair';
+    bar.hidden = false;
+  } else bar.hidden = true;
+}
+$('mode-ok').addEventListener('click', () => {
+  if ($('mode-bar').dataset.mode === 'curve') stopCurveDrawing(true);
+  else confirmRegion();
+});
+$('mode-undo').addEventListener('click', () => { if (curve?.drawing) { curve.pts.pop(); showCurve(); } });
+$('mode-cancel').addEventListener('click', () => {
+  if ($('mode-bar').dataset.mode === 'curve') { stopCurveDrawing(false); status('Curva cancelada.'); return; }
+  $('region-on').checked = false;
+  updatePaintMode();
+  status('Escolha de região encerrada.');
+});
+
 function showCurve() {
+  renderModeBar();
   $('btn-curve-cut').disabled = true;
   $('btn-sketch-make').disabled = true;
   if (!curve?.pts.length) { viewer.setCurve(null); return; }
@@ -1319,6 +1367,7 @@ function showCurve() {
 
 function stopCurveDrawing(keep) {
   viewer.setDrawHandler(null);
+  queueMicrotask(renderModeBar);
   $('btn-curve-draw').classList.remove('active');
   $('btn-sketch-draw').classList.remove('active');
   if (!curve) return;
@@ -1858,6 +1907,7 @@ function updatePaintMode() {
   document.querySelectorAll('#paint-panel [data-for]').forEach((el) => { el.hidden = el.dataset.for !== paintTool; });
   document.querySelectorAll('#paint-tool button').forEach((b) => b.classList.toggle('active', b.dataset.tool === paintTool));
   $('paint-hint').textContent = PAINT_HINTS[paintTool];
+  renderModeBar();
 }
 
 document.querySelectorAll('#paint-tool button').forEach((b) => b.addEventListener('click', () => {
@@ -1873,7 +1923,7 @@ $('region-on').addEventListener('change', () => {
   if ($('region-on').checked) $('paint-on').checked = false;
   $('region-on').blur(); // senão o Espaço marcaria/desmarcaria a caixa em vez de confirmar
   updatePaintMode();
-  if ($('region-on').checked) status('Clique numa mancha de cor da peça. Espaço confirma, Esc cancela.');
+  if ($('region-on').checked) status('Toque numa mancha de cor da peça; depois, "Separar região" (ou Espaço) confirma.');
 });
 $('paint-size').addEventListener('input', () => viewer.setBrushRadius(brushRadius()));
 // Fechar o painel desliga o pincel (para não pintar sem querer)
@@ -2016,12 +2066,12 @@ function pinNote(pins, notFlat) {
 
 // --- Dividir por cor: só a região clicada ------------------------------------------
 
-let regionPick = null; // { part, region: Uint32Array, fil }
 
 function clearRegion() {
   if (!regionPick) return;
   regionPick = null;
   viewer.showEdges(null);
+  renderModeBar();
 }
 
 function onRegion(phase, hit) {
@@ -2041,7 +2091,8 @@ function onRegion(phase, hit) {
   }
   regionPick = { part, region, fil };
   viewer.showEdges(ed.outline(region));
-  status(`Região escolhida: ${area.toFixed(1)} mm² na cor ${fil} (${region.length.toLocaleString('pt-BR')} triângulos). Espaço confirma, Esc cancela, outro clique troca.`);
+  renderModeBar();
+  status(`Região escolhida: ${area.toFixed(1)} mm² na cor ${fil} (${region.length.toLocaleString('pt-BR')} triângulos). "Separar região" (ou Espaço) confirma; outro toque troca a região.`);
 }
 
 function confirmRegion() {
@@ -2059,7 +2110,7 @@ function confirmRegion() {
     const lay = await layoutSplit(news.filter((p) => !rest.includes(p)), [pick.part], rest, again);
     news = [...news, ...(lay.map.size ? again : [])].map((p) => lay.map.get(p.id) || p);
     replaceParts(lay.map.size ? [pick.part, ...again] : [pick.part], news);
-    status(`Região separada: ${pl(r.parts.filter((x) => !x.pin).length, 'peça', 'peças')}.` + pinNote(r.pins, r.notFlat) + makeNote(r) + lay.note + ' Clique em outra região para continuar (Esc sai).');
+    status(`Região separada: ${pl(r.parts.filter((x) => !x.pin).length, 'peça', 'peças')}.` + pinNote(r.pins, r.notFlat) + makeNote(r) + lay.note + ' Toque em outra região para continuar ("Sair" ou Esc encerra).');
   });
 }
 
