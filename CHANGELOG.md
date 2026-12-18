@@ -4,6 +4,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.14.0] - 2026-12-18
+### Adicionado
+- Corte por contorno: formatos de pino Cilindro, Cavilha (pontas chanfradas e saída de ar e cola), Quadrado, Hexagonal e Triangular. Cavilha e hexagonal também no corte por plano.
+### Corrigido
+- Corte por contorno com um lado fino (a parede do colar do Loki, uma placa fina): antes nenhum pino cabia e o corte saía sem encaixe, com o aviso só na barra de status. Agora o pino entra pouco no lado fino e mais no outro, e o aviso fica no painel.
+
 ## [0.13.1] - 2026-12-18
 ### Corrigido
 - Corte por contorno numa base abaulada (o chifre do Loki sobre a placa curva): a tampa curva afundava na placa e o resto ficava com um "bolso" embaixo do colar. Agora a tampa continua a superfície que está em volta do traço.

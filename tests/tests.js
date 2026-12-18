@@ -1833,6 +1833,39 @@ test('contorno: pinos na tampa curva, perpendiculares a ela, com furo nas duas p
   assert(big.preview.joint.placed === 0 && /Cabe pino de até/.test(big.preview.joint.warn), 'aviso: ' + big.preview.joint.warn);
 });
 
+test('contorno: base fina (placa de 3 mm) — o pino entra pouco nela e mais no poste; formatos hexagonal e cavilha', async () => {
+  // Placa 80×80×3 com um poste de raio 10 em cima (o poste é o recorte, menor); traço no poste, 0,6 mm acima da placa
+  const plate = cube(1);
+  for (let i = 0; i < plate.positions.length; i += 3) {
+    plate.positions[i] = plate.positions[i] * 80 - 40; plate.positions[i + 1] = plate.positions[i + 1] * 80 - 40; plate.positions[i + 2] *= 3;
+  }
+  const part = await run('union', { parts: [plate, cylMesh(10, 0, 40)] });
+  const trace = Array.from({ length: 96 }, (_, i) => { const a = (i / 96) * 2 * Math.PI; return [10.05 * Math.cos(a), 10.05 * Math.sin(a), 3.6]; });
+  const normals = trace.map(([x, y]) => [x / 10.05, y / 10.05, 0]);
+  for (const shape of ['hex', 'dowel']) {
+    const conn = { kind: 'pins', shape, count: 1, diameter: 5, length: 12, tolerance: 0.15 };
+    const pv = await run('contourCut', { part, trace, normals, conn, preview: true });
+    const j = pv.preview.joint;
+    assert(j.placed === 1 && !j.warn && j.shape === shape, `${shape}: prévia ` + JSON.stringify(j));
+    assert(j.shallow && j.shallow.side === 'o resto' && j.shallow.depth <= 2.5 && j.shallow.length > 11, `${shape}: fundo raso no resto ` + JSON.stringify(j.shallow));
+    const r = await run('contourCut', { part, trace, normals, conn, normal: pv.normal });
+    const [cut, rest, pin] = r.parts;
+    assert(r.pins === 1 && pin?.pin, `${shape}: pino solto`);
+    for (const m of [cut, rest, pin]) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, `${shape}: fechada`); }
+    // O furo raso não fura a placa por baixo: a área do fundo da placa continua inteira
+    const P = rest.positions, I = rest.indices;
+    let bottom = 0;
+    for (let t = 0; t < I.length; t += 3) {
+      const [a, b2, c] = [I[t], I[t + 1], I[t + 2]].map((k) => [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]);
+      if (a[2] < 0.01 && b2[2] < 0.01 && c[2] < 0.01) bottom += Math.abs((b2[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b2[1] - a[1])) / 2;
+    }
+    assert(Math.abs(bottom - 6400) < 1, `${shape}: fundo da placa intacto (${bottom.toFixed(1)} mm²)`);
+    const ps = bbox(pin.positions).size;
+    assert(Math.abs(ps[2] - (j.shallow.length)) < 0.05, `${shape}: comprimento do pino ${ps[2]} x ${j.shallow.length}`);
+    if (shape === 'hex') assert(Math.abs(Math.max(ps[0], ps[1]) - 5 / Math.cos(Math.PI / 6)) < 0.05, 'hexágono de 5 mm entre faces: ' + ps);
+  }
+});
+
 test('contorno: cauda de andorinha trava puxando, desliza de lado, peças fechadas; face pequena avisa', async () => {
   const h = await hornOnSphere(14, 16, 70);
   const conn = { kind: 'dovetail', dtWidth: 8, dtDepth: 4, dtAngle: 15, tolerance: 0.15 };
@@ -1886,7 +1919,7 @@ test('contorno: peça oca (casca de 4 mm) com chifre: separa o chifre inteiro, a
   const z0 = Math.sqrt(40 ** 2 - 8.05 ** 2);
   const trace = Array.from({ length: 72 }, (_, i) => { const a = (i / 72) * 2 * Math.PI; return [8.05 * Math.cos(a), 8.05 * Math.sin(a), z0]; });
   const normals = trace.map((p) => p.map((v) => v / 40));
-  const r = await run('contourCut', { part: helm, trace, normals, conn: CONN });
+  const r = await run('contourCut', { part: helm, trace, normals, conn: { kind: 'none' } });
   const [cut, rest] = r.parts;
   const vc = await vol(cut), vr = await vol(rest), vt = await vol(helm);
   const horn = Math.PI * 64 * (62 - z0) * (24 * Math.sin(Math.PI / 24) / Math.PI);
@@ -1894,8 +1927,12 @@ test('contorno: peça oca (casca de 4 mm) com chifre: separa o chifre inteiro, a
   assert(Math.abs(vc + vr - vt) / vt < 0.001, `soma ${(vc + vr).toFixed(0)} vs ${vt.toFixed(0)}`);
   assert(bbox(cut.positions).min[2] > z0 - 0.05, 'o recorte desceu para dentro da casca: ' + bbox(cut.positions).min[2]);
   assert(r.pieces === 1 && bbox(rest.positions).min[2] < -39, 'o resto continua sendo a casca inteira');
-  // Parede fina demais para o pino de 5 mm: nenhum pino, e nada quebra
-  assert(r.pins === 0 || r.parts.filter((p) => p.pin).length === r.pins, 'pinos ' + r.pins);
+  // Com pino: a casca de 4 mm é fina para metade do pino; ele entra pouco nela e mais no chifre, e nada vaza
+  const rp = await run('contourCut', { part: helm, trace, normals, conn: CONN });
+  assert(rp.pins >= 1 && rp.parts.filter((p) => p.pin).length === rp.pins, 'pinos ' + rp.pins);
+  assert(rp.joint.shallow?.side === 'o resto' && rp.joint.shallow.depth < 3, 'raso na casca: ' + JSON.stringify(rp.joint.shallow));
+  for (const m of rp.parts) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, 'fechada: ' + m.suffix); }
+  assert(Math.abs((await vol(rp.parts[1])) - vr) > 1 && bbox(rp.parts[1].positions).min[2] < -39, 'furo na casca, que continua inteira');
 });
 
 test('contorno: com pinos, furos nas duas faces da tampa e pino solto; sem pinos, faces lisas; aberto é recusado', async () => {

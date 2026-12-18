@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.13.1';
+export const VERSION = '0.14.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -1202,7 +1202,7 @@ $('btn-testpiece').addEventListener('click', () => busy('Criando peça de teste'
     shape: c.shape, diameter: c.diameter, length: c.length,
     from: Math.max(0, +$('tp-from').value || 0), to: Math.max(0, +$('tp-to').value || 0), step: Math.max(0.01, +$('tp-step').value || 0.05),
   });
-  const name = `Teste de folga ${({ cyl: 'cilindro', sq: 'quadrado', tri: 'triângulo', pyr: 'pirâmide' })[c.shape]} ${c.diameter} mm`;
+  const name = `Teste de folga ${({ cyl: 'cilindro', dowel: 'cavilha', sq: 'quadrado', hex: 'hexágono', tri: 'triângulo', pyr: 'pirâmide' })[c.shape]} ${c.diameter} mm`;
   const parts = placeOnBed(r.parts.map((x) => ({ ...x, name: `${name}.${x.suffix}`, filament: 1 }))).map(makePart);
   state.selected.clear();
   parts.forEach((p) => state.selected.add(p.id));
@@ -2111,7 +2111,7 @@ const contourPoints = () => (contour ? contour.strokes.flat() : []);
 
 // Opções do contorno (tampa e encaixe): só do contorno, guardadas à parte do Dividir cor
 const CONTOUR_KEYS = { cap: 'contour-cap', joint: 'contour-joint', count: 'contour-pin-count', diam: 'contour-pin-diam',
-  len: 'contour-pin-len', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
+  len: 'contour-pin-len', shape: 'contour-pin-shape', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
 try {
   const saved = JSON.parse(localStorage.getItem('parte3d.contour') || '{}');
   for (const [k, id] of Object.entries(CONTOUR_KEYS)) if (saved[k] != null) $(id).value = saved[k];
@@ -2121,6 +2121,7 @@ function contourConn() {
   const num = (id, d) => { const v = +$(id).value; return Number.isFinite(v) ? v : d; };
   return {
     kind: $('contour-joint').value,
+    shape: $('contour-pin-shape').value,
     count: Math.max(0, Math.round(num('contour-pin-count', 0))),
     diameter: Math.max(1, num('contour-pin-diam', 5)),
     length: Math.max(2, num('contour-pin-len', 12)),
@@ -2132,10 +2133,12 @@ function contourConn() {
 function syncContourOptions() {
   const kind = $('contour-joint').value;
   $('contour-pin-opts').hidden = kind !== 'pins';
+  $('contour-shape-row').hidden = kind !== 'pins';
   $('contour-dt-opts').hidden = kind !== 'dovetail';
   $('contour-joint-hint').textContent = {
     none: 'Sem encaixe: as faces do corte saem lisas, para colar.',
-    pins: 'Pinos soltos, perpendiculares à tampa (também na curva), com furo nas duas peças. Quantos = 0: automático pela área do corte.',
+    pins: 'Pinos soltos (saem ao lado do modelo), perpendiculares à tampa (também na curva), com furo nas duas peças. Quantos = 0: automático pela área do corte. Se um lado é fino (a placa embaixo de um chifre), o pino entra pouco nele e mais no outro.',
+
     dovetail: 'Trilho no resto e canaleta no recorte: o recorte entra deslizando e não sai puxando. Precisa de tampa reta na direção de deslizar (a prévia mostra o aparo).',
   }[kind] || '';
 }
@@ -2147,9 +2150,17 @@ for (const id of Object.values(CONTOUR_KEYS)) {
     for (const [k, i] of Object.entries(CONTOUR_KEYS)) o[k] = $(i).value;
     localStorage.setItem('parte3d.contour', JSON.stringify(o));
     syncContourOptions();
+    showJointWarn(null);
     // Com a prévia aberta, refaz a prévia com as opções novas
     if (contour?.preview) { clearTimeout(replanTimer); replanTimer = setTimeout(() => { if (contour?.preview) { contour.preview = null; finishContour(); } }, 250); }
   });
+}
+
+/** Aviso do encaixe fica no painel (a barra de status muda na próxima ação e o aviso se perdia). */
+function showJointWarn(text) {
+  const el = $('contour-joint-warn');
+  el.hidden = !text;
+  el.textContent = text || '';
 }
 
 function showContour() {
@@ -2254,6 +2265,7 @@ $('btn-contour').addEventListener('click', () => {
   if (contour) { stopContour('Contorno cancelado: a peça não mudou.'); return; }
   const sel = selectedParts().filter((p) => !isLoosePin(p));
   if (sel.length !== 1) return status('Selecione uma peça (só uma) para traçar o contorno nela.', true);
+  showJointWarn(null);
   $('paint-on').checked = false;
   $('region-on').checked = false;
   const b = bbox(sel[0].positions).size;
@@ -2266,6 +2278,20 @@ $('btn-contour').addEventListener('click', () => {
 });
 
 /** Texto da prévia (e do fim do corte) sobre a tampa e o encaixe. */
+const SHAPE_NAMES = { cyl: 'cilíndrico', dowel: 'cavilha', sq: 'quadrado', hex: 'hexagonal', tri: 'triangular' };
+
+/** Texto do aviso fixo do encaixe (ou null): não coube, coube menos, ou entra raso num lado. */
+function jointWarnText(r, conn) {
+  const j = (r.preview || r).joint || {};
+  const tag = r.preview ? 'Prévia' : 'Último corte';
+  if (j.warn) return `${tag}: ${j.warn}.`;
+  if (conn.kind === 'pins' && j.shallow) {
+    return `${tag}: ${shallowText(j.shallow)}.`;
+  }
+  return null;
+}
+const shallowText = (s) => `${s.side} é fino ali: o pino entra só ${s.depth.toLocaleString('pt-BR')} mm nele e o resto no outro lado (pino de ${s.length.toLocaleString('pt-BR')} mm). Serve para alinhar; passe cola no furo raso`;
+
 function contourNotes(r, conn) {
   const pv = r.preview || r;
   const notes = [];
@@ -2278,7 +2304,8 @@ function contourNotes(r, conn) {
   const j = pv.joint || {};
   if (conn.kind === 'pins' && (r.preview ? j.placed : r.pins)) {
     const k = r.preview ? j.placed : r.pins;
-    notes.push(`${pl(k, 'pino', 'pinos')} de encaixe${r.preview ? ' (em amarelo)' : ''}, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+    notes.push(`${pl(k, 'pino', 'pinos')} ${SHAPE_NAMES[j.shape || conn.shape] || ''} de encaixe${r.preview ? ' (em amarelo)' : ' (soltos, na frente do modelo)'}, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+    if (j.shallow) notes.push(`atenção: ${shallowText(j.shallow)}`);
   }
   if (conn.kind === 'dovetail' && !j.warn) {
     notes.push(`cauda de andorinha${r.preview ? ' (trilho em amarelo)' : ''}: o recorte entra deslizando, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
@@ -2325,6 +2352,7 @@ function previewContour(part, pts, conn, cap) {
     viewer.setContourPreview(part.id, r.preview.meshes);
     showContour();
     const notes = contourNotes(r, conn);
+    showJointWarn(jointWarnText(r, conn));
     status(`Prévia: ${notes.join('; ')}. "Cortar" confirma; mude as opções no painel para refazer a prévia, ou "Voltar ao traço".`,
       !!(r.preview.joint?.warn || r.preview.pieces > 1));
   }, { cancel: true });
@@ -2355,6 +2383,7 @@ function cutContour(part, pts, conn, cap, normal) {
     touch();
     const cut = news.find((p) => p.name.endsWith('.recorte'));
     const notes = contourNotes(r, conn);
+    showJointWarn(jointWarnText(r, conn));
     status(`Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
       !!(r.joint?.warn || r.pieces > 1));
   }, { cancel: true });

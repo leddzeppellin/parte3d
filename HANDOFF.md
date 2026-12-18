@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.13.1)
+## Estado atual (v0.14.0)
 
-**Funciona e está testado** (100 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (101 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -78,6 +78,13 @@
   - **Encaixe** (painel: Nenhum / Pinos / Cauda de andorinha; preferências em `localStorage['parte3d.contour']`, à parte
     do Dividir cor). Pinos: `capSection` (triângulos do recorte sobre a tampa → seção 2D), `connectorPoints(..., surf,
     frames)` com cada pino perpendicular à tampa no ponto dele (`applyConnectors` aceita um sistema por pino),
+    **v0.14.0:** lado fino (Loki: o pino de 5×12 não cabia em lugar nenhum, porque a parede do colar oco só dá ~2 mm) →
+    `pinDepths`: se o pino simétrico não cabe, mede por bisseção (`halfFits`, 0,25 mm) quanto cabe de cada lado e põe
+    pouco no fino (mín. 1,5 mm) e o resto no outro; furos e pino solto com esse comprimento; `info.shallow` diz qual peça
+    é a fina (cubinho de sonda depois da face). Formatos no contorno: cilindro, **cavilha** (`dowel`: pontas chanfradas e
+    rebaixo de ar/cola; furo cilíndrico via `holeShape`), quadrado, **hexagonal** (`hex`, 6 lados), triangular; cavilha e
+    hexagonal também no corte por plano. O aviso do encaixe agora fica fixo no painel (`#contour-joint-warn`), não só
+    na barra de status.
     quantidade escolhida ou automática, conferidos contra um recorte da peça em volta da face (rápido). Se não cabe,
     avisa e sugere (diâmetro que cabe, `inscribedRadius`, ou altura que cabe). Cauda (`planDovetail`): até 3 direções,
     trilho trapezoidal (largura 3–30, profundidade 1,5–10, ângulo 5–25°) no resto, canaleta com a folga no recorte,
@@ -440,8 +447,9 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.13.1 publicada (tampa curva sem bolso na base abaulada):** o Rick traçar de novo com a mão no pé do colar do
-   Loki (a v0.13.0 deixava um bolso no resto) e conferir no fatiador as duas peças e o pino de 6 mm; imprimir uma cauda de andorinha num teste simples
+0. **v0.14.0 publicada (pinos na parede fina, formatos de pino):** o Rick confirmou o corte certo pela curva e pela
+   mesa na v0.13.1; falta ele ver os pinos no Loki (agora 1 pino de 5 mm: ~1,75 mm na parede do colar e ~9 mm no outro
+   lado), imprimir um hexagonal e uma cavilha e conferir no fatiador; imprimir uma cauda de andorinha num teste simples
    (chifre de 28 mm numa esfera, como no teste) para ver se desliza e trava em PLA com folga 0,15. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
    + argola em 4 mesas, aviso de 6 cópias, Dividir com e sem pinos e exportações. No celular de verdade (v0.11.0) girar, zoom
    e baixar já foram confirmados; falta a região clicada pela barra e a prévia no WhatsApp.
@@ -474,6 +482,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.14.0: pino com fundo diferente em cada lado (base/parede fina), formatos cavilha e hexagonal (também no corte por plano), aviso do encaixe fixo no painel. 101 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.1: a tampa curva continua a superfície em volta do traço (quádrica da placa + membrana), sem o bolso na base abaulada que o Rick achou no Loki. 100 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.0: tampa seguindo a curva (membrana pelo traço) por padrão, tampa plana com prévia do aparo, encaixe Nenhum/Pinos/Cauda de andorinha com prévia e avisos, cache prévia→corte, fechar passando do começo, ponto do fim e aviso de retomada longe. Loki: base limpa. 99 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Corte por contorno no elmo do Loki real: chifre cortado reto e inclinado, peças fechadas, tampa plana; corrige traço que escorregava pela borda da silhueta para o fundo (isTraceSlip). v0.12.1, 95 testes.

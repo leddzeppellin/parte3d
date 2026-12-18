@@ -148,26 +148,43 @@ function cylinderAlong(fr, c, r, h) {
 
 // Formatos de conector. `r` é o raio INSCRITO (meia largura entre faces), para a folga ser
 // igual em todas as faces do furo. Pirâmide: base quadrada no plano de corte, ponta para fora.
+// Cavilha: cilindro com as pontas chanfradas (entra sem enroscar) e um rebaixo reto ao longo dela, por onde
+// escapam o ar e a cola; o furo dela é um cilindro comum.
 const SHAPES = {
   cyl: { segs: 32, taper: false },
+  dowel: { segs: 32, taper: false, dowel: true },
   tri: { segs: 3, taper: false },
   sq: { segs: 4, taper: false },
+  hex: { segs: 6, taper: false },
   pyr: { segs: 4, taper: true },
 };
+/** Formato do furo de um conector (a cavilha entra num furo cilíndrico). */
+const holeShape = (s) => (shapeOf(s).dowel ? 'cyl' : s);
 const shapeOf = (s) => SHAPES[s] || SHAPES.cyl;
 /** Raio do círculo que contém o formato (para conferir espaço). */
 const circumR = (shape, r) => r / Math.cos(Math.PI / shapeOf(shape).segs);
 
 /** Meio conector no sistema local: de z = 0 (plano de corte) até z = len. */
-function halfConnector(shape, r, len) {
+function halfConnector(shape, r, len, loose = false) {
   const s = shapeOf(shape);
   const R = circumR(shape, r);
-  return track(M.Manifold.cylinder(len, R, s.taper ? 0 : R, s.segs, false));
+  if (!s.dowel) return track(M.Manifold.cylinder(len, R, s.taper ? 0 : R, s.segs, false));
+  // Chanfro na ponta de fora (e na de baixo, se for pino solto: as duas pontas entram num furo)
+  const c = Math.min(0.6, R * 0.3, len * 0.2);
+  const z0 = loose ? c : 0;
+  const parts = [track(track(M.Manifold.cylinder(len - c - z0, R, R, s.segs, false)).translate([0, 0, z0])),
+    track(track(M.Manifold.cylinder(c, R, R - c, s.segs, false)).translate([0, 0, len - c]))];
+  if (loose) parts.push(track(M.Manifold.cylinder(c, R - c, R, s.segs, false)));
+  const body = track(M.Manifold.union(parts));
+  // Rebaixo reto de 0,15·R num lado, de ponta a ponta
+  const flat = R * 0.15;
+  const cut = track(track(M.Manifold.cube([2 * R, 2 * R, len + 2], false)).translate([R - flat, -R, -1]));
+  return track(body.subtract(cut));
 }
 
 /** Conector inteiro (dois lados do plano), já posicionado em p com eixo n. */
 function connectorAlong(fr, p, shape, r, halfLen) {
-  const up = halfConnector(shape, r, halfLen);
+  const up = halfConnector(holeShape(shape), r, halfLen);
   const down = track(up.mirror([0, 0, 1]));
   const both = track(M.Manifold.union([up, down]));
   return track(both.transform(frameMatrix(fr, p)));
@@ -202,7 +219,7 @@ function pointInPolys(x, y, polys) {
  * dentro do material dos dois lados do corte. Em superfícies curvas, um furo que está
  * dentro da seção ainda pode "vazar" pela lateral acima ou abaixo do corte.
  */
-function connectorPoints(man, fr, offset, conn, section = null, surf = null, frames = null) {
+function connectorPoints(man, fr, offset, conn, section = null, surf = null, frames = null, depths = null) {
   const r = circumR(conn.shape, conn.diameter / 2 + conn.tolerance);
   const skin = Math.min(conn.wall, 1);
   const testR = r + skin;
@@ -213,7 +230,11 @@ function connectorPoints(man, fr, offset, conn, section = null, surf = null, fra
     fr.u[2] * x + fr.v[2] * y + fr.n[2] * offset,
   ];
   const frameAt = surf ? ([x, y]) => surf.frame(x, y) : () => fr;
-  const embedded = (c) => pinFits(man, frameAt(c), to3D(c), conn);
+  // Com `depths` (corte por contorno), o pino pode entrar mais fundo num lado que no outro (base fina)
+  let lastDepth = null;
+  const embedded = depths
+    ? (c) => (lastDepth = pinDepths(man, frameAt(c), to3D(c), conn)) !== null
+    : (c) => pinFits(man, frameAt(c), to3D(c), conn);
   const pts = [];
   const all2d = [];
   const islands = sectionIslands(man, fr, offset, r + conn.wall, section);
@@ -247,7 +268,7 @@ function connectorPoints(man, fr, offset, conn, section = null, surf = null, fra
       if (accepted.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < minSep)) continue;
       if (all2d.some((a) => Math.hypot(a[0] - c[0], a[1] - c[1]) < globalSep)) continue;
       attempts++;
-      if (embedded(c)) { accepted.push(c); all2d.push(c); }
+      if (embedded(c)) { accepted.push(c); all2d.push(c); depths?.push(lastDepth); }
     }
     pts.push(...accepted.map(to3D));
     frames?.push(...accepted.map(frameAt));
@@ -362,12 +383,52 @@ function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
   }
   return false;
 }
+/** O furo de um lado só (sign = +1: para onde fr.n aponta), `depth` mm de fundo, com parede, fica dentro de `man`? */
+function halfFits(man, fr, p, conn, sign, depth) {
+  const skin = Math.min(conn.wall, 1);
+  const testR = circumR(holeShape(conn.shape), conn.diameter / 2 + conn.tolerance) + skin;
+  const len = depth + conn.tolerance * 2 + skin;
+  // Começa 0,5 mm do outro lado: a boca do furo também precisa estar no material
+  let local = track(track(M.Manifold.cylinder(len + 0.5, testR, testR, 24, false)).translate([0, 0, -0.5]));
+  if (sign < 0) local = track(local.mirror([0, 0, 1]));
+  const t = track(local.transform(frameMatrix(fr, p)));
+  const inside = track(t.intersect(man));
+  return inside.volume() >= t.volume() * 0.985;
+}
+
+/**
+ * Quanto o pino entra em cada lado do corte em p: { pos, neg } (mm; pos = para onde fr.n aponta), ou null se não cabe.
+ * Com parede dos dois lados, metade para cada lado; se um lado é fino (a placa embaixo de um chifre), o pino entra
+ * menos nele e mais no outro, mantendo o comprimento. Cada lado precisa de pelo menos `minDepth` mm.
+ */
+function pinDepths(man, fr, p, conn) {
+  const L = conn.length, half = L / 2;
+  if (pinFits(man, fr, p, conn)) return { pos: half, neg: half };
+  const minD = Math.min(half, Math.max(1.5, conn.minDepth || 0));
+  // Fundo máximo de cada lado (até L - minD), por bisseção de 0,25 mm
+  const reach = (sign) => {
+    if (!halfFits(man, fr, p, conn, sign, minD)) return 0;
+    let lo = minD, hi = L - minD;
+    if (halfFits(man, fr, p, conn, sign, hi)) return hi;
+    while (hi - lo > 0.25) { const m = (lo + hi) / 2; if (halfFits(man, fr, p, conn, sign, m)) lo = m; else hi = m; }
+    return lo;
+  };
+  const a = reach(-1);
+  if (!a) return null;
+  const b = reach(1);
+  if (!b) return null;
+  // O lado fino fica com o que tem (até a metade); o outro completa o comprimento, se couber
+  let neg = Math.min(half, a), pos = Math.min(L - neg, b);
+  neg = Math.min(a, L - pos);
+  const q = (x) => Math.floor(x * 4) / 4;
+  return { pos: q(pos), neg: q(neg) };
+}
 
 /**
  * Põe os pinos nos pontos `pts` (raios `radii`), com eixo na normal fr.n (ou fr[i].n, um sistema por pino): furos nos dois lados e pino solto em
  * `pins`, ou pino fixo saindo de `pos` (o lado para onde fr.n aponta) para dentro de `neg`. Devolve { pos, neg }.
  */
-function applyConnectors(pos, neg, fr, pts, radii, conn, pins) {
+function applyConnectors(pos, neg, fr, pts, radii, conn, pins, depths = null) {
   const tol = conn.tolerance;
   const shape = conn.shape || 'cyl';
   const half = conn.length / 2;
@@ -379,12 +440,16 @@ function applyConnectors(pos, neg, fr, pts, radii, conn, pins) {
     if (fixed) {
       // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
       pos = track(pos.add(halfAlong(f, p, shape, r, half, -1, 0.4)));
-      neg = track(neg.subtract(halfAlong(f, p, shape, r + tol, half + tol * 2, -1, 0.1)));
+      neg = track(neg.subtract(halfAlong(f, p, holeShape(shape), r + tol, half + tol * 2, -1, 0.1)));
     } else {
-      const hole = connectorAlong(f, p, shape, r + tol, half + tol * 2);
+      const d = depths?.[i];
+      const hole = d
+        ? track(M.Manifold.union([halfAlong(f, p, holeShape(shape), r + tol, d.pos + tol * 2, 1),
+          halfAlong(f, p, holeShape(shape), r + tol, d.neg + tol * 2, -1)]))
+        : connectorAlong(f, p, shape, r + tol, half + tol * 2);
       pos = track(pos.subtract(hole));
       neg = track(neg.subtract(hole));
-      pins.push(halfConnector(shape, r, conn.length));
+      pins.push(halfConnector(shape, r, d ? d.pos + d.neg : conn.length, true));
     }
   }
   return { pos, neg };
@@ -993,9 +1058,9 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
     trimMan = parts.length > 1 ? track(M.Manifold.union(parts)) : more;
     trim = trimMan.volume();
   }
-  const pinPts = [], pinFrames = [];
+  const pinPts = [], pinFrames = [], pinDepthsList = [];
   const pinConn = {
-    shape: 'cyl', mode: 'separate', wall: 1.2, perArea: 0, labels: false,
+    shape: SHAPES[conn.shape] && !SHAPES[conn.shape].taper ? conn.shape : 'cyl', mode: 'separate', wall: 1.2, perArea: 0, labels: false,
     count: Math.max(0, Math.round(+conn.count || 0)),
     diameter: Math.max(1, +conn.diameter || 5), length: Math.max(2, +conn.length || 12),
     tolerance: Math.max(0, +conn.tolerance || 0),
@@ -1015,10 +1080,24 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
       const m = pinConn.length + 5;
       const crop = track(track(M.Manifold.cube([hi[0] - lo[0] + 2 * m, hi[1] - lo[1] + 2 * m, hi[2] - lo[2] + 2 * m], false)).translate([lo[0] - m, lo[1] - m, lo[2] - m]));
       local = track(whole.intersect(crop));
-      pinPts.push(...connectorPoints(local, chosen.surf.fr, 0, pinConn, cs, chosen.surf, pinFrames));
+      pinPts.push(...connectorPoints(local, chosen.surf.fr, 0, pinConn, cs, chosen.surf, pinFrames, pinDepthsList));
     }
     info.placed = pinPts.length;
     info.wanted = pinConn.count || null;
+    info.shape = pinConn.shape;
+    // Pinos que entram menos num lado (parede fina): o comprimento que ficou e o fundo no lado mais raso
+    const shallow = pinDepthsList.filter((d) => Math.abs(d.pos - d.neg) > 0.3);
+    if (shallow.length) {
+      const minSide = Math.min(...shallow.map((d) => Math.min(d.pos, d.neg)));
+      // Para que lado fr.n aponta, aqui: um cubinho logo depois da face, no recorte ou no resto?
+      const k = pinDepthsList.indexOf(shallow[0]), f = pinFrames[k], q = pinPts[k];
+      const probe = track(track(M.Manifold.cube([1, 1, 1], true)).translate(q.map((x, i) => x + f.n[i] * 0.8)));
+      const nToCut = track(probe.intersect(chosen.cut)).volume() >= track(probe.intersect(chosen.rest)).volume();
+      const posThin = shallow[0].pos < shallow[0].neg;
+      const thin = posThin === nToCut ? 'o recorte' : 'o resto';
+      const len = Math.min(...pinDepthsList.map((d) => d.pos + d.neg));
+      info.shallow = { side: thin, depth: minSide, length: len };
+    }
     if (!pinPts.length || (pinConn.count && pinPts.length < pinConn.count)) {
       const rmax = cs ? inscribedRadius(cs) : 0;
       const skin = Math.min(pinConn.wall, 1);
@@ -1033,7 +1112,7 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
               for (const f of [0.75, 0.5, 0.35]) {
                 const L = Math.floor(pinConn.length * f * 2) / 2;
                 if (L < 3) break;
-                if (connectorPoints(local, chosen.surf.fr, 0, { ...pinConn, length: L, count: 1 }, cs, chosen.surf).length) {
+                if (connectorPoints(local, chosen.surf.fr, 0, { ...pinConn, length: L, count: 1 }, cs, chosen.surf, null, []).length) {
                   return `nenhum pino coube com ${fmt1(pinConn.length)} mm de altura (um dos lados do corte tem parede fina): cabe pino de ${fmt1(L)} mm de altura`;
                 }
               }
@@ -1044,7 +1123,7 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   }
   return {
     pos: chosen.cut, neg: chosen.rest, pieces: chosen.pieces, vCut: chosen.vCut, n, capUsed, trim,
-    trimMan: preview ? trimMan : null, info, pinPts, pinFrames, pinConn, box,
+    trimMan: preview ? trimMan : null, info, pinPts, pinFrames, pinDepths: pinDepthsList, pinConn, box,
     joint: joint?.ok ? { male: joint.male, maleUp: joint.maleUp, slot: joint.slot, slide: joint.slide } : null,
   };
 }
@@ -1106,13 +1185,15 @@ const OPS = {
       dropContourCache();
       plan = planContour(args, progress);
     }
-    const { n, capUsed, trim, info, pinPts, pinFrames, pinConn, joint, pieces, box } = plan;
+    const { n, capUsed, trim, info, pinPts, pinFrames, pinDepths, pinConn, joint, pieces, box } = plan;
     if (preview) {
       const meshes = [];
       if (plan.trimMan && trim > 1e-3) meshes.push({ ...fromManifold(plan.trimMan), role: 'trim' });
       if (pinPts.length) {
         const r = pinConn.diameter / 2;
-        const solids = pinPts.map((p, i) => connectorAlong(pinFrames[i], p, 'cyl', r, pinConn.length / 2));
+        const solids = pinPts.map((p, i) => track(M.Manifold.union([
+          halfAlong(pinFrames[i], p, pinConn.shape, r, pinDepths[i].pos, 1),
+          halfAlong(pinFrames[i], p, pinConn.shape, r, pinDepths[i].neg, -1)])));
         meshes.push({ ...fromManifold(solids.length > 1 ? track(M.Manifold.union(solids)) : solids[0]), role: 'joint' });
       }
       if (joint) meshes.push({ ...fromManifold(joint.maleUp), role: 'joint' });
@@ -1128,7 +1209,7 @@ const OPS = {
       const pins = [];
       if (pinPts.length) {
         progress?.(0.7, 'pondo os pinos de encaixe');
-        ({ pos, neg } = applyConnectors(pos, neg, pinFrames, pinPts, pinPts.map(() => pinConn.diameter / 2), pinConn, pins));
+        ({ pos, neg } = applyConnectors(pos, neg, pinFrames, pinPts, pinPts.map(() => pinConn.diameter / 2), pinConn, pins, pinDepths));
       }
       if (joint) {
         progress?.(0.7, 'fazendo a cauda de andorinha');
@@ -1495,7 +1576,7 @@ const OPS = {
       const x = 2 + pitch * (i + 0.5);
       const y = D - 2 - maxR;
       // Furo apontando para baixo a partir do topo (para a pirâmide entrar de ponta)
-      let hole = halfConnector(shape, r + t, depth + t * 2);
+      let hole = halfConnector(holeShape(shape), r + t, depth + t * 2);
       hole = track(hole.mirror([0, 0, 1]));
       hole = track(hole.translate([x, y, H + 0.01]));
       block = track(block.subtract(hole));
@@ -1504,7 +1585,7 @@ const OPS = {
       block = track(block.subtract(textSolid(fr, polys, H - 0.6, H + 0.1)));
     });
     const pinLen = shapeOf(shape).taper ? depth : depth + 3;
-    const pin = track(halfConnector(shape, r, pinLen).translate([W + 4 + maxR, maxR, 0]));
+    const pin = track(halfConnector(shape, r, pinLen, true).translate([W + 4 + maxR, maxR, 0]));
     return {
       parts: [
         { ...fromManifold(block), paint: null, suffix: 'barra' },
@@ -1882,7 +1963,7 @@ function colorPins(pc, body, paint, depth, gap, conn) {
       if (track(test.intersect(body)).volume() < test.volume() * 0.985) continue;
       const p = to3D(c, bottom);
       piece = track(piece.add(halfAlong(fr, p, shape, r, len, -1, Math.min(0.4, depth / 2))));
-      body = track(body.subtract(halfAlong(fr, p, shape, r + tol, len + tol * 2, -1, 0.1)));
+      body = track(body.subtract(halfAlong(fr, p, holeShape(shape), r + tol, len + tol * 2, -1, 0.1)));
       done.push(c);
       placed++;
       count++;
@@ -1955,7 +2036,7 @@ function curvedPins(pc, body, paint, depth, gap, conn) {
     if (track(test.intersect(body)).volume() < test.volume() * 0.985) continue;
     const p = at(-depth - sag);
     piece = track(piece.add(halfAlong(fr, p, shape, r, len, -1, Math.min(0.4, depth / 2) + sag)));
-    body = track(body.subtract(halfAlong(fr, p, shape, r + tol, len + tol * 2, -1, 0.1 + sag)));
+    body = track(body.subtract(halfAlong(fr, p, holeShape(shape), r + tol, len + tol * 2, -1, 0.1 + sag)));
     done.push(cand.c);
     count++;
   }
@@ -2218,12 +2299,12 @@ function piecePins(solid, f, conn, fits) {
     for (const p of spots) {
       if (fixed) {
         out.solid = track(out.solid.add(halfAlong(fr, p, shape, dia / 2, half, -1, 1)));
-        out.holes.push(halfAlong(fr, p, shape, dia / 2 + tol, half + tol * 2, -1, 1));
+        out.holes.push(halfAlong(fr, p, holeShape(shape), dia / 2 + tol, half + tol * 2, -1, 1));
       } else {
         const hole = connectorAlong(fr, p, shape, dia / 2 + tol, half + tol * 2);
         out.solid = track(out.solid.subtract(hole));
         out.holes.push(hole);
-        out.pins.push(halfConnector(shape, dia / 2, half * 2));
+        out.pins.push(halfConnector(shape, dia / 2, half * 2, true));
       }
       out.bores.push({ p, n: f.dir, r: R, half: half + tol * 2 });
       out.count++;

@@ -183,6 +183,14 @@
             <select id="contour-cap"><option value="curve">Seguindo a curva</option><option value="flat">Plana (apoiar na mesa)</option></select></label>
           <label class="inline" title="Escolhido aqui, só para o corte por contorno (o Dividir cor tem a escolha dele).">Encaixe
             <select id="contour-joint"><option value="none">Nenhum (faces lisas)</option><option value="pins" selected>Pinos</option><option value="dovetail">Cauda de andorinha</option></select></label>
+          <label class="inline" id="contour-shape-row" title="O furo acompanha o formato; quadrado e hexagonal não deixam a peça girar.">Formato
+            <select id="contour-pin-shape">
+              <option value="cyl">Cilindro</option>
+              <option value="dowel">Cavilha (pontas chanfradas, saída de ar e cola)</option>
+              <option value="sq">Quadrado (não gira)</option>
+              <option value="hex">Hexagonal (não gira)</option>
+              <option value="tri">Triangular (não gira)</option>
+            </select></label>
           <div class="row3" id="contour-pin-opts">
             <label title="0 = automática, pela área do corte">Quantos <input type="number" id="contour-pin-count" value="0" min="0" max="9" step="1"></label>
             <label>Diâmetro <input type="number" id="contour-pin-diam" value="5" min="1" max="20" step="0.5"></label>
@@ -195,6 +203,7 @@
           </div>
           <label class="inline" title="Vão entre as peças do encaixe, para montar sem forçar. 0,15 a 0,2 mm costuma servir.">Folga do encaixe (mm) <input type="number" id="contour-tol" value="0.15" min="0" max="1" step="0.05"></label>
           <p class="hint" id="contour-joint-hint"></p>
+          <p class="hint warn" id="contour-joint-warn" hidden></p>
           <button id="btn-contour" class="primary">Traçar contorno</button>
           <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar. Com tampa plana ou encaixe, aparece uma prévia antes de cortar. Esc cancela.</p>
         </div>
@@ -300,7 +309,9 @@
           <label class="inline">Formato
             <select id="conn-shape">
               <option value="cyl">Cilindro</option>
+              <option value="dowel">Cavilha (pontas chanfradas)</option>
               <option value="sq">Prisma quadrado (não gira)</option>
+              <option value="hex">Prisma hexagonal (não gira)</option>
               <option value="tri">Prisma triangular (não gira)</option>
               <option value="pyr">Pirâmide (sempre fixo, sem suporte)</option>
             </select>
