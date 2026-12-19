@@ -390,3 +390,10 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .rot-steps button { padding: 4px 0; font-size: 12px; }
 .plate-tab.drop { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) { .gizmo-bar { top: 10px; transform: none; } .gizmo-bar button { width: 48px; } }
+
+/* Editor de conectores (como o do Orca): tipo, formato e estilo em botões */
+.conn-editor { display: flex; flex-direction: column; gap: 8px; }
+.shape-seg button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 16px; padding: 4px 0; }
+.shape-seg button span { font-size: 10px; }
+.conn-editor button:disabled { opacity: 0.4; cursor: not-allowed; }
+#conn-pick.on { border-color: var(--accent); color: var(--accent); }

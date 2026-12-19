@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.15.0';
+export const VERSION = '0.16.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -162,6 +162,7 @@ function openTool(id) {
   }
   renderToolGrid();
   const open = toolPanels.get(id);
+  mountConnEditor(open);
   // Rola só a lista lateral (scrollIntoView rolaria a página e esconderia a barra de cima)
   if (open && NARROW.matches) requestAnimationFrame(() => {
     const side = open.closest('.sidebar');
@@ -1284,7 +1285,8 @@ let cutPins = []; // { p: [x, y, z], d: largura em mm }
 let cutPinsPart = null;
 let sectionKey = '';
 let sectionTimer = 0;
-const pickPinsOn = () => $('cut-pick-pins').checked;
+let pinPick = false; // "Pôr com o mouse" ligado no quadro de conectores
+const pickPinsOn = () => pinPick;
 
 function updatePinPick(info) {
   if (!info || !pickPinsOn()) {
@@ -1296,7 +1298,7 @@ function updatePinPick(info) {
   }
   if (cutPinsPart !== info.part.id) { cutPins = []; cutPinsPart = info.part.id; }
   viewer.onSectionPick(onSectionPick, onPinWheel);
-  viewer.setPinMarkers(cutPins.map((c) => ({ p: projectToPlane(c.p, info.normal, info.offset), d: c.d, normal: info.normal })));
+  showPinMarkers(info);
   const key = `${info.part.id}|${info.normal.map((v) => v.toFixed(5))}|${info.offset.toFixed(4)}`;
   if (key === sectionKey) return;
   sectionKey = key;
@@ -1314,15 +1316,27 @@ function updatePinPick(info) {
 }
 
 function onSectionPick(s) {
-  if (s.marker != null) {
+  if (s.marker != null && s.remove) {
     cutPins.splice(s.marker, 1);
-  } else {
+  } else if (s.marker != null && s.point) {
+    // Arrastando um conector: segue o mouse na seção
+    cutPins[s.marker].p = s.point;
+    if (!s.done) { showPinMarkers(cutInfo()); return; }
+  } else if (s.point) {
     cutPins.push({ p: s.point, d: connSettings().diameter });
-  }
+  } else return;
   updateCutPreview();
+  syncConnEditor();
   status(cutPins.length
-    ? `${pl(cutPins.length, 'pino escolhido', 'pinos escolhidos')}. Clique num pino para tirar; roda do mouse sobre ele muda a largura.`
-    : 'Nenhum pino escolhido: o corte usa a posição automática (se os pinos estiverem ligados).');
+    ? `${pl(cutPins.length, 'conector escolhido', 'conectores escolhidos')}. Arraste para mover, botão direito tira, roda do mouse muda o tamanho.`
+    : 'Nenhum conector escolhido: o corte põe sozinho (se o tipo não for "Nenhum").');
+}
+
+/** Desenha os conectores escolhidos no plano do corte, com o formato de agora. */
+function showPinMarkers(info) {
+  if (!info) return;
+  const c = connSettings();
+  viewer.setPinMarkers(cutPins.map((q) => ({ p: projectToPlane(q.p, info.normal, info.offset), d: q.d, normal: info.normal, shape: c.shape })));
 }
 
 function onPinWheel(i, sign) {
@@ -1330,7 +1344,7 @@ function onPinWheel(i, sign) {
   if (!c) return;
   c.d = Math.min(50, Math.max(1, Math.round((c.d + sign * 0.5) * 10) / 10));
   updateCutPreview();
-  status(`Pino ${i + 1}: largura ${c.d.toLocaleString('pt-BR')} mm.`);
+  status(`Conector ${i + 1}: tamanho ${c.d.toLocaleString('pt-BR')} mm.`);
 }
 
 document.querySelectorAll('#cut-axis button').forEach((btn) => btn.addEventListener('click', () => {
@@ -1339,7 +1353,7 @@ document.querySelectorAll('#cut-axis button').forEach((btn) => btn.addEventListe
   updateCutPreview();
 }));
 $('cut-pos').addEventListener('input', () => { cutT = +$('cut-pos').value / 1000; updateCutPreview(); });
-['cut-tilt-a', 'cut-tilt-b', 'cut-preview', 'cut-pick-pins'].forEach((id) => $(id).addEventListener('input', updateCutPreview));
+['cut-tilt-a', 'cut-tilt-b', 'cut-preview'].forEach((id) => $(id).addEventListener('input', updateCutPreview));
 $('cut-mm').addEventListener('change', () => {
   const info = cutInfo();
   if (!info) return;
@@ -1348,8 +1362,83 @@ $('cut-mm').addEventListener('change', () => {
 });
 document.querySelectorAll('.panel h2').forEach((h) => h.addEventListener('click', updateCutPreview));
 
+// --- Editor de conectores (como o do Orca): tipo, formato, estilo e medidas, num quadro só ---------
+// O mesmo quadro aparece no Corte, no Ajustar e no Pinos (vai para o painel aberto); a escolha fica guardada.
+const connUI = { kind: 'none', shape: 'cyl', style: 'prism' };
+try {
+  const saved = JSON.parse(localStorage.getItem('parte3d.conn') || '{}');
+  for (const k of ['kind', 'shape', 'style']) if (saved[k]) connUI[k] = saved[k];
+  for (const id of ['conn-diam', 'conn-depth', 'conn-tol']) if (saved[id] != null) $(id).value = saved[id];
+} catch { /* preferências estragadas: fica o padrão */ }
+function saveConn() {
+  localStorage.setItem('parte3d.conn', JSON.stringify({ ...connUI, ...Object.fromEntries(['conn-diam', 'conn-depth', 'conn-tol'].map((id) => [id, $(id).value])) }));
+}
+
+const CONN_HINTS = {
+  none: 'Sem conectores: as faces do corte saem lisas, para colar.',
+  plug: 'Preso: o pino sai de uma peça e entra num furo da outra. Imprime junto, sem peça solta.',
+  dowel: 'Solto: furo nas duas peças e um pino separado (sai na frente do modelo). O formato do furo acompanha o do pino.',
+  snap: 'Pressão: pino preso com fenda e ressalto; entra apertando e trava sozinho. Use folga 0,15 a 0,2 mm e PLA ou PETG.',
+};
+
+function syncConnEditor() {
+  const { kind } = connUI;
+  const on = (sel, attr, val) => document.querySelectorAll(sel).forEach((b) => b.classList.toggle('active', b.dataset[attr] === val));
+  on('#conn-kind button', 'kind', kind);
+  on('#conn-shape-seg button', 'shape', kind === 'snap' ? 'cyl' : connUI.shape);
+  const c = connSettings();
+  on('#conn-style button', 'style', c.style);
+  $('conn-detail').hidden = kind === 'none' && !pinPick;
+  document.querySelectorAll('#conn-shape-seg button').forEach((b) => { b.disabled = kind === 'snap' && b.dataset.shape !== 'cyl'; });
+  document.querySelectorAll('#conn-style button').forEach((b) => {
+    b.disabled = kind === 'snap' ? b.dataset.style !== 'prism' : kind === 'dowel' && b.dataset.style === 'frustum';
+  });
+  const inCut = !!$('conn-editor').closest('[data-slot="cut"]');
+  document.querySelector('.conn-pick-row').hidden = !inCut;
+  $('conn-pick').classList.toggle('on', pinPick);
+  $('conn-pick').textContent = pinPick ? 'Parar de pôr' : 'Pôr com o mouse';
+  $('conn-clear').disabled = !cutPins.length;
+  const pick = inCut ? (pinPick
+    ? ' Na seção amarela: clique põe, arraste move, botão direito tira, roda do mouse muda o tamanho.'
+    : ' Sem escolher, o app põe sozinho; "Pôr com o mouse" deixa você escolher onde.') : '';
+  $('conn-hint').textContent = CONN_HINTS[kind] + (kind !== 'none' || pinPick ? pick : '');
+}
+
+for (const [sel, key] of [['#conn-kind', 'kind'], ['#conn-shape-seg', 'shape'], ['#conn-style', 'style']]) {
+  document.querySelectorAll(`${sel} button`).forEach((b) => b.addEventListener('click', () => {
+    connUI[key] = b.dataset[key];
+    if (key === 'kind' && connUI.kind === 'none' && pinPick) { pinPick = false; updateCutPreview(); }
+    saveConn();
+    syncConnEditor();
+    updateCutPreview();
+  }));
+}
+for (const id of ['conn-diam', 'conn-depth', 'conn-tol']) $(id).addEventListener('change', () => { saveConn(); updateCutPreview(); });
+$('conn-pick').addEventListener('click', () => {
+  pinPick = !pinPick;
+  // Pôr com o mouse liga os conectores (solto, se estavam em "Nenhum")
+  if (pinPick && connUI.kind === 'none') { connUI.kind = 'dowel'; saveConn(); }
+  syncConnEditor();
+  updateCutPreview();
+  status(pinPick ? 'Pôr conectores: clique na seção amarela do corte. Arraste um para mover; botão direito tira.' : 'Pronto: os conectores ficam onde você pôs.');
+});
+$('conn-clear').addEventListener('click', () => {
+  cutPins = [];
+  syncConnEditor();
+  updateCutPreview();
+  status('Conectores tirados: sem escolher, o corte põe sozinho (se o tipo não for "Nenhum").');
+});
+
+/** Leva o quadro de conectores para o painel aberto (Corte, Ajustar ou Pinos). */
+function mountConnEditor(panel) {
+  const slot = panel?.querySelector('.conn-slot');
+  if (slot && !slot.contains($('conn-editor'))) slot.appendChild($('conn-editor'));
+  if (slot) syncConnEditor();
+}
+syncConnEditor();
+
 // Ajuste pronto (justo/padrão/folgado) preenche a folga; mexer na folga volta para "personalizado"
-$('conn-fit').addEventListener('change', () => { if ($('conn-fit').value) $('conn-tol').value = $('conn-fit').value; });
+$('conn-fit').addEventListener('change', () => { if ($('conn-fit').value) { $('conn-tol').value = $('conn-fit').value; saveConn(); } });
 $('conn-tol').addEventListener('input', () => {
   const v = (+$('conn-tol').value).toFixed(2);
   $('conn-fit').value = [...$('conn-fit').options].some((o) => o.value && (+o.value).toFixed(2) === v) ? String(+v) : '';
@@ -1371,14 +1460,19 @@ $('btn-testpiece').addEventListener('click', () => busy('Criando peça de teste'
 }));
 
 function connSettings() {
+  const { kind } = connUI;
+  // Cônico só preso (solto não imprime em pé); pressão é sempre cilíndrico e reto (a fenda e o ressalto são dele)
+  const style = kind === 'snap' || (kind === 'dowel' && connUI.style === 'frustum') ? 'prism' : connUI.style;
   return {
-    enabled: $('conn-enabled').checked,
-    mode: $('conn-mode').value,
+    enabled: kind !== 'none',
+    kind,
+    mode: kind === 'plug' || kind === 'snap' ? 'fixed' : 'separate',
+    shape: kind === 'snap' ? 'cyl' : connUI.shape,
+    style,
     diameter: Math.max(1, +$('conn-diam').value || 5),
-    length: Math.max(2, +$('conn-len').value || 12),
+    length: Math.max(2, 2 * (+$('conn-depth').value || 6)),
     tolerance: Math.max(0, +$('conn-tol').value || 0),
     wall: Math.max(0.5, +$('conn-wall').value || 2),
-    shape: $('conn-shape').value,
     perArea: Math.max(0, +$('conn-area').value || 0),
     labels: $('conn-labels').checked,
   };
@@ -1447,12 +1541,15 @@ $('btn-cut').addEventListener('click', () => {
     }
     const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
     cutPins = [];
+    pinPick = false;
+    syncConnEditor();
     const crossed = crossedPins(info.part, info.normal, info.offset);
     const cutParts = r.parts.map((x) => toPart(x, info.part, r.pinSites));
     replaceParts([info.part], cutParts, { nextJoint: state.nextJoint + r.joints });
     animateSplit(info.part, cutParts, info.normal);
     const notes = [];
-    if (conn.enabled) notes.push(r.pins ? pl(r.pins, 'pino', 'pinos') : 'nenhum pino coube nesta seção (parede fina ou curva): tente uma largura menor ou outro ponto de corte');
+    const kindName = { plug: 'preso', dowel: 'solto', snap: 'de pressão' }[conn.kind] || '';
+    if (conn.enabled) notes.push(r.pins ? `${pl(r.pins, 'conector', 'conectores')} ${kindName}` : 'nenhum conector coube nesta seção (parede fina ou curva): tente um tamanho menor ou outro ponto de corte');
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
     if (r.skipped) notes.push(r.skipped === 1 ? '1 pino escolhido ficou de fora (perto da borda ou parede fina)' : `${r.skipped} pinos escolhidos ficaram de fora (perto da borda ou parede fina)`);
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
@@ -2270,17 +2367,22 @@ const contourPoints = () => (contour ? contour.strokes.flat() : []);
 
 // Opções do contorno (tampa e encaixe): só do contorno, guardadas à parte do Dividir cor
 const CONTOUR_KEYS = { cap: 'contour-cap', joint: 'contour-joint', count: 'contour-pin-count', diam: 'contour-pin-diam',
-  len: 'contour-pin-len', shape: 'contour-pin-shape', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
+  len: 'contour-pin-len', shape: 'contour-pin-shape', style: 'contour-pin-style', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
 try {
   const saved = JSON.parse(localStorage.getItem('parte3d.contour') || '{}');
+  // Formato "cavilha" (v0.14) virou estilo chanfrado num círculo
+  if (saved.shape === 'dowel') { saved.shape = 'cyl'; saved.style = 'chamfer'; }
   for (const [k, id] of Object.entries(CONTOUR_KEYS)) if (saved[k] != null) $(id).value = saved[k];
 } catch { /* preferências estragadas: fica o padrão */ }
 
 function contourConn() {
   const num = (id, d) => { const v = +$(id).value; return Number.isFinite(v) ? v : d; };
   return {
-    kind: $('contour-joint').value,
-    shape: $('contour-pin-shape').value,
+    // Preso e pressão são pinos também (o worker põe e confere igual); `pinKind` diz qual
+    kind: ['plug', 'snap'].includes($('contour-joint').value) ? 'pins' : $('contour-joint').value,
+    pinKind: { pins: 'dowel', plug: 'plug', snap: 'snap' }[$('contour-joint').value] || 'dowel',
+    shape: $('contour-joint').value === 'snap' ? 'cyl' : $('contour-pin-shape').value,
+    style: $('contour-joint').value === 'snap' || ($('contour-joint').value === 'pins' && $('contour-pin-style').value === 'frustum') ? 'prism' : $('contour-pin-style').value,
     count: Math.max(0, Math.round(num('contour-pin-count', 0))),
     diameter: Math.max(1, num('contour-pin-diam', 5)),
     length: Math.max(2, num('contour-pin-len', 12)),
@@ -2291,13 +2393,17 @@ function contourConn() {
 
 function syncContourOptions() {
   const kind = $('contour-joint').value;
-  $('contour-pin-opts').hidden = kind !== 'pins';
-  $('contour-shape-row').hidden = kind !== 'pins';
+  const pin = ['pins', 'plug', 'snap'].includes(kind);
+  $('contour-pin-opts').hidden = !pin;
+  $('contour-shape-row').hidden = !pin || kind === 'snap';
+  $('contour-style-row').hidden = !pin || kind === 'snap';
   $('contour-dt-opts').hidden = kind !== 'dovetail';
   $('contour-joint-hint').textContent = {
     none: 'Sem encaixe: as faces do corte saem lisas, para colar.',
     pins: 'Pinos soltos (saem ao lado do modelo), perpendiculares à tampa (também na curva), com furo nas duas peças. Quantos = 0: automático pela área do corte. Se um lado é fino (a placa embaixo de um chifre), o pino entra pouco nele e mais no outro.',
 
+    plug: 'Pino preso numa peça, entrando num furo da outra, perpendicular à tampa. Imprime junto, sem peça solta. Quantos = 0: automático.',
+    snap: 'Pino de pressão: preso numa peça, com fenda e ressalto; entra apertando e trava. Quantos = 0: automático.',
     dovetail: 'Trilho no resto e canaleta no recorte: o recorte entra deslizando e não sai puxando. Precisa de tampa reta na direção de deslizar (a prévia mostra o aparo).',
   }[kind] || '';
 }
@@ -2463,7 +2569,8 @@ function contourNotes(r, conn) {
   const j = pv.joint || {};
   if (conn.kind === 'pins' && (r.preview ? j.placed : r.pins)) {
     const k = r.preview ? j.placed : r.pins;
-    notes.push(`${pl(k, 'pino', 'pinos')} ${SHAPE_NAMES[j.shape || conn.shape] || ''} de encaixe${r.preview ? ' (em amarelo)' : ' (soltos, na frente do modelo)'}, folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+    const kindTxt = { dowel: r.preview ? 'soltos' : 'soltos, na frente do modelo', plug: 'presos numa peça', snap: 'de pressão, presos numa peça' }[conn.pinKind] || '';
+    notes.push(`${pl(k, 'pino', 'pinos')} ${SHAPE_NAMES[j.shape || conn.shape] || ''} de encaixe (${kindTxt}${r.preview ? ', em amarelo' : ''}), folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
     if (j.shallow) notes.push(`atenção: ${shallowText(j.shallow)}`);
   }
   if (conn.kind === 'dovetail' && !j.warn) {

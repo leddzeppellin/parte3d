@@ -1866,6 +1866,57 @@ test('contorno: base fina (placa de 3 mm) — o pino entra pouco nela e mais no 
   }
 });
 
+test('conectores como no Orca: preso, pressão (trava ao puxar), cônico e chanfrado', async () => {
+  const base = { enabled: true, diameter: 6, length: 16, tolerance: 0.2, wall: 2, perArea: 0, labels: false, shape: 'cyl', style: 'prism' };
+  const cut = (conn) => run('cut', { part: cube(40), normal: [0, 0, 1], offset: 20, conn });
+  const closed = async (ps) => { for (const m of ps) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, 'fechada'); } };
+  // Preso: sem peça solta; uma ganha o pino, a outra perde o furo (um pouco maior, pela folga)
+  const plug = await cut({ ...base, kind: 'plug', mode: 'fixed' });
+  assert(plug.pins >= 1 && plug.parts.length === 2 && !plug.parts.some((p) => p.pin), 'preso: ' + plug.parts.length);
+  await closed(plug.parts);
+  const [pa, pb] = await Promise.all(plug.parts.map(vol));
+  assert(pa > 32000 && pb < 32000 && pa - 32000 > 0 && 32000 - pb > pa - 32000, `preso: ${pa.toFixed(0)} / ${pb.toFixed(0)}`);
+  // Cônico preso: o pino tem menos volume que o reto
+  const fr = await cut({ ...base, kind: 'plug', mode: 'fixed', style: 'frustum' });
+  assert(await vol(fr.parts[0]) - 32000 < pa - 32000 - 10, 'cônico menor que o reto');
+  // Pressão: montado, o ressalto fica no sulco (quase não encosta); puxando 0,5 mm, o ressalto bate na borda do sulco
+  const snap = await cut({ ...base, kind: 'snap', mode: 'fixed' });
+  assert(snap.pins >= 1 && snap.parts.length === 2, 'pressão: ' + snap.parts.length);
+  await closed(snap.parts);
+  const [s0, s1] = snap.parts;
+  const zOf = (m) => bbox(m.positions);
+  // A peça com o pino é a que sai do plano (passa de z = 20 para o outro lado)
+  const pinUp = zOf(s1).min[2] < 19.5 ? s1 : s0, other = pinUp === s1 ? s0 : s1;
+  const dir = zOf(pinUp).min[2] < 19.5 ? 1 : -1; // puxar = afastar a peça do pino
+  const rest = await overlapOf(pinUp, other);
+  const pulled = await overlapOf(moved(pinUp, [0, 0, dir * 0.5]), other);
+  assert(rest < 0.5, 'montado sem forçar: ' + rest.toFixed(3));
+  assert(pulled > rest + 0.3, 'puxando, o ressalto prende: ' + pulled.toFixed(3));
+  // Chanfrado solto: pino solto com menos volume que o cilindro reto
+  const ch = await cut({ ...base, kind: 'dowel', mode: 'separate', style: 'chamfer' });
+  const pin = ch.parts.find((p) => p.pin);
+  assert(pin, 'pino solto');
+  const vp = await vol(pin), vcyl = Math.PI * 9 * 16;
+  assert(vp < vcyl * 0.97 && vp > vcyl * 0.8, `chanfrado ${vp.toFixed(0)} x ${vcyl.toFixed(0)}`);
+  // Hexagonal reto: furo hexagonal (pino solto de 6 mm entre faces)
+  const hx = await cut({ ...base, kind: 'dowel', mode: 'separate', shape: 'hex' });
+  const hp = bbox(hx.parts.find((p) => p.pin).positions).size;
+  assert(Math.abs(Math.max(hp[0], hp[1]) - 6 / Math.cos(Math.PI / 6)) < 0.05, 'hexágono: ' + hp);
+});
+
+test('contorno: pino preso e de pressão perpendiculares à tampa, sem peça solta', async () => {
+  const h = await hornOnSphere(14, 16, 70);
+  for (const pinKind of ['plug', 'snap']) {
+    const conn = { kind: 'pins', pinKind, shape: 'cyl', style: 'prism', count: 1, diameter: 5, length: 12, tolerance: 0.15 };
+    const pv = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, preview: true });
+    assert(pv.preview.joint.placed === 1 && pv.preview.meshes.some((m) => m.role === 'joint'), pinKind + ': prévia');
+    const r = await run('contourCut', { part: h.part, trace: h.trace, normals: h.normals, conn, normal: pv.normal });
+    assert(r.pins === 1 && r.parts.length === 2 && !r.parts.some((p) => p.pin), pinKind + ': peças ' + r.parts.map((p) => p.suffix));
+    for (const m of r.parts) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, pinKind + ': fechada'); }
+    assert(await overlapOf(r.parts[0], r.parts[1]) < 0.5, pinKind + ': montado sem forçar');
+  }
+});
+
 test('girar em conjunto: duas peças empilhadas giram juntas em torno do centro e o conjunto desce até a mesa', async () => {
   // Cubo de 10 na mesa e outro de 10 em cima dele (z 10 a 20)
   const a = cube(10), b = cube(10);

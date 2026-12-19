@@ -4,6 +4,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.16.0] - 2026-12-19
+### Adicionado
+- Conectores como no Orca, num quadro só que aparece no Corte, no Ajustar e no Pinos: tipo (Nenhum, Preso, Solto, Pressão), formato (círculo, quadrado, hexágono, triângulo), estilo (reto, cônico, chanfrado), tamanho, profundidade e folga.
+- Pino de pressão: preso numa peça, com fenda e ressalto; entra apertando e trava no sulco do furo.
+- "Pôr com o mouse" no Corte: clique na seção põe o conector, arrastar move, botão direito tira, roda do mouse muda o tamanho; o marcador mostra o formato escolhido.
+- Corte por contorno: pino solto, preso ou de pressão, com formato e estilo.
+
 ## [0.15.0] - 2026-12-19
 ### Adicionado
 - Barra na tela para mexer nas peças, como nos fatiadores: Mover (M), Girar (R) com três anéis (passo de 1°, Shift 15°, Alt livre), Deitar na face clicada (D) e Organizar (A).

@@ -867,14 +867,27 @@ export class Viewer {
       this.scene.add(this.markerGroup);
     }
     for (const c of [...this.markerGroup.children]) { c.geometry.dispose(); c.material.dispose(); this.markerGroup.remove(c); }
-    const up = new THREE.Vector3(0, 1, 0);
+    const SEGS = { cyl: 40, sq: 4, hex: 6, tri: 3 };
     (list || []).forEach((m, i) => {
-      const disc = new THREE.Mesh(
-        new THREE.CylinderGeometry(m.d / 2, m.d / 2, Math.max(0.6, m.d * 0.15), 32),
-        new THREE.MeshBasicMaterial({ color: 0xe0402a, depthTest: false, transparent: true, opacity: 0.9 }),
-      );
+      // O formato de verdade (círculo, quadrado, hexágono, triângulo), na mesma posição de giro que o worker usa:
+      // base (u, v) do plano como em basis() e o primeiro canto em u
+      const segs = SEGS[m.shape] || 40;
+      const n = new THREE.Vector3(...m.normal).normalize();
+      const helper = Math.abs(n.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+      const u = helper.clone().cross(n).normalize(), v = n.clone().cross(u);
+      const R = m.d / 2 / Math.cos(Math.PI / segs);
+      const pos = [];
+      for (let k = 0; k < segs; k++) {
+        const a0 = (k / segs) * 2 * Math.PI, a1 = ((k + 1) / segs) * 2 * Math.PI;
+        const p0 = u.clone().multiplyScalar(R * Math.cos(a0)).addScaledVector(v, R * Math.sin(a0));
+        const p1 = u.clone().multiplyScalar(R * Math.cos(a1)).addScaledVector(v, R * Math.sin(a1));
+        pos.push(0, 0, 0, ...p0.toArray(), ...p1.toArray());
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      const disc = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe0402a, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
       disc.position.set(...m.p);
-      disc.quaternion.setFromUnitVectors(up, new THREE.Vector3(...m.normal).normalize());
+      disc.userData.normal = n.toArray();
       disc.renderOrder = 9;
       disc.userData.marker = i;
       this.markerGroup.add(disc);
@@ -888,6 +901,12 @@ export class Viewer {
   onSectionPick(onClick, onWheel) {
     this.sectionClick = onClick;
     this.markerWheel = onWheel;
+  }
+
+  /** Ponto do mouse no plano do conector `i` (para arrastá-lo). */
+  markerPoint(e, i) {
+    const m = this.markerGroup?.children[i];
+    return m ? this.rayPlane(e, m.userData.normal, m.position.toArray()) : null;
   }
 
   sectionHit(e) {
@@ -1001,10 +1020,22 @@ export class Viewer {
     let moving = null; // peças sendo arrastadas na mesa
     let drawing = false; // curva sendo desenhada
     let rotating = null; // anel de giro sendo arrastado
+    let markerDrag = null; // conector escolhido sendo arrastado na seção
     let raf = 0;
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
+      if (this.sectionClick && this.markerGroup?.children.length) {
+        const s = this.sectionHit(e);
+        if (s?.marker != null && e.button === 0) {
+          markerDrag = { i: s.marker, moved: false };
+          this.controls.enabled = false;
+          el.setPointerCapture(e.pointerId);
+          el.style.cursor = 'grabbing';
+          return;
+        }
+        if (s?.marker != null && e.button === 2) { markerDrag = { i: s.marker, right: true }; this.controls.enabled = false; return; }
+      }
       if (e.button !== 0) return;
       const ringAxis = this.rotateFn && !this.drawHandler && !this.paintHandler ? this.ringAt(e) : null;
       if (ringAxis != null) {
@@ -1063,6 +1094,12 @@ export class Viewer {
       this.paintHandler('start', hit, e);
     });
     el.addEventListener('pointermove', (e) => {
+      if (markerDrag && !markerDrag.right) {
+        if (!markerDrag.moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 3) return;
+        const p = this.markerPoint(e, markerDrag.i);
+        if (p) { markerDrag.moved = true; markerDrag.last = p; this.sectionClick?.({ marker: markerDrag.i, point: p }); }
+        return;
+      }
       if (rotating) {
         const v = this.ringVec(e, rotating.axis);
         if (!v) return;
@@ -1111,6 +1148,16 @@ export class Viewer {
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
     el.addEventListener('pointerup', (e) => {
+      if (markerDrag) {
+        const m = markerDrag;
+        markerDrag = null;
+        this.controls.enabled = true;
+        el.style.cursor = '';
+        down = null;
+        if (m.right) this.sectionClick?.({ marker: m.i, remove: true });
+        else if (m.moved) this.sectionClick?.({ marker: m.i, point: m.last, done: true });
+        return;
+      }
       if (rotating) {
         const { axis } = rotating;
         rotating = null;
@@ -1166,6 +1213,8 @@ export class Viewer {
       if (this.surfaceClick && e.button === 0 && hit) { this.surfaceClick(hit); return; }
       this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
+    // Botão direito sobre um conector tira (sem abrir o menu do navegador)
+    el.addEventListener('contextmenu', (e) => { if (this.sectionClick && this.sectionHit(e)?.marker != null) e.preventDefault(); });
     el.addEventListener('dblclick', (e) => { if (this.drawHandler) this.drawHandler('end', e); });
     // Roda sobre um pino escolhido muda a largura dele (em vez de aproximar a câmera)
     el.addEventListener('wheel', (e) => {

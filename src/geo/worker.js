@@ -164,17 +164,64 @@ const shapeOf = (s) => SHAPES[s] || SHAPES.cyl;
 /** Raio do círculo que contém o formato (para conferir espaço). */
 const circumR = (shape, r) => r / Math.cos(Math.PI / shapeOf(shape).segs);
 
-/** Meio conector no sistema local: de z = 0 (plano de corte) até z = len. */
-function halfConnector(shape, r, len, loose = false) {
+/**
+ * Estilo do conector (como no Orca): 'prism' reto, 'frustum' cônico (afina para a ponta, só preso), 'chamfer'
+ * pontas chanfradas com rebaixo de ar e cola (a cavilha). `shape: 'dowel'` (antigo) = cilindro chanfrado.
+ */
+const connStyle = (conn) => (conn?.style || (shapeOf(conn?.shape).dowel ? 'chamfer' : 'prism'));
+
+/**
+ * Medidas do ressalto do pino de pressão (raio R; `tip` = quanto o pino sai do plano; `back` = quanto o sólido
+ * começa atrás do plano): pino e furo usam os mesmos números, para o ressalto cair no sulco.
+ */
+function snapDims(R, tip, back = 0) {
+  const b = Math.min(0.6, Math.max(0.25, R * 0.12));
+  const zc = back + tip - Math.max(1.2, tip * 0.3);
+  return { b, zc };
+}
+
+/**
+ * Meio conector no sistema local: de z = 0 (plano de corte) até z = len (a ponta).
+ * `o.loose`: pino solto (chanfro nas duas pontas); `o.style`: ver connStyle; `o.snap`: pino de pressão (ressalto
+ * perto da ponta e fenda que deixa as duas metades flexionarem); `o.hole`: é o furo (sem chanfro nem fenda; no de
+ * pressão, com o sulco onde o ressalto encaixa; no cônico, cônico também).
+ */
+function halfConnector(shape, r, len, loose = false, o = {}) {
+  if (typeof loose === 'object') { o = loose; loose = !!o.loose; }
   const s = shapeOf(shape);
-  const R = circumR(shape, r);
-  if (!s.dowel) return track(M.Manifold.cylinder(len, R, s.taper ? 0 : R, s.segs, false));
+  const style = o.style || (s.dowel ? 'chamfer' : 'prism');
+  const segs = o.snap ? 32 : s.segs;
+  const R = o.snap ? r : circumR(shape, r);
+  if (o.snap) {
+    // Ressalto calculado pelo raio do pino (o furo recebe r + folga: o sulco fica no mesmo lugar)
+    const { b, zc } = snapDims(o.pinR ?? R, o.tip ?? len - (o.back || 0), o.back || 0);
+    if (o.hole) {
+      return track(M.Manifold.union([track(M.Manifold.cylinder(len, R, R, segs, false)),
+        track(track(M.Manifold.cylinder(2 * b, R + b, R + b, segs, false)).translate([0, 0, zc - b]))]));
+    }
+    const c = Math.min(0.6, R * 0.3, len * 0.15);
+    const body = track(M.Manifold.union([
+      track(M.Manifold.cylinder(len - c, R, R, segs, false)),
+      track(track(M.Manifold.cylinder(c, R, R - c, segs, false)).translate([0, 0, len - c])),
+      // Ressalto em losango: sobe em 45° e desce em 45° (entra e sai sem quebrar)
+      track(track(M.Manifold.cylinder(b, R, R + b, segs, false)).translate([0, 0, zc - b])),
+      track(track(M.Manifold.cylinder(b, R + b, R, segs, false)).translate([0, 0, zc])),
+    ]));
+    // Fenda do meio até a ponta: as duas metades apertam ao entrar e abrem no sulco
+    const w = Math.max(0.8, R * 0.45);
+    const z0 = (o.back || 0) + Math.max(0.6, (o.tip ?? len) * 0.35);
+    const slit = track(track(M.Manifold.cube([2 * (R + b) + 2, w, len - z0 + 1], false)).translate([-(R + b) - 1, -w / 2, z0]));
+    return track(body.subtract(slit));
+  }
+  if (s.taper) return track(M.Manifold.cylinder(len, R, 0, segs, false)); // pirâmide (antiga)
+  if (style === 'frustum' && !loose) return track(M.Manifold.cylinder(len, R, R * 0.6, segs, false));
+  if (style !== 'chamfer' || o.hole) return track(M.Manifold.cylinder(len, R, R, segs, false));
   // Chanfro na ponta de fora (e na de baixo, se for pino solto: as duas pontas entram num furo)
   const c = Math.min(0.6, R * 0.3, len * 0.2);
   const z0 = loose ? c : 0;
-  const parts = [track(track(M.Manifold.cylinder(len - c - z0, R, R, s.segs, false)).translate([0, 0, z0])),
-    track(track(M.Manifold.cylinder(c, R, R - c, s.segs, false)).translate([0, 0, len - c]))];
-  if (loose) parts.push(track(M.Manifold.cylinder(c, R - c, R, s.segs, false)));
+  const parts = [track(track(M.Manifold.cylinder(len - c - z0, R, R, segs, false)).translate([0, 0, z0])),
+    track(track(M.Manifold.cylinder(c, R, R - c, segs, false)).translate([0, 0, len - c]))];
+  if (loose) parts.push(track(M.Manifold.cylinder(c, R - c, R, segs, false)));
   const body = track(M.Manifold.union(parts));
   // Rebaixo reto de 0,15·R num lado, de ponta a ponta
   const flat = R * 0.15;
@@ -183,16 +230,16 @@ function halfConnector(shape, r, len, loose = false) {
 }
 
 /** Conector inteiro (dois lados do plano), já posicionado em p com eixo n. */
-function connectorAlong(fr, p, shape, r, halfLen) {
-  const up = halfConnector(holeShape(shape), r, halfLen);
+function connectorAlong(fr, p, shape, r, halfLen, o = {}) {
+  const up = halfConnector(holeShape(shape), r, halfLen, false, { ...o, hole: o.hole ?? true });
   const down = track(up.mirror([0, 0, 1]));
   const both = track(M.Manifold.union([up, down]));
   return track(both.transform(frameMatrix(fr, p)));
 }
 
 /** Meio conector posicionado, saindo do plano para o lado `sign` (+1 = +n, -1 = -n), com `back` mm para dentro do outro lado. */
-function halfAlong(fr, p, shape, r, len, sign, back = 0) {
-  let h = halfConnector(shape, r, len + back);
+function halfAlong(fr, p, shape, r, len, sign, back = 0, o = {}) {
+  let h = halfConnector(shape, r, len + back, false, { back, ...o });
   h = track(h.translate([0, 0, -back]));
   if (sign < 0) h = track(h.mirror([0, 0, 1]));
   return track(h.transform(frameMatrix(fr, p)));
@@ -430,26 +477,33 @@ function pinDepths(man, fr, p, conn) {
  */
 function applyConnectors(pos, neg, fr, pts, radii, conn, pins, depths = null) {
   const tol = conn.tolerance;
-  const shape = conn.shape || 'cyl';
+  const snap = conn.kind === 'snap';
+  const shape = snap ? 'cyl' : conn.shape || 'cyl';
+  const style = connStyle(conn);
   const half = conn.length / 2;
-  // A pirâmide dupla solta não imprime em pé sem suporte: com ela, o pino é sempre fixo
-  const fixed = conn.mode === 'fixed' || shape === 'pyr';
+  // Preso, pressão, cônico e a pirâmide antiga não imprimem soltos em pé sem suporte: o pino fica preso num lado
+  const fixed = conn.mode === 'fixed' || conn.kind === 'plug' || snap || shape === 'pyr' || style === 'frustum';
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], r = radii[i];
     const f = Array.isArray(fr) ? fr[i] : fr; // um sistema por pino na tampa curva
+    const d = depths?.[i];
     if (fixed) {
-      // Pino preso no lado positivo (0,4 mm enterrado nele), saindo para o lado negativo
-      pos = track(pos.add(halfAlong(f, p, shape, r, half, -1, 0.4)));
-      neg = track(neg.subtract(halfAlong(f, p, holeShape(shape), r + tol, half + tol * 2, -1, 0.1)));
+      // Pino preso num lado (0,4 mm enterrado nele), entrando no outro: no positivo saindo para o negativo; com
+      // fundo diferente em cada lado (base fina), preso no raso e entrando no fundo
+      const sgn = d && d.pos > d.neg ? 1 : -1;
+      const L = d ? Math.min(half, Math.max(d.pos, d.neg)) : half;
+      const pin = halfAlong(f, p, shape, r, L, sgn, 0.4, { style, snap, pinR: r, tip: L });
+      const hole = halfAlong(f, p, holeShape(shape), r + tol, L + tol * 2, sgn, 0.1, { style, snap, hole: true, pinR: r, tip: L });
+      if (sgn < 0) { pos = track(pos.add(pin)); neg = track(neg.subtract(hole)); }
+      else { neg = track(neg.add(pin)); pos = track(pos.subtract(hole)); }
     } else {
-      const d = depths?.[i];
       const hole = d
         ? track(M.Manifold.union([halfAlong(f, p, holeShape(shape), r + tol, d.pos + tol * 2, 1),
           halfAlong(f, p, holeShape(shape), r + tol, d.neg + tol * 2, -1)]))
         : connectorAlong(f, p, shape, r + tol, half + tol * 2);
       pos = track(pos.subtract(hole));
       neg = track(neg.subtract(hole));
-      pins.push(halfConnector(shape, r, d ? d.pos + d.neg : conn.length, true));
+      pins.push(halfConnector(shape, r, d ? d.pos + d.neg : conn.length, { loose: true, style }));
     }
   }
   return { pos, neg };
@@ -1060,7 +1114,9 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   }
   const pinPts = [], pinFrames = [], pinDepthsList = [];
   const pinConn = {
-    shape: SHAPES[conn.shape] && !SHAPES[conn.shape].taper ? conn.shape : 'cyl', mode: 'separate', wall: 1.2, perArea: 0, labels: false,
+    shape: conn.pinKind === 'snap' ? 'cyl' : SHAPES[conn.shape] && !SHAPES[conn.shape].taper ? conn.shape : 'cyl',
+    kind: conn.pinKind || 'dowel',
+    style: conn.style || (conn.shape === 'dowel' ? 'chamfer' : 'prism'), mode: 'separate', wall: 1.2, perArea: 0, labels: false,
     count: Math.max(0, Math.round(+conn.count || 0)),
     diameter: Math.max(1, +conn.diameter || 5), length: Math.max(2, +conn.length || 12),
     tolerance: Math.max(0, +conn.tolerance || 0),
@@ -1086,7 +1142,7 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
     info.wanted = pinConn.count || null;
     info.shape = pinConn.shape;
     // Pinos que entram menos num lado (parede fina): o comprimento que ficou e o fundo no lado mais raso
-    const shallow = pinDepthsList.filter((d) => Math.abs(d.pos - d.neg) > 0.3);
+    const shallow = pinConn.kind === 'dowel' ? pinDepthsList.filter((d) => Math.abs(d.pos - d.neg) > 0.3) : [];
     if (shallow.length) {
       const minSide = Math.min(...shallow.map((d) => Math.min(d.pos, d.neg)));
       // Para que lado fr.n aponta, aqui: um cubinho logo depois da face, no recorte ou no resto?
@@ -1191,9 +1247,17 @@ const OPS = {
       if (plan.trimMan && trim > 1e-3) meshes.push({ ...fromManifold(plan.trimMan), role: 'trim' });
       if (pinPts.length) {
         const r = pinConn.diameter / 2;
-        const solids = pinPts.map((p, i) => track(M.Manifold.union([
-          halfAlong(pinFrames[i], p, pinConn.shape, r, pinDepths[i].pos, 1),
-          halfAlong(pinFrames[i], p, pinConn.shape, r, pinDepths[i].neg, -1)])));
+        const o = { style: pinConn.style, snap: pinConn.kind === 'snap', pinR: r };
+        const solids = pinPts.map((p, i) => {
+          const d = pinDepths[i];
+          if (pinConn.kind === 'dowel') {
+            return track(M.Manifold.union([halfAlong(pinFrames[i], p, pinConn.shape, r, d.pos, 1, 0, o),
+              halfAlong(pinFrames[i], p, pinConn.shape, r, d.neg, -1, 0, o)]));
+          }
+          // Preso / pressão: como em applyConnectors, preso no lado raso e entrando no fundo
+          const sgn = d.pos > d.neg ? 1 : -1, L = Math.min(pinConn.length / 2, Math.max(d.pos, d.neg));
+          return halfAlong(pinFrames[i], p, pinConn.shape, r, L, sgn, 0.4, { ...o, tip: L });
+        });
         meshes.push({ ...fromManifold(solids.length > 1 ? track(M.Manifold.union(solids)) : solids[0]), role: 'joint' });
       }
       if (joint) meshes.push({ ...fromManifold(joint.maleUp), role: 'joint' });

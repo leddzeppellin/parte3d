@@ -180,10 +180,8 @@
           <label>Inclinação B <input type="range" id="cut-tilt-b" min="-60" max="60" value="0"></label>
           <label class="check"><input type="checkbox" id="cut-preview" checked> Mostrar plano</label>
           <label class="check" title="Depois de cortar, as partes se afastam um pouco e voltam, para mostrar onde a peça foi dividida"><input type="checkbox" id="cut-anim" checked> Animar o corte</label>
-          <label class="check"><input type="checkbox" id="cut-pick-pins"> Escolher onde ficam os pinos (clicar na seção)</label>
-          <p class="hint">Na tela, arraste a seta laranja para mover o plano e as bolinhas azul (A) e verde (B) para inclinar.
-            Com "Escolher onde ficam os pinos", a seção do corte aparece em amarelo: clique nela para pôr um pino, clique
-            no pino para tirar e gire a roda do mouse sobre ele para mudar a largura. Formato, comprimento e folga vêm do painel Conectores.</p>
+          <p class="hint">Na tela, arraste a seta laranja para mover o plano e as bolinhas azul (A) e verde (B) para inclinar.</p>
+          <div class="conn-slot" data-slot="cut"></div>
           <button id="btn-cut" class="primary">Cortar peça selecionada</button>
           <p id="cut-warn" class="hint warn" hidden></p>
           <p class="sub-title">Corte por curva</p>
@@ -206,14 +204,19 @@
           <label class="inline" title="Seguindo a curva: a base sai limpa, do jeito que foi modelada. Plana: apoia na mesa ao imprimir, mas o plano apara a base onde ela é curva (a prévia mostra quanto, antes de cortar).">Tampa
             <select id="contour-cap"><option value="curve">Seguindo a curva</option><option value="flat">Plana (apoiar na mesa)</option></select></label>
           <label class="inline" title="Escolhido aqui, só para o corte por contorno (o Dividir cor tem a escolha dele).">Encaixe
-            <select id="contour-joint"><option value="none">Nenhum (faces lisas)</option><option value="pins" selected>Pinos</option><option value="dovetail">Cauda de andorinha</option></select></label>
+            <select id="contour-joint"><option value="none">Nenhum (faces lisas)</option><option value="pins" selected>Pino solto</option><option value="plug">Pino preso</option><option value="snap">Pino de pressão</option><option value="dovetail">Cauda de andorinha</option></select></label>
           <label class="inline" id="contour-shape-row" title="O furo acompanha o formato; quadrado e hexagonal não deixam a peça girar.">Formato
             <select id="contour-pin-shape">
-              <option value="cyl">Cilindro</option>
-              <option value="dowel">Cavilha (pontas chanfradas, saída de ar e cola)</option>
-              <option value="sq">Quadrado (não gira)</option>
-              <option value="hex">Hexagonal (não gira)</option>
-              <option value="tri">Triangular (não gira)</option>
+              <option value="cyl">● Círculo</option>
+              <option value="sq">■ Quadrado (não gira)</option>
+              <option value="hex">⬢ Hexágono (não gira)</option>
+              <option value="tri">▲ Triângulo (não gira)</option>
+            </select></label>
+          <label class="inline" id="contour-style-row">Estilo
+            <select id="contour-pin-style">
+              <option value="prism">Reto</option>
+              <option value="frustum">Cônico (só preso)</option>
+              <option value="chamfer">Chanfrado (ar e cola)</option>
             </select></label>
           <div class="row3" id="contour-pin-opts">
             <label title="0 = automática, pela área do corte">Quantos <input type="number" id="contour-pin-count" value="0" min="0" max="9" step="1"></label>
@@ -318,41 +321,48 @@
         <div class="panel-body">
           <p class="hint">Corta a peça em blocos que caibam na mesa escolhida acima (descontando a margem).</p>
           <label class="check"><input type="checkbox" id="fit-rotate" checked> Testar girar 90° na mesa</label>
+          <div class="conn-slot" data-slot="fit"></div>
           <button id="btn-fit" class="primary">Ajustar peças selecionadas</button>
         </div>
       </section>
       <section class="panel tool" data-panel="pins" data-label="Pinos" hidden>
         <h2>Conectores (pinos)</h2>
         <div class="panel-body">
-          <p class="hint">Usados no corte manual e no ajuste à impressora.</p>
-          <label class="check"><input type="checkbox" id="conn-enabled"> Adicionar pinos nos cortes</label>
-          <select id="conn-mode">
-            <option value="separate">Pino solto + furo dos dois lados</option>
-            <option value="fixed">Pino fixo em um lado + furo no outro</option>
-          </select>
-          <label class="inline">Formato
-            <select id="conn-shape">
-              <option value="cyl">Cilindro</option>
-              <option value="dowel">Cavilha (pontas chanfradas)</option>
-              <option value="sq">Prisma quadrado (não gira)</option>
-              <option value="hex">Prisma hexagonal (não gira)</option>
-              <option value="tri">Prisma triangular (não gira)</option>
-              <option value="pyr">Pirâmide (sempre fixo, sem suporte)</option>
-            </select>
-          </label>
-          <div class="row3">
-            <label>Largura <input type="number" id="conn-diam" value="5" min="1" step="0.5" title="Diâmetro do cilindro ou largura entre faces do prisma/pirâmide"></label>
-            <label>Compr. <input type="number" id="conn-len" value="12" min="2" step="1"></label>
-            <label>Folga <input type="number" id="conn-tol" value="0.2" min="0" step="0.05"></label>
+          <p class="hint">Valem para o corte manual e o Ajustar (o mesmo quadro aparece nesses painéis).</p>
+          <div class="conn-slot" data-slot="pins">
+          <div class="conn-editor" id="conn-editor">
+            <p class="sub-title">Conectores</p>
+            <div class="seg" id="conn-kind" role="radiogroup" aria-label="Tipo de conector">
+              <button data-kind="none" class="active">Nenhum</button><button data-kind="plug" title="Pino preso numa peça, com furo na outra">Preso</button><button data-kind="dowel" title="Pino solto, com furo nas duas peças">Solto</button><button data-kind="snap" title="Preso numa peça, com fenda e ressalto: entra apertando e trava sozinho">Pressão</button>
+            </div>
+            <div id="conn-detail" hidden>
+              <div class="seg shape-seg" id="conn-shape-seg" aria-label="Formato">
+                <button data-shape="cyl" class="active" title="Círculo">●<span>Círculo</span></button><button data-shape="sq" title="Quadrado (não gira)">■<span>Quadrado</span></button><button data-shape="hex" title="Hexágono (não gira)">⬢<span>Hexágono</span></button><button data-shape="tri" title="Triângulo (não gira)">▲<span>Triângulo</span></button>
+              </div>
+              <div class="seg" id="conn-style" aria-label="Estilo">
+                <button data-style="prism" class="active" title="Lados retos">Reto</button><button data-style="frustum" title="Afina para a ponta e entra centrando sozinho (só preso)">Cônico</button><button data-style="chamfer" title="Pontas chanfradas e um rebaixo para o ar e a cola saírem">Chanfrado</button>
+              </div>
+              <div class="row3">
+                <label title="Diâmetro do círculo ou largura entre faces">Tamanho <input type="number" id="conn-diam" value="5" min="1" step="0.5"></label>
+                <label title="Quanto o conector entra em cada peça (o solto tem o dobro de comprimento)">Profund. <input type="number" id="conn-depth" value="6" min="1" step="0.5"></label>
+                <label>Folga <input type="number" id="conn-tol" value="0.2" min="0" step="0.05"></label>
+              </div>
+              <label class="inline">Ajuste
+                <select id="conn-fit">
+                  <option value="">Personalizado</option>
+                  <option value="0.1">Justo (0,10 mm): encaixe sob pressão</option>
+                  <option value="0.2" selected>Padrão (0,20 mm)</option>
+                  <option value="0.3">Folgado (0,30 mm): entra fácil, para colar</option>
+                </select>
+              </label>
+              <div class="row2 conn-pick-row">
+                <button id="conn-pick" class="ghost" title="Clique na face do corte para pôr; arraste para mover; botão direito tira; roda muda o tamanho">Pôr com o mouse</button>
+                <button id="conn-clear" class="ghost">Tirar todos</button>
+              </div>
+              <p class="hint" id="conn-hint"></p>
+            </div>
           </div>
-          <label class="inline">Ajuste
-            <select id="conn-fit">
-              <option value="">Personalizado</option>
-              <option value="0.1">Justo (0,10 mm): encaixe sob pressão</option>
-              <option value="0.2" selected>Padrão (0,20 mm)</option>
-              <option value="0.3">Folgado (0,30 mm): entra fácil, para colar</option>
-            </select>
-          </label>
+          </div>
           <label class="inline">Parede mínima (mm) <input type="number" id="conn-wall" value="2" min="0.5" step="0.5"></label>
           <label class="inline" title="0 = automático (1 pino; 2 em faces grandes)">1 pino a cada (cm², 0 = auto) <input type="number" id="conn-area" value="0" min="0" step="5"></label>
           <label class="check"><input type="checkbox" id="conn-labels" checked> Gravar o número da junta nas duas faces do corte</label>
