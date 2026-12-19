@@ -3,7 +3,7 @@ import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
 import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, maxFilament } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
-import { alignDownMatrix, rotationMatrix, applyAroundCenter, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
+import { alignDownMatrix, rotationMatrix, applyAroundCenter, rotateGroup, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
 import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/load.js';
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
@@ -1864,6 +1864,21 @@ test('contorno: base fina (placa de 3 mm) — o pino entra pouco nela e mais no 
     assert(Math.abs(ps[2] - (j.shallow.length)) < 0.05, `${shape}: comprimento do pino ${ps[2]} x ${j.shallow.length}`);
     if (shape === 'hex') assert(Math.abs(Math.max(ps[0], ps[1]) - 5 / Math.cos(Math.PI / 6)) < 0.05, 'hexágono de 5 mm entre faces: ' + ps);
   }
+});
+
+test('girar em conjunto: duas peças empilhadas giram juntas em torno do centro e o conjunto desce até a mesa', async () => {
+  // Cubo de 10 na mesa e outro de 10 em cima dele (z 10 a 20)
+  const a = cube(10), b = cube(10);
+  for (let i = 2; i < b.positions.length; i += 3) b.positions[i] += 10;
+  const out = rotateGroup([a, b], rotationMatrix(0, 90), [5, 5, 10]);
+  const ba = bbox(out[0].positions), bb = bbox(out[1].positions);
+  // 90° em X: o empilhado em Z vira lado a lado em Y; continuam encostados, e o conjunto apoia em Z = 0
+  assert(near(Math.min(ba.min[2], bb.min[2]), 0, 1e-5), 'conjunto na mesa: ' + ba.min[2] + ' / ' + bb.min[2]);
+  assert(near(ba.size[1], 10, 1e-5) && near(bb.size[1], 10, 1e-5) && near(Math.abs(ba.min[1] - bb.min[1]), 10, 1e-5), 'lado a lado em Y');
+  assert(near(ba.min[2], bb.min[2], 1e-5), 'mesma altura');
+  // Giro pequeno (1°): só muda um pouco e mantém o volume (pintura junto, se houver)
+  const s = rotateGroup([a], rotationMatrix(2, 1), [5, 5, 5])[0];
+  assert(near(bbox(s.positions).size[0], 10 * (Math.cos(Math.PI / 180) + Math.sin(Math.PI / 180)), 1e-4), '1° em Z');
 });
 
 test('contorno: cauda de andorinha trava puxando, desliza de lado, peças fechadas; face pequena avisa', async () => {

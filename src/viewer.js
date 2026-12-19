@@ -66,6 +66,14 @@ export class Viewer {
     this.partDragFn = null; // arrastar peças selecionadas na mesa
     this.dragIds = new Set();
     this.dragOffset = new THREE.Vector3();
+    // Giro com os anéis (prévia: as peças `rotIds` giram `rotQ` em torno de `rotPivot`, só na tela)
+    this.rotIds = new Set();
+    this.rotQ = new THREE.Quaternion();
+    this.rotPivot = new THREE.Vector3();
+    this.rotGroup = new THREE.Group();
+    this.rotGroup.visible = false;
+    this.scene.add(this.rotGroup);
+    this.rotateFn = null;
     this.gridStep = 10;
     this.plateCount = 1; // mesas desenhadas (grade de plateCenter)
     this.activePlate = -1; // mesa em destaque (-1 = todas)
@@ -330,6 +338,11 @@ export class Viewer {
     for (const [id, entry] of this.cache) {
       entry.group.position.copy(entry.center).sub(this.sceneCenter).multiplyScalar(this.explode);
       if (this.dragIds.has(id)) entry.group.position.add(this.dragOffset);
+      if (this.rotIds.has(id)) {
+        // Gira em torno do pivô: posição = pivô − q·pivô (a malha está em coordenadas do mundo)
+        entry.group.quaternion.copy(this.rotQ);
+        entry.group.position.add(this.rotPivot.clone().sub(this.rotPivot.clone().applyQuaternion(this.rotQ)));
+      } else entry.group.quaternion.identity();
     }
     if (this.anim) {
       // Sai e volta: seno de 0 a π (no meio do tempo, as peças estão no ponto mais afastado)
@@ -362,6 +375,88 @@ export class Viewer {
     this.dragIds = new Set(ids);
     this.dragOffset.set(dx, dy, 0);
     this.applyExplode();
+  }
+
+  // --- Anéis de giro (como a ferramenta Girar dos fatiadores) -----------------------
+
+  /**
+   * Mostra os três anéis de giro em volta de `g.center` (raio `g.radius`, mm): X vermelho, Y verde, Z azul,
+   * com marcas a cada 15°. null esconde.
+   */
+  setRotateGizmo(g) {
+    this.rotGroup.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    this.rotGroup.clear();
+    this.rotGroup.visible = !!g;
+    this.rotGizmo = g || null;
+    if (!g) return;
+    this.rotGroup.position.set(...g.center);
+    const R = g.radius;
+    const colors = [0xe5484d, 0x52d273, 0x4aa3ff];
+    for (let axis = 0; axis < 3; axis++) {
+      const ring = new THREE.Group();
+      ring.userData.axis = axis;
+      const mat = new THREE.MeshBasicMaterial({ color: colors[axis], depthTest: false, transparent: true, opacity: 0.85 });
+      ring.add(new THREE.Mesh(new THREE.TorusGeometry(R, R * 0.018, 8, 160), mat));
+      // Marcas a cada 15° (as de 90° maiores), para ver o passo do Shift
+      const ticks = [];
+      for (let k = 0; k < 24; k++) {
+        const t = (k / 24) * 2 * Math.PI, L = k % 6 ? R * 0.05 : R * 0.1;
+        ticks.push(Math.cos(t) * R, Math.sin(t) * R, 0, Math.cos(t) * (R + L), Math.sin(t) * (R + L), 0);
+      }
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ticks), 3));
+      ring.add(new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: colors[axis], depthTest: false, transparent: true, opacity: 0.85 })));
+      // Anel invisível mais grosso: fácil de pegar com o mouse (e com o dedo)
+      const pick = new THREE.Mesh(new THREE.TorusGeometry(R, R * 0.11, 6, 80), new THREE.MeshBasicMaterial({ visible: false }));
+      pick.userData.pick = true;
+      ring.add(pick);
+      if (axis === 0) ring.rotation.y = Math.PI / 2;
+      if (axis === 1) ring.rotation.x = Math.PI / 2;
+      ring.traverse((o) => { o.renderOrder = 21; });
+      this.rotGroup.add(ring);
+    }
+  }
+
+  /** `fn(fase, dados)`: 'start' { axis } | 'move' { axis, deg, shift, alt } | 'end' { axis }. */
+  onRotateDrag(fn) { this.rotateFn = fn; }
+
+  /** Prévia do giro: peças `ids` giradas `deg` graus no eixo `axis` (0, 1, 2) em torno de `pivot`. Lista vazia apaga. */
+  previewRotate(ids, axis = 2, deg = 0, pivot = [0, 0, 0]) {
+    this.rotIds = new Set(ids);
+    const a = new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0);
+    this.rotQ.setFromAxisAngle(a, (deg * Math.PI) / 180);
+    this.rotPivot.set(...pivot);
+    this.applyExplode();
+    // O anel do eixo que gira acompanha (os outros dois somem, para ver a peça)
+    for (const ring of this.rotGroup.children) ring.visible = !ids.length || ring.userData.axis === axis;
+  }
+
+  /** Eixo do anel debaixo do mouse (0, 1, 2) ou null. */
+  ringAt(e) {
+    if (!this.rotGroup.visible || !this.rotGroup.children.length) return null;
+    const picks = [];
+    this.rotGroup.traverse((o) => { if (o.userData.pick && o.parent.visible) picks.push(o); });
+    const hit = this.rayFrom(e).intersectObjects(picks, false)[0];
+    return hit ? hit.object.parent.userData.axis : null;
+  }
+
+  /** Vetor do centro dos anéis até o ponto do mouse no plano do anel `axis` (null se olhando de lado). */
+  ringVec(e, axis) {
+    const n = [0, 0, 0];
+    n[axis] = 1;
+    const ray = this.rayFrom(e).ray;
+    if (Math.abs(ray.direction.getComponent(axis)) < 0.08) {
+      // Anel visto de lado: usa o plano da tela que passa pelo centro
+      const c = this.rotGroup.position;
+      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      const p = this.rayPlane(e, dir.toArray(), c.toArray());
+      if (!p) return null;
+      const v = new THREE.Vector3(...p).sub(c);
+      v.setComponent(axis, 0);
+      return v.lengthSq() > 1e-6 ? v : null;
+    }
+    const p = this.rayPlane(e, n, this.rotGroup.position.toArray());
+    return p ? new THREE.Vector3(...p).sub(this.rotGroup.position) : null;
   }
 
   /** Mostra o plano de corte: normal, deslocamento (n·x = offset), centro e tamanho de referência. */
@@ -905,11 +1000,24 @@ export class Viewer {
     let dragging = null; // alça sendo arrastada
     let moving = null; // peças sendo arrastadas na mesa
     let drawing = false; // curva sendo desenhada
+    let rotating = null; // anel de giro sendo arrastado
     let raf = 0;
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
       if (e.button !== 0) return;
+      const ringAxis = this.rotateFn && !this.drawHandler && !this.paintHandler ? this.ringAt(e) : null;
+      if (ringAxis != null) {
+        const v0 = this.ringVec(e, ringAxis);
+        if (v0) {
+          rotating = { axis: ringAxis, prev: v0, total: 0 };
+          this.controls.enabled = false;
+          el.setPointerCapture(e.pointerId);
+          el.style.cursor = 'grabbing';
+          this.rotateFn('start', { axis: ringAxis });
+          return;
+        }
+      }
       const h = this.handleDragFn && !this.drawHandler && this.handleAt(e);
       if (h) {
         const v0 = this.dragValue(h, e);
@@ -955,6 +1063,17 @@ export class Viewer {
       this.paintHandler('start', hit, e);
     });
     el.addEventListener('pointermove', (e) => {
+      if (rotating) {
+        const v = this.ringVec(e, rotating.axis);
+        if (!v) return;
+        // Soma os pedacinhos de ângulo (passa de 180° sem pular)
+        const a = new THREE.Vector3(rotating.axis === 0 ? 1 : 0, rotating.axis === 1 ? 1 : 0, rotating.axis === 2 ? 1 : 0);
+        const p = rotating.prev;
+        rotating.total += Math.atan2(a.dot(p.clone().cross(v)), p.dot(v));
+        rotating.prev = v;
+        this.rotateFn?.('move', { axis: rotating.axis, deg: (rotating.total * 180) / Math.PI, shift: e.shiftKey, alt: e.altKey });
+        return;
+      }
       if (dragging) {
         const v = this.dragValue(dragging.h, e);
         if (v) this.handleDragFn?.(dragging.h.kind, 'move', dragging.h.dir ? { shift: v.shift - dragging.v0.shift } : v);
@@ -966,7 +1085,7 @@ export class Viewer {
         if (!p) return;
         moving.moved = true;
         el.style.cursor = 'grabbing';
-        const d = this.partDragFn('move', { dx: p[0] - moving.p0[0], dy: p[1] - moving.p0[1], alt: e.altKey });
+        const d = this.partDragFn('move', { dx: p[0] - moving.p0[0], dy: p[1] - moving.p0[1], alt: e.altKey, clientX: e.clientX, clientY: e.clientY });
         if (d) { moving.last = d; this.previewDrag(moving.ids, d[0], d[1]); }
         return;
       }
@@ -983,11 +1102,24 @@ export class Viewer {
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
-        else if (!this.drawHandler && !this.surfaceClick && this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
+        else if (this.rotGroup.visible && !this.drawHandler && !this.surfaceClick) {
+          const ax = this.ringAt(e);
+          for (const ring of this.rotGroup.children) ring.children[0].material.opacity = ring.userData.axis === ax ? 1 : 0.7;
+          el.style.cursor = ax != null ? 'grab' : '';
+        } else if (!this.drawHandler && !this.surfaceClick && this.handleGroup?.children.length) el.style.cursor = this.handleAt(e) ? 'grab' : '';
       });
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
     el.addEventListener('pointerup', (e) => {
+      if (rotating) {
+        const { axis } = rotating;
+        rotating = null;
+        this.controls.enabled = true;
+        down = null;
+        el.style.cursor = '';
+        this.rotateFn?.('end', { axis });
+        return;
+      }
       if (dragging) {
         const { h } = dragging;
         dragging = null;
@@ -1012,7 +1144,7 @@ export class Viewer {
         if (m.moved) {
           down = null;
           this.previewDrag([], 0, 0);
-          this.partDragFn('end', { dx: m.last[0], dy: m.last[1] });
+          this.partDragFn('end', { dx: m.last[0], dy: m.last[1], clientX: e.clientX, clientY: e.clientY });
           return;
         }
         // Não mexeu: é um clique normal (segue para a seleção)

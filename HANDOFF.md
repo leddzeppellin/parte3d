@@ -10,9 +10,9 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.14.0)
+## Estado atual (v0.15.0)
 
-**Funciona e está testado** (101 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (102 testes automáticos em `tests/`, todos passando):
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -246,6 +246,14 @@
 - Validação de malha fechada ao abrir, com **conserto automático** de defeitos pequenos (arestas usadas por
   1, 3 ou 4 triângulos, buracos) e botão ⚕ "Reparar" por peça.
 - Peça pintada usa como filamento principal a cor de **maior área** (antes usava o padrão do objeto).
+- **Mexer nas peças como num fatiador (v0.15.0, pedido do Rick: "tão funcional como o Orca"):** barra na tela à
+  esquerda (`#gizmo-bar`): **Mover** (M, o arrastar de sempre), **Girar** (R: três anéis em volta da seleção,
+  `viewer.setRotateGizmo`/`onRotateDrag`/`previewRotate`; arrasto soma o ângulo aos pedaços, passo 1°, Shift 15°, Alt
+  0,1°; a prévia gira o `group` em torno do pivô em `applyExplode`; ao soltar, `rotateGroup` em transform.js gira as
+  peças juntas e desce o conjunto até Z = 0), **Face** (D: clique numa face → `alignDownMatrix(normal)`), **Organizar**
+  (A). Painel Tamanho: eixo X/Y/Z + passos ±1/±5/±15° + ângulo digitado; posição X/Y do centro a partir do canto da
+  mesa e escolha da mesa ("Nova" cria) → `moveSelectionTo`. Arrastar a peça e soltar na aba de uma mesa
+  (`plateTabAt`, abas com `data-plate`) manda para ela. Setas: 1 mm (Shift 10 mm). Esc volta ao Mover.
 - **Arrastar peças e grade de encaixe (C6):** arrastar com o botão esquerdo uma peça selecionada move todas as
   selecionadas na mesa (plano horizontal na altura do ponto clicado; sem mexer = clique normal; peça não selecionada =
   câmera gira). "Grade de encaixe" (painel Peças: 1, 2, 5 ou 10 mm, guardada no navegador) faz o canto mínimo X/Y da
@@ -447,7 +455,13 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.14.0 publicada (pinos na parede fina, formatos de pino):** o Rick confirmou o corte certo pela curva e pela
+0. **Próxima: pinos do jeito do Orca (v0.16.0).** O Rick gosta do modo de escolher conectores do Orca: dentro do corte,
+   "Adicionar conectores" com Tipo (Plug = preso numa peça, Dowel = pino solto, Snap = de pressão com trava), Estilo
+   (Prisma/Tronco de cone), Formato (triângulo/quadrado/hexágono/círculo), Profundidade, Tamanho e Folga; clicar na face
+   do corte põe, arrastar move, botão direito tira, "Confirmar". Juntar isso no Corte manual e no Contorno (hoje o
+   formato fica no painel Pinos e a escolha com o mouse é uma caixinha no Corte). v0.15.0 publicada: o Rick conferir girar
+   pelos anéis, mandar para outra mesa e deitar na face.
+1. **v0.14.0 publicada (pinos na parede fina, formatos de pino):** o Rick confirmou o corte certo pela curva e pela
    mesa na v0.13.1; falta ele ver os pinos no Loki (agora 1 pino de 5 mm: ~1,75 mm na parede do colar e ~9 mm no outro
    lado), imprimir um hexagonal e uma cavilha e conferir no fatiador; imprimir uma cauda de andorinha num teste simples
    (chifre de 28 mm numa esfera, como no teste) para ver se desliza e trava em PLA com folga 0,15. Reteste com o boneco de neve (21,8 MB; não está nesta máquina): 13 peças + 3 pinos
@@ -482,6 +496,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-19 · PC Usuario-PC (Windows) · v0.15.0: mexer nas peças como no Orca (anéis de giro, ajuste fino em graus, posição e mesa no painel, soltar na aba da mesa, deitar na face clicada, setas e atalhos M/R/D/A). 102 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.14.0: pino com fundo diferente em cada lado (base/parede fina), formatos cavilha e hexagonal (também no corte por plano), aviso do encaixe fixo no painel. 101 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.1: a tampa curva continua a superfície em volta do traço (quádrica da placa + membrana), sem o bolso na base abaulada que o Rick achou no Loki. 100 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.13.0: tampa seguindo a curva (membrana pelo traço) por padrão, tampa plana com prévia do aparo, encaixe Nenhum/Pinos/Cauda de andorinha com prévia e avisos, cache prévia→corte, fechar passando do começo, ponto do fim e aviso de retomada longe. Loki: base limpa. 99 testes.

@@ -111,12 +111,36 @@
             <label class="inline">Escala % <input type="number" id="size-pct" value="100" min="1" step="1"></label>
             <button id="btn-size" class="ghost">Aplicar</button>
           </div>
+          <p class="sub-title">Girar</p>
+          <p class="hint">Na tela: botão <b>Girar</b> (tecla R) e arraste um anel (Shift: de 15 em 15°, Alt: livre). Aqui, ajuste fino:</p>
+          <div class="seg" id="rot-axis">
+            <button data-axis="0">X</button><button data-axis="1">Y</button><button data-axis="2" class="active">Z</button>
+          </div>
+          <div class="rot-steps" id="rot-steps">
+            <button class="ghost" data-step="-15">−15°</button><button class="ghost" data-step="-5">−5°</button><button class="ghost" data-step="-1">−1°</button>
+            <button class="ghost" data-step="1">+1°</button><button class="ghost" data-step="5">+5°</button><button class="ghost" data-step="15">+15°</button>
+          </div>
+          <div class="row2">
+            <label class="inline">Ângulo° <input type="number" id="rot-deg" value="0" step="0.5"></label>
+            <button id="btn-rot" class="ghost" title="Gira as peças selecionadas, juntas, em torno do centro delas">Girar</button>
+          </div>
           <div class="row3">
             <button class="ghost" data-rot="0" title="Girar 90° em torno de X">↻ X</button>
             <button class="ghost" data-rot="1" title="Girar 90° em torno de Y">↻ Y</button>
             <button class="ghost" data-rot="2" title="Girar 90° em torno de Z">↻ Z</button>
           </div>
-          <button id="btn-layflat" class="ghost" title="Apoia a peça na maior face plana (a mais estável, menos suporte)">Deitar na melhor face</button>
+          <div class="row2">
+            <button id="btn-layflat" class="ghost" title="Apoia a peça na maior face plana (a mais estável, menos suporte)">Deitar na melhor face</button>
+            <button id="btn-layface" class="ghost" title="Clique numa face da peça: ela vira para baixo e apoia na mesa (tecla D)">Deitar na face clicada</button>
+          </div>
+          <p class="sub-title">Posição e mesa</p>
+          <div class="row3">
+            <label title="Centro da seleção, a partir do canto da frente à esquerda da mesa">X mm <input type="number" id="pos-x" step="0.5"></label>
+            <label title="Centro da seleção, a partir do canto da frente à esquerda da mesa">Y mm <input type="number" id="pos-y" step="0.5"></label>
+            <label>Mesa <select id="pos-plate"></select></label>
+          </div>
+          <button id="btn-pos" class="ghost" title="Move a seleção para essa posição e mesa (as peças continuam juntas)">Mover para lá</button>
+          <p class="hint">Também dá para arrastar a peça e soltar na aba de uma mesa, embaixo da vista. Setas do teclado: 1 mm (Shift: 10 mm).</p>
           <div class="row2">
             <label class="inline">Cópias <input type="number" id="copy-count" value="1" min="1" max="200" step="1"></label>
             <button id="btn-copy" class="ghost">Duplicar</button>
@@ -457,6 +481,13 @@
       <div id="viewer"></div>
       <div class="overlay-info" id="overlay-info"></div>
       <nav class="plate-tabs" id="plate-tabs" aria-label="Mesas"></nav>
+      <!-- Ferramentas de mexer na peça, na tela (como a barra da esquerda dos fatiadores) -->
+      <div class="gizmo-bar" id="gizmo-bar" role="toolbar" aria-label="Mexer nas peças">
+        <button type="button" data-gizmo="move" class="on" title="Mover (M): arraste a peça na mesa, ou até a aba de outra mesa">✥<span>Mover</span></button>
+        <button type="button" data-gizmo="rotate" title="Girar (R): arraste um dos anéis. Shift: de 15 em 15°; Alt: livre">⟳<span>Girar</span></button>
+        <button type="button" data-gizmo="lay" title="Deitar na face (D): clique numa face da peça para apoiá-la na mesa">⊥<span>Face</span></button>
+        <button type="button" id="gizmo-arrange" title="Organizar (A): distribui as peças selecionadas (ou todas) sem sobrepor">▦<span>Organizar</span></button>
+      </div>
       <!-- Ações dos modos de clicar na peça (região, curva), em botões: no celular não há Espaço, Enter nem Esc -->
       <div class="mode-bar" id="mode-bar" hidden>
         <span id="mode-text"></span>

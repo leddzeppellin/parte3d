@@ -58,6 +58,22 @@ export function applyAroundCenter(part, m) {
   return { positions, indices, paint };
 }
 
+/**
+ * Gira um conjunto de peças juntas (matriz de giro `m`, sem espelho) em torno do ponto `c` e desce o conjunto
+ * inteiro até a mesa (Z mínimo do conjunto = 0): peças montadas entre si continuam montadas.
+ * Devolve os dados novos ({ positions, indices, paint }) na mesma ordem.
+ */
+export function rotateGroup(parts, m, c) {
+  const tx = (arr) => translatePoints(transformPoints(translatePoints(arr, -c[0], -c[1], -c[2]), m), c[0], c[1], c[2]);
+  const out = parts.map((p) => ({
+    positions: tx(p.positions), indices: p.indices,
+    paint: p.paint ? { tris: tx(p.paint.tris), fil: p.paint.fil } : null,
+  }));
+  let zmin = Infinity;
+  for (const o of out) zmin = Math.min(zmin, bbox(o.positions).min[2]);
+  return out.map((o) => movePart(o, 0, 0, -zmin));
+}
+
 /** Move a peça (pintura junto). */
 export function movePart(part, dx, dy, dz) {
   return {

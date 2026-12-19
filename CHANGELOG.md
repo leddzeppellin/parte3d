@@ -4,6 +4,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.15.0] - 2026-12-19
+### Adicionado
+- Barra na tela para mexer nas peças, como nos fatiadores: Mover (M), Girar (R) com três anéis (passo de 1°, Shift 15°, Alt livre), Deitar na face clicada (D) e Organizar (A).
+- Painel Tamanho e posição: giro fino por eixo (±1°, ±5°, ±15° ou ângulo digitado), posição X/Y na mesa e escolha da mesa (ou uma nova).
+- Arrastar a peça e soltar na aba de uma mesa manda a peça para lá; setas do teclado empurram 1 mm (Shift 10 mm).
+
 ## [0.14.0] - 2026-12-18
 ### Adicionado
 - Corte por contorno: formatos de pino Cilindro, Cavilha (pontas chanfradas e saída de ar e cola), Quadrado, Hexagonal e Triangular. Cavilha e hexagonal também no corte por plano.

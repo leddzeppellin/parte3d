@@ -7,13 +7,13 @@ import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom, cancelAll } from './geo/client.js';
 import { isClosedTrace, isTraceSlip, traceGap } from './geo/contour.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
-import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
+import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, rotateGroup, plateIndexAt, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.14.0';
+export const VERSION = '0.15.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -740,6 +740,11 @@ viewer.onPartDrag((phase, d) => {
   }
   const step = d.alt ? 0 : snapStep();
   const dx = snapDelta(moveBox[0], d.dx, step), dy = snapDelta(moveBox[1], d.dy, step);
+  // Sobre a aba de uma mesa: soltar ali manda a seleção para essa mesa
+  const tabK = plateTabAt(d.clientX, d.clientY);
+  document.querySelectorAll('.plate-tab.drop').forEach((t) => t.classList.toggle('drop', +t.dataset.plate === tabK && phase === 'move'));
+  if (tabK != null && phase === 'end') { sendToPlate(tabK); return null; }
+  if (tabK != null && phase === 'move') { status(`Solte para mandar ${pl(state.selected.size, 'a peça', 'as peças')} para a mesa ${tabK + 1}.`); return [dx, dy]; }
   if (phase === 'move') {
     status(`Movendo: ${mm1(dx)} × ${mm1(dy)} mm` + (step ? ` (grade de ${step} mm; Alt solta)` : ''));
     return [dx, dy];
@@ -751,6 +756,160 @@ viewer.onPartDrag((phase, d) => {
   status(`Peças movidas ${mm1(d.dx)} × ${mm1(d.dy)} mm.`);
   return null;
 });
+
+// --- Mexer nas peças na tela (Mover / Girar / Deitar na face), como nos fatiadores ---------------
+
+let gizmo = 'move';
+/** Algum modo de clicar/traçar na peça está ligado (aí os anéis de giro saem da frente). */
+const busyMode = () => !!contour || $('paint-on').checked || $('region-on').checked || !!curve?.drawing;
+
+function setGizmo(mode) {
+  if (gizmo === 'lay' && mode !== 'lay') viewer.onSurfaceClick(null);
+  gizmo = mode;
+  document.querySelectorAll('#gizmo-bar [data-gizmo]').forEach((b) => b.classList.toggle('on', b.dataset.gizmo === mode));
+  if (mode === 'lay') {
+    if (busyMode()) { status('Termine o traço/pintura antes (Esc).', true); return setGizmo('move'); }
+    viewer.onSurfaceClick((hit) => {
+      const part = state.parts.find((p) => p.id === hit.partId);
+      if (!part || !hit.normal) return;
+      state.selected.clear();
+      state.selected.add(part.id);
+      transformSelected((p) => applyAroundCenter(p, alignDownMatrix(hit.normal)), 'Peça apoiada na face clicada (Ctrl+Z desfaz). Clique em outra face ou M para mover.');
+    });
+    status('Deitar na face: clique numa face da peça; ela vira para baixo e apoia na mesa.');
+  } else if (mode === 'rotate') {
+    status(selectedParts().length ? 'Girar: arraste um anel (vermelho X, verde Y, azul Z). Shift: de 15 em 15°; Alt: livre; o painel Tamanho tem o ajuste fino.' : 'Girar: selecione uma peça para aparecerem os anéis.');
+  }
+  updateGizmo();
+}
+
+/** Centro e raio dos anéis (a seleção inteira gira junta). */
+function rotPivot() {
+  const b = selectionBox();
+  if (!b) return null;
+  return { center: b.min.map((v, k) => (v + b.max[k]) / 2), radius: Math.max(8, Math.hypot(...b.size) * 0.55) };
+}
+
+function updateGizmo() {
+  const g = gizmo === 'rotate' && !busyMode() ? rotPivot() : null;
+  viewer.setRotateGizmo(g);
+}
+
+document.querySelectorAll('#gizmo-bar [data-gizmo]').forEach((b) => b.addEventListener('click', () => setGizmo(b.dataset.gizmo)));
+$('gizmo-arrange').addEventListener('click', () => $('btn-arrange').click());
+
+/** Gira as peças selecionadas, juntas, `deg` graus no eixo `axis`, em torno do centro delas; o conjunto desce até a mesa. */
+function rotateSelection(axis, deg) {
+  const parts = needSelection();
+  if (!parts || !deg) return;
+  const piv = rotPivot();
+  const news = rotateGroup(parts, rotationMatrix(axis, deg), piv.center);
+  const map = new Map(parts.map((p, i) => [p.id, makePart({ ...p, ...news[i] })]));
+  state.selected.clear();
+  for (const np of map.values()) state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+  status(`Girado ${deg.toLocaleString('pt-BR')}° em ${'XYZ'[axis]}. Ctrl+Z desfaz.`);
+}
+
+let rotDrag = null;
+viewer.onRotateDrag((phase, d) => {
+  if (phase === 'start') {
+    const piv = rotPivot();
+    rotDrag = piv && { ids: selectedParts().map((p) => p.id), center: piv.center, deg: 0 };
+    return;
+  }
+  if (!rotDrag) return;
+  if (phase === 'move') {
+    const step = d.alt ? 0.1 : d.shift ? 15 : 1;
+    const deg = +(Math.round(d.deg / step) * step).toFixed(1);
+    rotDrag.deg = deg;
+    viewer.previewRotate(rotDrag.ids, d.axis, deg, rotDrag.center);
+    status(`Girando ${deg.toLocaleString('pt-BR')}° em ${'XYZ'[d.axis]}` + (d.shift ? ' (de 15 em 15°)' : d.alt ? ' (livre)' : ' (de 1 em 1°; Shift: 15°, Alt: livre)'));
+    return;
+  }
+  const { deg } = rotDrag;
+  rotDrag = null;
+  viewer.previewRotate([]);
+  if (Math.abs(deg) >= 0.05) rotateSelection(d.axis, deg);
+  else updateGizmo();
+});
+
+// Ajuste fino no painel: eixo escolhido + passos ou ângulo digitado
+let rotAxis = 2;
+document.querySelectorAll('#rot-axis button').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('#rot-axis button').forEach((x) => x.classList.toggle('active', x === btn));
+  rotAxis = +btn.dataset.axis;
+}));
+document.querySelectorAll('#rot-steps button').forEach((btn) => btn.addEventListener('click', () => rotateSelection(rotAxis, +btn.dataset.step)));
+$('btn-rot').addEventListener('click', () => {
+  const deg = +$('rot-deg').value;
+  if (!deg) return status('Digite o ângulo (graus; negativo gira para o outro lado).', true);
+  rotateSelection(rotAxis, deg);
+});
+$('btn-layface').addEventListener('click', () => setGizmo('lay'));
+
+// --- Posição na mesa e mandar para outra mesa ---
+
+/** Mesa da seleção (pelo centro) e o centro em mm a partir do canto da frente à esquerda dessa mesa. */
+function selectionPlace() {
+  const b = selectionBox();
+  if (!b) return null;
+  const c = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
+  const k = Math.max(0, plateIndexAt(c[0], c[1], printer.bed));
+  const pc = plateCenter(k, printer.bed);
+  return { k, c, x: c[0] - pc[0] + printer.bed[0] / 2, y: c[1] - pc[1] + printer.bed[1] / 2 };
+}
+
+/** Move a seleção para a mesa `k` (no mesmo lugar dela na mesa atual) ou para (x, y) da mesa `k`. */
+function moveSelectionTo(k, x = null, y = null) {
+  const at = selectionPlace();
+  if (!at) return status('Selecione uma peça.', true);
+  const pc = plateCenter(k, printer.bed);
+  const tx = x ?? at.x, ty = y ?? at.y;
+  const dx = pc[0] - printer.bed[0] / 2 + tx - at.c[0], dy = pc[1] - printer.bed[1] / 2 + ty - at.c[1];
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return status('A seleção já está aí.');
+  const map = new Map(selectedParts().map((p) => [p.id, makePart({ ...p, ...movePart(p, dx, dy, 0) })]));
+  for (const [oldId, np] of map) if (state.selected.delete(oldId)) state.selected.add(np.id);
+  const extra = k + 1 > plateCount() ? { extraPlates: k + 1 } : {};
+  commit({ parts: state.parts.map((p) => map.get(p.id) || p), ...extra });
+  return true;
+}
+
+function sendToPlate(k) {
+  const from = selectionPlace()?.k;
+  if (moveSelectionTo(k)) {
+    if (activePlate >= 0) { activePlate = k; renderPlates(); viewer.framePlate(k); }
+    status(`${state.selected.size === 1 ? 'Peça mandada' : `${state.selected.size} peças mandadas`} da mesa ${from + 1} para a mesa ${k + 1}. Ctrl+Z desfaz.`);
+  }
+}
+
+/** Número da mesa cuja aba (embaixo da vista) está no ponto da tela, ou null. */
+function plateTabAt(x, y) {
+  if (x == null) return null;
+  const el = document.elementFromPoint(x, y)?.closest?.('.plate-tab[data-plate]');
+  return el ? +el.dataset.plate : null;
+}
+
+$('btn-pos').addEventListener('click', () => {
+  const k = +$('pos-plate').value;
+  const x = $('pos-x').value === '' ? null : +$('pos-x').value, y = $('pos-y').value === '' ? null : +$('pos-y').value;
+  const from = selectionPlace()?.k;
+  if (moveSelectionTo(k, x, y)) status(k === from ? 'Seleção movida.' : `Seleção movida para a mesa ${k + 1}.`);
+});
+
+/** Atualiza posição e mesa no painel (chamado a cada mudança). */
+function showSelectionPlace() {
+  const at = selectionPlace();
+  const n = plateCount();
+  const sel = $('pos-plate');
+  const opts = Array.from({ length: n + 1 }, (_, k) => `<option value="${k}">${k < n ? k + 1 : 'Nova'}</option>`).join('');
+  if (sel.innerHTML !== opts) sel.innerHTML = opts;
+  for (const id of ['pos-x', 'pos-y', 'pos-plate', 'btn-pos']) $(id).disabled = !at;
+  if (!at) { $('pos-x').value = ''; $('pos-y').value = ''; return; }
+  if (document.activeElement !== $('pos-x')) $('pos-x').value = at.x.toFixed(1);
+  if (document.activeElement !== $('pos-y')) $('pos-y').value = at.y.toFixed(1);
+  if (document.activeElement !== sel) sel.value = String(at.k);
+}
 
 // Números das peças na tela (a escolha fica guardada no navegador)
 $('show-labels').checked = localStorage.getItem('parte3d.labels') !== '0';
@@ -2587,6 +2746,21 @@ window.addEventListener('keydown', (e) => {
     viewer.setBrushRadius(brushRadius());
   }
   else if (!mod && e.key.toLowerCase() === 'f') frameSelection();
+  else if (!mod && !busyMode() && e.key.toLowerCase() === 'm') setGizmo('move');
+  else if (!mod && !busyMode() && e.key.toLowerCase() === 'r') setGizmo('rotate');
+  else if (!mod && !busyMode() && e.key.toLowerCase() === 'd') setGizmo('lay');
+  else if (!mod && !busyMode() && e.key.toLowerCase() === 'a') $('btn-arrange').click();
+  else if (e.key === 'Escape' && gizmo !== 'move') setGizmo('move');
+  else if (!mod && !busyMode() && e.key.startsWith('Arrow') && state.selected.size) {
+    // Setas: empurra a seleção 1 mm (Shift: 10 mm) na mesa
+    e.preventDefault();
+    const s = e.shiftKey ? 10 : 1;
+    const [dx, dy] = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
+    const map = new Map(selectedParts().map((p) => [p.id, makePart({ ...p, ...movePart(p, dx, dy, 0) })]));
+    for (const [oldId, np] of map) if (state.selected.delete(oldId)) state.selected.add(np.id);
+    commit({ parts: state.parts.map((p) => map.get(p.id) || p) });
+    status(`Seleção empurrada ${dx || dy} mm em ${dx ? 'X' : 'Y'}.`);
+  }
 });
 
 // --- Mesas: abas embaixo da vista ---------------------------------------------------
@@ -2629,6 +2803,7 @@ function renderPlates() {
     const b = tab(`<span class="pn">${k + 1}</span><span class="n">${count[k]}</span>`,
       `Ver só a mesa ${k + 1} (${pl(count[k], 'peça', 'peças')}). "Organizar" e as cópias vão para a mesa escolhida. Duplo clique seleciona as peças dela.`,
       activePlate === k, () => { activePlate = k; renderPlates(); viewer.framePlate(k); });
+    b.dataset.plate = k;
     b.addEventListener('dblclick', () => {
       state.selected.clear();
       state.parts.forEach((p) => { if (!p.hidden && plateOf(p, printer.bed) === k) state.selected.add(p.id); });
@@ -2649,7 +2824,7 @@ function renderPlates() {
       b.appendChild(x);
     }
   }
-  tab('+', 'Nova mesa vazia', false, () => {
+  tab('+', 'Nova mesa vazia (ou solte uma peça aqui para mandá-la para uma mesa nova)', false, () => {
     activePlate = n;
     commit({ extraPlates: n + 1 });
     status(`Mesa ${n + 1} criada (Ctrl+Z desfaz).`);
@@ -2689,6 +2864,8 @@ onChange(() => {
   renderPaintColors();
   updateCutPreview();
   showSelectionSize();
+  showSelectionPlace();
+  updateGizmo();
   viewer.showEdges(null);
   $('check-report').hidden = true;
   $('btn-undo').disabled = !canUndo();

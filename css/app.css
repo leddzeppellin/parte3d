@@ -378,3 +378,15 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
   .topbar .brand .selo3d { font-size: 12px; }
   .topbar .brand .version { font-size: 11px; }
 }
+
+/* Barra de mexer nas peças, na tela (esquerda, como nos fatiadores) */
+.gizmo-bar { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+.gizmo-bar button { width: 56px; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 18px; line-height: 1;
+  background: rgba(10, 40, 41, 0.85); color: var(--text, #fff); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.gizmo-bar button span { font-size: 10px; }
+.gizmo-bar button.on { border-color: var(--accent); color: var(--accent); }
+.gizmo-bar button:hover { border-color: var(--accent); }
+.rot-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.rot-steps button { padding: 4px 0; font-size: 12px; }
+.plate-tab.drop { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) { .gizmo-bar { top: 10px; transform: none; } .gizmo-bar button { width: 48px; } }
