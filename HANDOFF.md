@@ -10,9 +10,36 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.16.0)
+## Estado atual (v0.17.0)
 
-**Funciona e está testado** (104 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (106 testes automáticos em `tests/`, todos passando):
+- **Propor partes (v0.17.0, sprint "propor partes + malha + encaixe editável + mesa inteligente" de 2026-12-21, item 1).**
+  O usuário deixou debater o pedido: a ordem combinada é 1) Propor partes, 2) Seguir sulco no contorno (reaproveita o
+  campo de sulcos), 3) Mesa (critério do deitar, avisos, escala por maior lado, testar 3MF no Flash Studio), 4) Encaixe
+  individual (depois do teste da v0.16), 5) relatório da importação + guardar a cena no navegador. Os itens 2, 4 e 5 do
+  pedido já existiam quase inteiros (Verificar malha no Reparar, preset AD5X/margem/espaço/Organizar/mesas/3MF por mesa,
+  Tamanho em mm com proporção); diagnóstico "por peça gerada" não faz sentido (o manifold só devolve sólido fechado).
+  - `src/geo/segment.js` (sem dependências): curvatura de vale por aresta (ângulo/distância dos centros, só dobra para
+    dentro) + ângulo da dobra (25°) → peso `L·exp(-κ/σ-(θ/25°)²)` (σ = p90 das curvaturas de dobras > 1°). Divisor de
+    águas no campo de sulco que **não atravessa aresta de sulco**; bacias pequenas (< 1/4000 da área) fundidas na
+    vizinha de borda mais lisa até ≤ 1600 bacias. Bisseção espectral no grafo de bacias (Laplaciano com a área, Lanczos
+    com reortogonalização, 4 autovetores, porque num modelo simétrico o 2º só separa as metades), varredura pelo menor
+    peso de corte / √área do lado menor; cada lado fica com um pedaço só. `propose`: divide sempre a parte com o corte
+    mais barato; automático para no primeiro corte com custo > 0,35 (fração do corte fora de sulco) ou que gere parte
+    < 3% da pele (até 8). Travadas não mudam; o resto é recalculado do zero (− e + refazem do começo, determinístico).
+  - Worker: op `segment` (`segCache` guarda a análise da última peça; `split` = subdividir). `colorsplit` aceita
+    `blocks: true` (tudo bloco inteiro, nomes "parte N").
+  - Tela (`proposal` em main.js, bloco "Modelo de uma cor só" no painel Dividir cor): `viewer.setFaceColors` pinta cada
+    triângulo sem mudar a peça; escolher na lista ou clicando (com escolha, as outras ficam cinza); Juntar e Subdividir
+    deixam o resultado travado (🔒); trocar de ferramenta, desfazer ou a peça mudar descarta a proposta. "Cortar nas
+    partes" faz uma pintura provisória (filamento = parte) e chama o `colorsplit` com os pinos e as mesas do painel;
+    depois todas voltam ao filamento da peça. Peça já pintada com 2+ cores é recusada (usar o Dividir).
+  - **Loki (148.400 triângulos):** análise 0,4 s, proposta 1,4 s, 3 partes: os dois chifres com o colar (18,4% cada,
+    corte no pé do colar, 94–95% no sulco) e o corpo. Corte em 7,7 s: 3 peças fechadas, 1 pedaço cada, 77,5 + 74,4 +
+    71,7 cm³ (+ furos ≈ 224,3), 1 pino; a outra junta ficou sem pino (parede fina do colar), dito na mensagem.
+    Com + : 4ª parte = colar separado do chifre, depois uma "asa" central (6,6%).
+  - **Não testado:** modelos sem sulco claro (orgânicos lisos) dão poucas partes ou cortes ruins (o custo aparece em
+    "Cortes no sulco"); o − não junta partes que não se tocam.
 - **Sprint "robustez e primeira impressão" (pedido do usuário em 2026-12-16; 3 prioridades, uma por commit; não mexer na lógica
   do dividir por cor):**
   - **P1 feita: importação nunca falha em silêncio.** `openFiles` (main.js) só faz `commit` depois de ler e validar tudo;
@@ -467,6 +494,10 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.17.0 publicada (Propor partes):** o Rick testar no Loki (Dividir cor → Propor partes, −/+, juntar, subdividir,
+   travar, Cortar nas partes). Depois seguir a ordem combinada: Seguir sulco no contorno (usar `buildSegmenter` para
+   grudar o traço no sulco), Mesa (critério do deitar, avisos, escala por maior lado, testar o 3MF no Flash Studio),
+   Encaixe individual por pino, relatório da importação + cena guardada no navegador.
 0. **v0.16.0 publicada (conectores como no Orca):** o Rick testar o quadro novo no Corte (pôr, arrastar, botão direito)
    e imprimir um pino de pressão de 5 mm com folga 0,2 em PLA para ver se entra e trava (o ressalto é de ~0,6 mm; se
    ficar duro demais, diminuir em `snapDims`). Conferir também girar pelos anéis e mandar para outra mesa (v0.15.0).
@@ -505,6 +536,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-21 · PC Usuario-PC (Windows) · v0.17.0: Propor partes por sulco (segment.js, op `segment`, contador −/+, juntar, subdividir, travar, cortar pelo Dividir cor com tudo em blocos). 106 testes.
 - 2026-12-19 · PC Usuario-PC (Windows) · v0.16.0: conectores como no Orca (tipo preso/solto/pressão, formato, estilo reto/cônico/chanfrado, pôr/arrastar/botão direito na seção), no Corte, Ajustar, Pinos e Contorno. 104 testes.
 - 2026-12-19 · PC Usuario-PC (Windows) · v0.15.0: mexer nas peças como no Orca (anéis de giro, ajuste fino em graus, posição e mesa no painel, soltar na aba da mesa, deitar na face clicada, setas e atalhos M/R/D/A). 102 testes.
 - 2026-12-18 · PC Usuario-PC (Windows) · Contorno v0.14.0: pino com fundo diferente em cada lado (base/parede fina), formatos cavilha e hexagonal (também no corte por plano), aviso do encaixe fixo no painel. 101 testes.

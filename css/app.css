@@ -397,3 +397,14 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .shape-seg button span { font-size: 10px; }
 .conn-editor button:disabled { opacity: 0.4; cursor: not-allowed; }
 #conn-pick.on { border-color: var(--accent); color: var(--accent); }
+
+/* Propor partes */
+.propose-count { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.propose-count button { min-width: 32px; padding: 2px 8px; font-size: 16px; }
+.propose-count strong { min-width: 1.5em; text-align: center; font-size: 15px; }
+.prop-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 3px; }
+.prop-list li { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center; padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.prop-list li:hover { background: var(--panel); }
+.prop-list li.selected { border-color: var(--accent); background: var(--sel-bg); }
+.prop-list .swatch { width: 14px; height: 14px; border-radius: 3px; }
+.prop-list .pct { opacity: 0.75; font-size: 11.5px; }

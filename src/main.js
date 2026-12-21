@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.16.0';
+export const VERSION = '0.17.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -154,6 +154,7 @@ const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel
 /** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
 function openTool(id) {
   if (contour && id !== 'contour') stopContour('Contorno cancelado.');
+  if (proposal && id !== 'colors') clearProposal('Proposta de partes descartada: nada foi cortado.');
   for (const [k, p] of toolPanels) {
     const want = k === id;
     // Abrir/fechar pelo título, para os efeitos de cada painel (pré-visualização do corte, modo pintura...) rodarem
@@ -2149,6 +2150,207 @@ $('btn-colorsplit').addEventListener('click', () => {
   });
 });
 
+// --- Propor partes (modelo de uma cor) --------------------------------------------
+// O worker acha os sulcos e divide a peça em "bacias"; aqui cada parte é uma lista de bacias.
+// Nada é cortado até "Cortar nas partes", que usa o motor do Dividir cor (todas as partes como bloco inteiro).
+
+const PROP_COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#bfef45',
+  '#469990', '#9a6324', '#800000', '#808000', '#000075', '#fabed4', '#ffd8b1', '#aaffc3', '#dcbeff', '#a9a9a9'];
+let proposal = null; // { part, faceBasin, area, totalArea, parts: [{ nodes, locked }], chosen: Set, costs, ms }
+
+function clearProposal(msg) {
+  if (!proposal) return;
+  viewer.setFaceColors(proposal.part.id, null);
+  proposal = null;
+  $('prop-pick').checked = false;
+  viewer.onSurfaceClick(null);
+  $('propose-tools').hidden = true;
+  $('btn-propose').hidden = false;
+  if (msg) status(msg);
+}
+
+const propColor = (i) => PROP_COLORS[i % PROP_COLORS.length];
+const propArea = (nodes) => nodes.reduce((s, b) => s + proposal.area[b], 0);
+
+/** Parte de cada bacia (índice em proposal.parts). */
+function basinOwner() {
+  const own = new Int32Array(proposal.area.length);
+  proposal.parts.forEach((p, i) => p.nodes.forEach((b) => { own[b] = i; }));
+  return own;
+}
+
+function renderProposal() {
+  const pr = proposal;
+  const own = basinOwner();
+  const table = pr.parts.map((_, i) => {
+    const v = parseInt(propColor(i).slice(1), 16);
+    let c = [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+    // Com partes escolhidas, as outras ficam apagadas (cinza), para ver bem o que vai ser juntado/subdividido
+    if (pr.chosen.size && !pr.chosen.has(i)) c = c.map((x) => x * 0.25 + 0.45);
+    return c;
+  });
+  const fb = pr.faceBasin;
+  const colors = new Float32Array(fb.length * 3);
+  for (let f = 0; f < fb.length; f++) colors.set(table[own[fb[f]]], f * 3);
+  viewer.setFaceColors(pr.part.id, colors);
+  $('prop-count').textContent = pr.parts.length;
+  const list = $('prop-list');
+  list.innerHTML = '';
+  pr.parts.forEach((p, i) => {
+    const li = document.createElement('li');
+    li.classList.toggle('selected', pr.chosen.has(i));
+    const sw = document.createElement('span');
+    sw.className = 'swatch';
+    sw.style.background = propColor(i);
+    const name = document.createElement('span');
+    name.textContent = `Parte ${i + 1}${p.locked ? ' 🔒' : ''}`;
+    const pct = document.createElement('span');
+    pct.className = 'pct';
+    pct.textContent = `${Math.max(0.1, (propArea(p.nodes) / pr.totalArea) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% da pele`;
+    li.append(sw, name, pct);
+    li.title = 'Clique para escolher (juntar, subdividir ou travar)';
+    li.addEventListener('click', () => toggleChosen(i));
+    list.appendChild(li);
+  });
+  const n = pr.chosen.size;
+  $('prop-join').disabled = n < 2;
+  $('prop-split').disabled = n !== 1;
+  $('prop-lock').disabled = !n;
+  const allLocked = n && [...pr.chosen].every((i) => pr.parts[i].locked);
+  $('prop-lock').textContent = allLocked ? 'Destravar' : 'Travar';
+  $('prop-minus').disabled = pr.parts.length < 2;
+  const sec = (ms) => (ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const groove = pr.costs?.length ? ` Cortes no sulco: ${pr.costs.map((c) => `${Math.round((1 - c) * 100)}%`).join(', ')}.` : '';
+  $('prop-info').textContent = `Análise dos sulcos: ${sec(pr.ms.analysis)} s; último cálculo: ${sec(pr.ms.total)} s.${groove}`
+    + (pr.parts.length < 2 ? ' Não achei sulco que separe partes: use + para forçar um corte.' : '')
+    + ' Partes juntadas ou subdivididas ficam travadas (🔒).';
+}
+
+function toggleChosen(i) {
+  if (proposal.chosen.has(i)) proposal.chosen.delete(i); else proposal.chosen.add(i);
+  renderProposal();
+}
+
+/** Pede ao worker uma proposta (k = 0: automática) mantendo as partes travadas. */
+function recompute(k, text) {
+  const pr = proposal;
+  const before = pr.parts.length;
+  return busy(text, async (onProgress) => {
+    const locked = pr.parts.filter((p) => p.locked).map((p) => p.nodes);
+    const r = await run('segment', { part: geom(pr.part), k, locked }, onProgress);
+    if (proposal !== pr) return;
+    pr.parts = r.parts.map((nodes, i) => ({ nodes, locked: r.locked[i] }));
+    pr.costs = r.costs;
+    pr.ms = { analysis: r.ms.analysis || pr.ms.analysis, total: r.ms.total };
+    pr.chosen.clear();
+    renderProposal();
+    if (k && pr.parts.length === before) status(k > before ? 'Não há mais onde cortar (as partes que sobraram estão travadas ou pequenas demais).' : 'Não dá para tirar mais partes: as que sobraram estão travadas ou não se tocam. Use “Juntar escolhidas” ou destrave alguma.', true);
+    else status(`Proposta com ${pl(pr.parts.length, 'parte', 'partes')}.`);
+  });
+}
+
+$('btn-propose').addEventListener('click', () => {
+  const parts = needSelection();
+  if (!parts) return;
+  if (parts.length > 1) return status('Escolha uma peça só para propor partes.', true);
+  const part = parts[0];
+  if (part.paint && new Set(part.paint.fil).size > 1) return status('Esta peça já tem cores: use “Dividir peças selecionadas”. Propor partes é para modelo de uma cor só.', true);
+  busy('Propondo partes', async (onProgress) => {
+    const r = await run('segment', { part: geom(part), k: 0 }, onProgress);
+    clearProposal();
+    proposal = {
+      part, faceBasin: r.faceBasin, area: r.area, totalArea: r.totalArea, costs: r.costs, ms: r.ms, chosen: new Set(),
+      parts: r.parts.map((nodes, i) => ({ nodes, locked: r.locked[i] })),
+    };
+    $('propose-tools').hidden = false;
+    $('btn-propose').hidden = true;
+    renderProposal();
+    status(`Proposta com ${pl(proposal.parts.length, 'parte', 'partes')} (análise em ${(r.ms.total / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s). Confira as cores; nada foi cortado.`);
+  });
+});
+
+$('prop-minus').addEventListener('click', () => proposal && recompute(Math.max(1, proposal.parts.length - 1), 'Recalculando'));
+$('prop-plus').addEventListener('click', () => proposal && recompute(proposal.parts.length + 1, 'Recalculando'));
+
+$('prop-join').addEventListener('click', () => {
+  const pr = proposal;
+  if (!pr || pr.chosen.size < 2) return;
+  const idx = [...pr.chosen].sort((a, b) => a - b);
+  const merged = { nodes: idx.flatMap((i) => pr.parts[i].nodes), locked: true };
+  pr.parts = pr.parts.filter((_, i) => !pr.chosen.has(i));
+  pr.parts.splice(idx[0], 0, merged);
+  pr.costs = null;
+  pr.chosen.clear();
+  renderProposal();
+  status(`${idx.length} partes juntadas (travada). Agora são ${pl(pr.parts.length, 'parte', 'partes')}.`);
+});
+
+$('prop-split').addEventListener('click', () => {
+  const pr = proposal;
+  if (!pr || pr.chosen.size !== 1) return;
+  const i = [...pr.chosen][0];
+  busy('Subdividindo', async (onProgress) => {
+    const r = await run('segment', { part: geom(pr.part), split: pr.parts[i].nodes }, onProgress);
+    if (proposal !== pr) return;
+    if (!r.split) return status('Esta parte não tem onde ser dividida (pequena demais).', true);
+    pr.parts.splice(i, 1, { nodes: r.split[0], locked: true }, { nodes: r.split[1], locked: true });
+    pr.costs = null;
+    pr.chosen.clear();
+    renderProposal();
+    status(`Parte ${i + 1} subdividida em duas (travadas); ${Math.round((1 - r.cost) * 100)}% do corte está no sulco.`);
+  });
+});
+
+$('prop-lock').addEventListener('click', () => {
+  const pr = proposal;
+  if (!pr || !pr.chosen.size) return;
+  const lock = ![...pr.chosen].every((i) => pr.parts[i].locked);
+  for (const i of pr.chosen) pr.parts[i].locked = lock;
+  const n = pr.chosen.size;
+  pr.chosen.clear();
+  renderProposal();
+  status(lock ? `${pl(n, 'parte travada', 'partes travadas')}: não mudam com − ou +.` : `${pl(n, 'parte destravada', 'partes destravadas')}.`);
+});
+
+$('prop-pick').addEventListener('change', () => {
+  $('prop-pick').blur();
+  if (!proposal) { $('prop-pick').checked = false; return; }
+  viewer.onSurfaceClick($('prop-pick').checked ? (hit) => {
+    if (!proposal || hit.partId !== proposal.part.id || hit.tri == null) return;
+    toggleChosen(basinOwner()[proposal.faceBasin[hit.tri]]);
+  } : null);
+});
+
+$('prop-cancel').addEventListener('click', () => clearProposal('Proposta descartada: nada foi cortado.'));
+
+$('prop-apply').addEventListener('click', () => {
+  const pr = proposal;
+  if (!pr) return;
+  if (pr.parts.length < 2) return status('A proposta tem uma parte só: use + ou Subdividir antes de cortar.', true);
+  if (pr.parts.length > 250) return status('Partes demais (máximo 250).', true);
+  const part = pr.part;
+  const own = basinOwner();
+  // Pintura provisória: cada parte com um "filamento" 1..N; depois do corte todas voltam ao filamento da peça
+  const paint = paintFromMesh(part.positions, part.indices, 1);
+  for (let f = 0; f < paint.fil.length; f++) paint.fil[f] = own[pr.faceBasin[f]] + 1;
+  busy('Cortando nas partes', async (onProgress) => {
+    const t0 = Date.now();
+    const r = await run('colorsplit', { part: { ...geom(part), paint }, ...colorSplitOptions(), method: 'producao', blocks: true }, onProgress);
+    const made = r.parts.map((x) => toPart({ ...x, filament: part.filament }, part));
+    clearProposal();
+    const lay = await layoutSplit(made, [part]);
+    const news = made.map((p) => lay.map.get(p.id) || p);
+    replaceParts([part], news);
+    for (const p of news) if (isLoosePin(p)) state.selected.add(p.id);
+    touch();
+    const pieces = r.parts.filter((x) => !x.pin).length;
+    status(`Cortado em ${pl(pieces, 'peça', 'peças')} em ${((Date.now() - t0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s.`
+      + pinNote(r.pins || 0, r.notFlat || 0) + makeNote({ small: r.small || 0, tight: r.tight || 0 }) + lay.note
+      + ' Ctrl+Z desfaz.');
+    if (lay.map.size) viewer.frame(news);
+  });
+});
+
 // --- Pintar -----------------------------------------------------------------------
 
 let paintTool = 'brush';
@@ -2964,6 +3166,8 @@ function renderLegend() {
 $('fil-legend').addEventListener('click', () => openTool('filaments'));
 
 onChange(() => {
+  // A peça da proposta saiu da cena (desfazer, excluir, outra operação): a proposta não vale mais
+  if (proposal && !state.parts.includes(proposal.part)) clearProposal('A peça mudou: proposta de partes descartada.');
   viewer.setParts(state.parts, state.filaments, state.selected);
   renderPlates();
   renderParts();

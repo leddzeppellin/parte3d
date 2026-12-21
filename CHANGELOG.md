@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.17.0] - 2026-12-21
+### Adicionado
+- Propor partes (no painel Dividir cor, para modelo de uma cor só): acha os sulcos do modelo e pinta cada parte de uma cor para conferir, sem cortar nada. Contador com − e +, escolher partes clicando (na tela ou na lista), Juntar escolhidas, Subdividir e Travar. "Cortar nas partes" usa o motor do Dividir cor (pinos, mesas e exportação), com todas as partes como bloco inteiro, e as peças voltam ao filamento da peça original. O tempo da análise aparece no painel.
+
 ## [0.16.0] - 2026-12-19
 ### Adicionado
 - Conectores como no Orca, num quadro só que aparece no Corte, no Ajustar e no Pinos: tipo (Nenhum, Preso, Solto, Pressão), formato (círculo, quadrado, hexágono, triângulo), estilo (reto, cônico, chanfrado), tamanho, profundidade e folga.

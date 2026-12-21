@@ -268,7 +268,9 @@ export class Viewer {
       entry.label.textContent = String(k + 1);
       entry.label.title = part.name;
       entry.label.classList.toggle('sel', sel);
-      entry.base.material.color.copy(colorOf(part.filament));
+      // Com cores por face (prévia do Propor partes) a cor do material fica branca, para não tingir
+      if (entry.faceColors) entry.base.material.color.set(0xffffff);
+      else entry.base.material.color.copy(colorOf(part.filament));
       entry.base.material.emissive.set(sel ? SEL_GLOW : 0x000000);
       if (entry.overlay && part.paint) {
         entry.overlay.material.emissive.set(sel ? SEL_GLOW : 0x000000);
@@ -924,6 +926,37 @@ export class Viewer {
     const e = this.camera.matrixWorld.elements;
     const l = Math.hypot(e[0], e[1], e[2]) || 1;
     return [e[0] / l, e[1] / l, e[2] / l];
+  }
+
+  /**
+   * Pinta cada triângulo da peça com uma cor (prévia do Propor partes), sem mudar a peça.
+   * `colors` = Float32Array com r,g,b (0 a 1) por triângulo, na ordem de part.indices; null volta ao normal.
+   */
+  setFaceColors(partId, colors) {
+    const entry = this.cache.get(partId);
+    if (!entry) return;
+    const geo = entry.base.geometry, mat = entry.base.material;
+    if (!colors) {
+      if (!entry.faceColors) return;
+      geo.deleteAttribute('color');
+      mat.vertexColors = false;
+      entry.faceColors = false;
+      if (entry.overlay) entry.overlay.visible = true;
+      mat.needsUpdate = true;
+      return;
+    }
+    const n = geo.getAttribute('position').count / 3;
+    let attr = geo.getAttribute('color');
+    if (!attr || attr.count !== n * 3) { attr = new THREE.BufferAttribute(new Float32Array(n * 9), 3); geo.setAttribute('color', attr); }
+    const a = attr.array;
+    for (let f = 0; f < n; f++) {
+      for (let v = 0; v < 3; v++) { a[f * 9 + v * 3] = colors[f * 3]; a[f * 9 + v * 3 + 1] = colors[f * 3 + 1]; a[f * 9 + v * 3 + 2] = colors[f * 3 + 2]; }
+    }
+    attr.needsUpdate = true;
+    if (!entry.faceColors) { mat.vertexColors = true; mat.needsUpdate = true; }
+    mat.color.set(0xffffff);
+    entry.faceColors = true;
+    if (entry.overlay) entry.overlay.visible = false;
   }
 
   /** Clique na superfície de uma peça: `fn(hit)` no lugar de selecionar. null desliga. */

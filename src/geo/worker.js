@@ -7,6 +7,7 @@ import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
 import { smoothTrace, closableTrace, traceNormal, capContinuation } from './contour.js';
+import { buildSegmenter, propose, bisect } from './segment.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -1015,6 +1016,7 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
 
 // O que a prévia do contorno calculou, para o corte logo depois não refazer (as booleanas são o que demora)
 let contourCache = null; // { key, plan, objs }
+let segCache = null; // { key, seg, cache } da última peça analisada no Propor partes
 function dropContourCache() {
   for (const o of contourCache?.objs || []) free(o);
   contourCache = null;
@@ -1715,10 +1717,10 @@ const OPS = {
    * `region` = só aquela mancha (índices da pintura). `contact` (0 a 100) = % da área de cada mancha, no meio,
    * que encosta no corpo sem folga (o resto, nas bordas, fica com o vão); só vale com `gap` > 0.
    */
-  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null, contact = 0, method = 'casca' }, progress) {
+  colorsplit({ part, depth, minColorArea, region, gap = 0, conn = null, contact = 0, method = 'casca', blocks = false }, progress) {
     const paint = part.paint;
     if (!paint) throw new Error('Esta peça não tem cores para dividir.');
-    if (method === 'producao') return splitForPrint(part, { depth, gap, conn, minColorArea, region: region?.length ? region : null }, progress);
+    if (method === 'producao' || blocks) return splitForPrint(part, { depth, gap, conn, minColorArea, blocks, region: region?.length ? region : null }, progress);
     if (region?.length) return splitRegion(part, depth, region, gap, conn, contact);
     const areas = paintAreas(paint);
     // Manchas de cor desprezíveis (ex.: triângulos que ficaram sem pintar) não viram peça:
@@ -1746,6 +1748,31 @@ const OPS = {
     const results = r.pieces.map(({ f, solid }) => ({ ...fromManifold(solid), filament: f, paint: null, suffix: `cor ${f}` }));
     if (!r.body.isEmpty()) results.unshift({ ...fromManifold(r.body), filament: base, paint: null, suffix: `cor ${base}` });
     return { parts: results, ignored, pins: r.pins, notFlat: r.notFlat };
+  },
+
+  /**
+   * Propor partes por vinco (src/geo/segment.js). A análise da peça fica guardada (segCache): mudar a
+   * quantidade, travar ou subdividir só refaz a divisão. `locked` = listas de bacias travadas;
+   * `split` = lista de bacias para dividir em duas (Subdividir). `faceBasin` diz a bacia de cada triângulo.
+   */
+  segment({ part, k = 0, locked = [], split = null }, progress) {
+    const key = contourKey({ part });
+    const t0 = Date.now();
+    let analysis = 0;
+    if (segCache?.key !== key) {
+      progress(0.1, 'Procurando os sulcos');
+      segCache = { key, seg: buildSegmenter(part.positions, part.indices), cache: new Map() };
+      analysis = Date.now() - t0;
+    }
+    const { seg, cache } = segCache;
+    progress(0.5, 'Escolhendo os cortes');
+    const base = { faceBasin: seg.faceBasin.slice(), area: Array.from(seg.area), totalArea: seg.totalArea };
+    if (split) {
+      const r = bisect(seg, split);
+      return { ...base, split: r ? [r.a, r.b] : null, cost: r?.cost ?? null, ms: { analysis, total: Date.now() - t0 } };
+    }
+    const r = propose(seg, { k, locked, cache });
+    return { ...base, parts: r.parts.map((x) => x.nodes), locked: r.parts.map((x) => x.locked), costs: r.costs, ms: { analysis, total: Date.now() - t0 } };
   },
 
   /**
@@ -2159,7 +2186,7 @@ const MAX_GRID = 1.8e6; // nós da grade de separação de cada mancha
  * As peças são tiradas do modelo uma a uma: embutidos dentro de embutidos, embutidos, blocos do menor para o maior; o
  * que sobra é o corpo. Com folga, cada retirada leva `gap` mm a mais do que a peça.
  */
-function splitPieces(part, { depth, gap, conn, minColorArea = 1, region = null }, progress) {
+function splitPieces(part, { depth, gap, conn, minColorArea = 1, region = null, blocks: allBlocks = false }, progress) {
   progress(0.02, 'Lendo as manchas de cor');
   const tris = part.paint.tris;
   let fil = part.paint.fil;
@@ -2171,7 +2198,7 @@ function splitPieces(part, { depth, gap, conn, minColorArea = 1, region = null }
   const steps = [];
   patches.forEach((p, i) => {
     p.box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-    p.inlay = p.blocked < 0.05;
+    p.inlay = !allBlocks && p.blocked < 0.05; // blocks: Propor partes (tudo bloco inteiro)
     let best = -1;
     for (const [j, w] of p.near) if (patches[j].area > p.area && (best < 0 || w > p.near.get(best))) best = j;
     p.host = best < 0 ? base : best;
@@ -2411,7 +2438,7 @@ function splitForPrint(part, opts, progress) {
   for (const x of list) {
     const k = (seen.get(x.filament) || 0) + 1;
     seen.set(x.filament, k);
-    x.suffix = `cor ${x.filament}${total.get(x.filament) > 1 ? `-${k}` : ''}`;
+    x.suffix = `${opts.blocks ? 'parte' : 'cor'} ${x.filament}${total.get(x.filament) > 1 ? `-${k}` : ''}`;
   }
   return { parts: [...list, ...r.pins], ignored: new Array(r.absorbed).fill({}), pins: r.pinCount, notFlat: r.notes.noPin, small, tight: r.notes.tight };
 }

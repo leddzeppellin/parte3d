@@ -2086,6 +2086,87 @@ test('app: corte por contorno traçado na tela, girando a vista no meio; Esc can
 
 // --- Execução ----------------------------------------------------------------------
 
+// --- Propor partes (sulcos) -----------------------------------------------------------
+
+/** Esfera de raio 40 com chifres (cilindros r=10 até z=75) em x = cada valor de `xs`. */
+async function sphereWithHorns(xs) {
+  const horns = xs.map((cx) => {
+    const h = cylMesh(10, 0, 75);
+    for (let i = 0; i < h.positions.length; i += 3) h.positions[i] += cx;
+    return h;
+  });
+  return run('union', { parts: [{ ...uvSphere(40, 48, 96), paint: null }, ...horns] });
+}
+
+/** Rótulo de cada triângulo a partir da resposta do segment. */
+const segLabels = (r, parts = r.parts) => {
+  const own = new Int32Array(r.area.length);
+  parts.forEach((nodes, i) => nodes.forEach((b) => { own[b] = i; }));
+  return Array.from(r.faceBasin, (b) => own[b]);
+};
+
+/** Rótulos dos triângulos do chifre em x = cx (centro no alto do cilindro) e da esfera longe dele. */
+function hornAndBody(part, labels, cx) {
+  const P = part.positions, I = part.indices;
+  const horn = new Set(), body = new Set();
+  for (let f = 0; f < I.length / 3; f++) {
+    const c = [0, 1, 2].map((k) => (P[I[f * 3] * 3 + k] + P[I[f * 3 + 1] * 3 + k] + P[I[f * 3 + 2] * 3 + k]) / 3);
+    if (Math.hypot(c[0] - cx, c[1]) < 10.5 && c[2] > 55) horn.add(labels[f]);
+    else if (Math.hypot(...c) < 40.5 && Math.hypot(c[0] - cx, c[1]) > 16) body.add(labels[f]);
+  }
+  return { horn, body };
+}
+
+test('propor partes: chifre separado da esfera pelo sulco, e o corte sai em blocos fechados', async () => {
+  const part = await sphereWithHorns([18]);
+  const r = await run('segment', { part, k: 0 });
+  assert(r.parts.length === 2, `esperava 2 partes, veio ${r.parts.length}`);
+  assert(r.costs[0] < 0.35, `corte fora do sulco: custo ${r.costs[0]}`);
+  const lab = segLabels(r);
+  const { horn, body } = hornAndBody(part, lab, 18);
+  assert(horn.size === 1 && body.size === 1 && [...horn][0] !== [...body][0], `chifre ${[...horn]} / corpo ${[...body]}`);
+  // Cortar: pintura provisória por parte e o Dividir cor com tudo como bloco inteiro
+  const paint = paintFromMesh(part.positions, part.indices, 1);
+  lab.forEach((l, f) => { paint.fil[f] = l + 1; });
+  const v0 = await vol(part);
+  const out = await run('colorsplit', { part: { ...part, paint }, depth: 1.5, method: 'producao', blocks: true, conn: { ...CONN, enabled: false } });
+  const pieces = out.parts.filter((x) => !x.pin);
+  assert(pieces.length === 2, `esperava 2 peças, veio ${pieces.length}`);
+  let sum = 0;
+  for (const x of pieces) {
+    const rep = meshReport(x.positions, x.indices);
+    assert(!rep.openEdges && !rep.nonManifoldEdges && rep.pieces === 1, `${x.suffix}: malha aberta ou solta`);
+    assert(/^parte /.test(x.suffix), `nome ${x.suffix}`);
+    sum += await vol(x);
+  }
+  assert(Math.abs(sum - v0) < v0 * 0.01, `volume ${sum} contra ${v0}`);
+});
+
+test('propor partes: modelo simétrico com dois chifres dá três partes; juntar, subdividir e travar', async () => {
+  const part = await sphereWithHorns([18, -18]);
+  const r = await run('segment', { part, k: 0 });
+  assert(r.parts.length === 3, `esperava 3 partes, veio ${r.parts.length}`);
+  const lab = segLabels(r);
+  const a = hornAndBody(part, lab, 18), b = hornAndBody(part, lab, -18);
+  assert(a.horn.size === 1 && b.horn.size === 1 && [...a.horn][0] !== [...b.horn][0], 'cada chifre numa parte');
+  assert(!a.body.has([...a.horn][0]) && !b.body.has([...b.horn][0]), 'chifre separado do corpo');
+  // Travar o chifre da direita e pedir 2 partes: ele fica, o resto vira uma parte só
+  const right = r.parts[[...a.horn][0]];
+  const r2 = await run('segment', { part, k: 2, locked: [right] });
+  assert(r2.parts.length === 2 && r2.locked.filter(Boolean).length === 1, `travada: ${r2.parts.length} partes`);
+  assert(JSON.stringify(r2.parts[r2.locked.indexOf(true)]) === JSON.stringify(right), 'a parte travada mudou');
+  // Subdividir a parte de baixo (esfera + chifre da esquerda) devolve o chifre
+  const rest = r2.parts[r2.locked.indexOf(false)];
+  const s = await run('segment', { part, split: rest });
+  assert(s.split && s.cost < 0.35, `subdividir: custo ${s.cost}`);
+  const lab3 = segLabels(s, [right, ...s.split]);
+  const c = hornAndBody(part, lab3, -18);
+  assert(c.horn.size === 1 && !c.body.has([...c.horn][0]), 'subdividir não separou o chifre');
+  // Esfera lisa: nenhum sulco, uma parte só
+  const plain = await run('segment', { part: { ...uvSphere(40, 48, 96), paint: null }, k: 0 });
+  assert(plain.parts.length === 1, `esfera lisa: ${plain.parts.length} partes`);
+});
+
 const out = document.getElementById('out');
 const results = [];
 const only = new URLSearchParams(location.search).get('so');

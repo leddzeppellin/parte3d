@@ -417,6 +417,31 @@
           <p class="hint" id="colorsplit-hint" hidden>Selecione uma peça para dividir: clique nela na tela ou na lista de peças.</p>
           <button id="btn-join-colors" class="ghost" title="O caminho inverso: une as peças selecionadas (ou todas, se nenhuma) num modelo só, com a cor de cada peça guardada como pintura. Serve para 3MF com uma peça por cor.">Juntar peças num modelo pintado</button>
           <label class="check" title="Clique numa mancha de cor: só ela vira peça. Espaço confirma, Esc cancela."><input type="checkbox" id="region-on"> Escolher a região clicando (Espaço confirma)</label>
+          <div class="propose" id="propose-box">
+            <p class="sub-title">Modelo de uma cor só</p>
+            <p class="hint">“Propor partes” acha os sulcos do modelo e pinta cada parte de uma cor, só para conferir. Nada é cortado até você confirmar.</p>
+            <button id="btn-propose" class="ghost">Propor partes</button>
+            <div id="propose-tools" hidden>
+              <div class="propose-count">
+                <span>Partes</span>
+                <button id="prop-minus" class="ghost" title="Uma parte a menos (desfaz o último corte)">−</button>
+                <strong id="prop-count">0</strong>
+                <button id="prop-plus" class="ghost" title="Uma parte a mais (o próximo corte mais natural)">+</button>
+              </div>
+              <p class="hint" id="prop-info" aria-live="polite"></p>
+              <ul id="prop-list" class="prop-list"></ul>
+              <label class="check" title="Clique nas partes na tela para escolher (clicar de novo tira da escolha)"><input type="checkbox" id="prop-pick"> Escolher partes clicando na peça</label>
+              <div class="btn-row">
+                <button id="prop-join" class="ghost" title="Junta as partes escolhidas numa só">Juntar escolhidas</button>
+                <button id="prop-split" class="ghost" title="Divide a parte escolhida em duas, pelo corte mais natural">Subdividir</button>
+                <button id="prop-lock" class="ghost" title="Parte travada não muda quando você recalcula com − ou +">Travar</button>
+              </div>
+              <div class="btn-row">
+                <button id="prop-apply" class="primary" title="Corta nas partes propostas, com os encaixes, as mesas e a exportação do Dividir cor">Cortar nas partes</button>
+                <button id="prop-cancel" class="ghost">Cancelar</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
