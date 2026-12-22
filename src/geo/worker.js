@@ -7,7 +7,7 @@ import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
 import { smoothTrace, closableTrace, traceNormal, capContinuation } from './contour.js';
-import { buildSegmenter, propose, bisect } from './segment.js';
+import { buildSegmenter, propose, bisect, valleyEdges, snapToGroove } from './segment.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
@@ -1017,6 +1017,7 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
 // O que a prévia do contorno calculou, para o corte logo depois não refazer (as booleanas são o que demora)
 let contourCache = null; // { key, plan, objs }
 let segCache = null; // { key, seg, cache } da última peça analisada no Propor partes
+let edgeCache = null; // { key, ve } contas de vale das arestas da última peça do Seguir sulco
 function dropContourCache() {
   for (const o of contourCache?.objs || []) free(o);
   contourCache = null;
@@ -1773,6 +1774,24 @@ const OPS = {
     }
     const r = propose(seg, { k, locked, cache });
     return { ...base, parts: r.parts.map((x) => x.nodes), locked: r.parts.map((x) => x.locked), costs: r.costs, ms: { analysis, total: Date.now() - t0 } };
+  },
+
+  /**
+   * Seguir sulco no contorno (segment.js snapToGroove): puxa o traço fechado para o sulco mais perto, até `tol` mm.
+   * As contas das arestas ficam guardadas por peça (mudar a tolerância só refaz o caminho).
+   */
+  snapTrace({ part, trace, normals, tol = 4 }, progress) {
+    const t0 = Date.now();
+    const key = contourKey({ part });
+    let analysis = 0;
+    if (edgeCache?.key !== key) {
+      progress(0.1, 'olhando os vincos da peça');
+      edgeCache = { key, ve: valleyEdges(part.positions, part.indices) };
+      analysis = Date.now() - t0;
+    }
+    progress(0.6, 'procurando o caminho pelo sulco');
+    const r = snapToGroove(part.positions, part.indices, trace, { tol, normals, edges: edgeCache.ve });
+    return { ...(r || { failed: true }), ms: { analysis, total: Date.now() - t0 } };
   },
 
   /**

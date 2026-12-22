@@ -555,7 +555,8 @@ export class Viewer {
 
   /**
    * Traço do corte por contorno sobre a peça: `points` no sistema da peça, `normals` para afastar a linha um
-   * pouco da superfície, `hot` = o ponto inicial acende (soltar ali fecha). null apaga.
+   * pouco da superfície, `hot` = o ponto inicial acende (soltar ali fecha). `snapped` = traço puxado para o sulco
+   * (verde, sem pontas), com o traçado original em `raw` ({ points, normals }) apagado por baixo. null apaga.
    */
   setTrace(t) {
     if (this.traceGroup) {
@@ -573,13 +574,36 @@ export class Viewer {
     });
     const g = new THREE.Group();
     const geo = () => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(flat, 3)); return b; };
-    const FIL = 0xff7a1a; // Filamento (marca CapiMaker)
+    const FIL = t.snapped ? 0x2ec27e : 0xff7a1a; // Filamento (marca CapiMaker); verde = puxado para o sulco
     // Linha e pontos grossos onde se vê; a parte escondida atrás da peça aparece apagada
     const line = new THREE.Line(geo(), new THREE.LineBasicMaterial({ color: FIL }));
     const dots = new THREE.Points(geo(), new THREE.PointsMaterial({ color: FIL, size: 4, sizeAttenuation: false }));
     const ghost = new THREE.Line(geo(), new THREE.LineBasicMaterial({ color: FIL, transparent: true, opacity: 0.3, depthTest: false }));
     ghost.renderOrder = 20;
     g.add(line, dots, ghost);
+    if (t.snapped) {
+      // O que foi traçado, apagado, para comparar
+      if (t.raw?.points?.length > 1) {
+        const rf = new Float32Array(t.raw.points.length * 3 + 3);
+        t.raw.points.forEach((p, i) => {
+          const n = t.raw.normals?.[i] || [0, 0, 0];
+          for (let k = 0; k < 3; k++) rf[i * 3 + k] = p[k] + n[k] * off;
+        });
+        rf.set(rf.subarray(0, 3), rf.length - 3);
+        const rb = new THREE.BufferGeometry();
+        rb.setAttribute('position', new THREE.BufferAttribute(rf, 3));
+        g.add(new THREE.Line(rb, new THREE.LineBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.45 })));
+      }
+      // Fecha a volta verde
+      const cf = new Float32Array(6);
+      cf.set(flat.subarray(flat.length - 3), 0); cf.set(flat.subarray(0, 3), 3);
+      const cb = new THREE.BufferGeometry();
+      cb.setAttribute('position', new THREE.BufferAttribute(cf, 3));
+      g.add(new THREE.Line(cb, new THREE.LineBasicMaterial({ color: FIL })));
+      entry.group.add(g);
+      this.traceGroup = g;
+      return;
+    }
     // Ponto inicial: acende (amarelo Sol, maior) quando o traço chega perto dele
     const start = new THREE.BufferGeometry();
     start.setAttribute('position', new THREE.BufferAttribute(flat.slice(0, 3), 3));

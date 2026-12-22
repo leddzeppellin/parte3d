@@ -10,9 +10,22 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.17.0)
+## Estado atual (v0.18.0)
 
-**Funciona e está testado** (106 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (108 testes automáticos em `tests/`, todos passando):
+- **Seguir o sulco no contorno (v0.18.0, item 2 da ordem combinada).** Caixa "Seguir o sulco, até N mm" (padrão ligado,
+  4 mm; guardada com as opções do contorno). Ao fechar o traço, `snapContour` (main.js) chama a op `snapTrace` do worker
+  → `snapToGroove` em `src/geo/segment.js`: corredor = arestas da malha que passam a até N mm do traço (e viradas para o
+  mesmo lado que ele: não pula para a outra face de parede fina); caminho mais barato pelas arestas dando **uma volta
+  só** (grafo de duas camadas: atravessar a "costura" no começo do traço passa da 1ª para a 2ª; 1ª passada acha onde
+  fechar, 2ª faz a volta exata). Custo da aresta `L·(0,03 + liso·(1 + 1,5·(d/N)²))`, com liso = `exp(-κ/σ-(θ/25°)²)`
+  (as mesmas contas do Propor partes, agora em `valleyEdges`, guardadas por peça em `edgeCache`). Menos de 25% no
+  sulco ou corredor partido → fica o traço do usuário, com aviso. Com o sulco procurado, sempre para na prévia (traço
+  verde + o original apagado, `viewer.setTrace({ snapped, raw })`); mudar opção com a prévia aberta nunca corta sozinho
+  (`finishContour({ noCut })`). `window.__parte3d.contour` dá o contorno em andamento (testar sem desenhar).
+  - **Loki:** traço 2,7 mm (até 5,5) acima do sulco do pé do colar → 0,03 mm do sulco, 100% no vinco, 0,2–0,5 s;
+    corte de 73,5 cm³ (= chifre + colar do Propor partes); o traço sem puxar dava 68,8. Com 1 mm não alcança (fica o
+    traço); com 2 mm, 71%. Traço numa região lisa: "não há vinco", fica o traço.
 - **Propor partes (v0.17.0, sprint "propor partes + malha + encaixe editável + mesa inteligente" de 2026-12-21, item 1).**
   O usuário deixou debater o pedido: a ordem combinada é 1) Propor partes, 2) Seguir sulco no contorno (reaproveita o
   campo de sulcos), 3) Mesa (critério do deitar, avisos, escala por maior lado, testar 3MF no Flash Studio), 4) Encaixe
@@ -494,10 +507,10 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.17.0 publicada (Propor partes):** o Rick testar no Loki (Dividir cor → Propor partes, −/+, juntar, subdividir,
-   travar, Cortar nas partes). Depois seguir a ordem combinada: Seguir sulco no contorno (usar `buildSegmenter` para
-   grudar o traço no sulco), Mesa (critério do deitar, avisos, escala por maior lado, testar o 3MF no Flash Studio),
-   Encaixe individual por pino, relatório da importação + cena guardada no navegador.
+0. **v0.18.0 publicada (Seguir o sulco no contorno):** o Rick testar no Loki: Contorno, traçar a volta do chifre um
+   pouco fora do vinco, fechar e ver o traço verde no sulco; mudar a distância com a prévia aberta. (v0.17.0, Propor
+   partes, também espera o teste.) Depois seguir a ordem combinada: Mesa (critério do deitar, avisos, escala por maior
+   lado, testar o 3MF no Flash Studio), Encaixe individual por pino, relatório da importação + cena guardada no navegador.
 0. **v0.16.0 publicada (conectores como no Orca):** o Rick testar o quadro novo no Corte (pôr, arrastar, botão direito)
    e imprimir um pino de pressão de 5 mm com folga 0,2 em PLA para ver se entra e trava (o ressalto é de ~0,6 mm; se
    ficar duro demais, diminuir em `snapDims`). Conferir também girar pelos anéis e mandar para outra mesa (v0.15.0).
@@ -536,6 +549,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-22 · PC Usuario-PC (Windows) · v0.18.0: Seguir o sulco no contorno (snapToGroove em segment.js, op `snapTrace`, traço verde na prévia, distância ajustável). 108 testes.
 - 2026-12-21 · PC Usuario-PC (Windows) · v0.17.0: Propor partes por sulco (segment.js, op `segment`, contador −/+, juntar, subdividir, travar, cortar pelo Dividir cor com tudo em blocos). 106 testes.
 - 2026-12-19 · PC Usuario-PC (Windows) · v0.16.0: conectores como no Orca (tipo preso/solto/pressão, formato, estilo reto/cônico/chanfrado, pôr/arrastar/botão direito na seção), no Corte, Ajustar, Pinos e Contorno. 104 testes.
 - 2026-12-19 · PC Usuario-PC (Windows) · v0.15.0: mexer nas peças como no Orca (anéis de giro, ajuste fino em graus, posição e mesa no painel, soltar na aba da mesa, deitar na face clicada, setas e atalhos M/R/D/A). 102 testes.

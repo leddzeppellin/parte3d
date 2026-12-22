@@ -65,6 +65,8 @@ button, input, select { font: inherit; color: inherit; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 label.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
 label.inline input[type=number] { width: 80px; }
+label.inline.check { justify-content: flex-start; gap: 6px; }
+label.inline input.num-short { width: 58px; }
 label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
 input[type=number], select {
   background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; width: 100%;

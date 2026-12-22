@@ -13,7 +13,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.17.0';
+export const VERSION = '0.18.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -2569,12 +2569,17 @@ const contourPoints = () => (contour ? contour.strokes.flat() : []);
 
 // Opções do contorno (tampa e encaixe): só do contorno, guardadas à parte do Dividir cor
 const CONTOUR_KEYS = { cap: 'contour-cap', joint: 'contour-joint', count: 'contour-pin-count', diam: 'contour-pin-diam',
-  len: 'contour-pin-len', shape: 'contour-pin-shape', style: 'contour-pin-style', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol' };
+  len: 'contour-pin-len', shape: 'contour-pin-shape', style: 'contour-pin-style', dtW: 'contour-dt-w', dtD: 'contour-dt-d', dtA: 'contour-dt-a', tol: 'contour-tol',
+  snap: 'contour-snap', snapTol: 'contour-snap-tol' };
+const SNAP_IDS = ['contour-snap', 'contour-snap-tol'];
+// Caixa de marcar guarda `checked`; o resto, `value`
+const optGet = (id) => ($(id).type === 'checkbox' ? $(id).checked : $(id).value);
+const optSet = (id, v) => { if ($(id).type === 'checkbox') $(id).checked = !!v; else $(id).value = v; };
 try {
   const saved = JSON.parse(localStorage.getItem('parte3d.contour') || '{}');
   // Formato "cavilha" (v0.14) virou estilo chanfrado num círculo
   if (saved.shape === 'dowel') { saved.shape = 'cyl'; saved.style = 'chamfer'; }
-  for (const [k, id] of Object.entries(CONTOUR_KEYS)) if (saved[k] != null) $(id).value = saved[k];
+  for (const [k, id] of Object.entries(CONTOUR_KEYS)) if (saved[k] != null) optSet(id, saved[k]);
 } catch { /* preferências estragadas: fica o padrão */ }
 
 function contourConn() {
@@ -2614,12 +2619,13 @@ let replanTimer = 0;
 for (const id of Object.values(CONTOUR_KEYS)) {
   $(id).addEventListener('change', () => {
     const o = {};
-    for (const [k, i] of Object.entries(CONTOUR_KEYS)) o[k] = $(i).value;
+    for (const [k, i] of Object.entries(CONTOUR_KEYS)) o[k] = optGet(i);
     localStorage.setItem('parte3d.contour', JSON.stringify(o));
     syncContourOptions();
     showJointWarn(null);
+    if (contour && SNAP_IDS.includes(id)) contour.snap = null;
     // Com a prévia aberta, refaz a prévia com as opções novas
-    if (contour?.preview) { clearTimeout(replanTimer); replanTimer = setTimeout(() => { if (contour?.preview) { contour.preview = null; finishContour(); } }, 250); }
+    if (contour?.preview) { clearTimeout(replanTimer); replanTimer = setTimeout(() => { if (contour?.preview) { contour.preview = null; finishContour({ noCut: true }); } }, 250); }
   });
 }
 
@@ -2633,8 +2639,17 @@ function showJointWarn(text) {
 function showContour() {
   const pts = contourPoints();
   if (!contour?.preview) viewer.setContourPreview(null);
-  viewer.setTrace(pts.length ? { partId: contour.part.id, points: pts.map((q) => q.p), normals: pts.map((q) => q.n), hot: contour.hot } : null);
+  const sn = contour?.snap?.used ? contour.snap : null;
+  viewer.setTrace(!pts.length ? null : sn
+    ? { partId: contour.part.id, points: sn.points, normals: sn.normals, snapped: true, raw: { points: pts.map((q) => q.p), normals: pts.map((q) => q.n) } }
+    : { partId: contour.part.id, points: pts.map((q) => q.p), normals: pts.map((q) => q.n), hot: contour.hot });
   renderModeBar();
+}
+
+/** O traço que vale para o corte: o puxado para o sulco, se houver, ou o traçado. */
+function contourTrace() {
+  const sn = contour?.snap?.used ? contour.snap : null;
+  return sn ? sn.points.map((p, i) => ({ p, n: sn.normals[i] })) : contourPoints();
 }
 
 function stopContour(msg) {
@@ -2652,6 +2667,7 @@ function stopContour(msg) {
 function undoContourStroke() {
   if (contour?.preview) { backToTrace(); return; }
   if (!contour?.strokes.length) return;
+  contour.snap = null;
   contour.strokes.pop();
   contour.hot = false;
   showContour();
@@ -2662,6 +2678,7 @@ function undoContourStroke() {
 function backToTrace() {
   if (!contour?.preview) return;
   contour.preview = null;
+  contour.snap = null;
   viewer.setContourPreview(null);
   showContour();
   status('De volta ao traço: desfaça trechos ou continue; ao fechar, a prévia aparece de novo.');
@@ -2688,6 +2705,7 @@ function onContour(phase, hit, e) {
     contour.ignore = hit.partId !== contour.part.id;
     if (contour.ignore) { status('O contorno é numa peça só: trace sobre a peça escolhida (ou cancele e escolha outra).', true); return; }
     const prev = contourPoints();
+    contour.snap = null;
     contour.strokes.push([{ p: hit.point, n: hit.normal || [0, 0, 0] }]);
     contour.slips = 0;
     contour.farStart = 0;
@@ -2784,7 +2802,8 @@ function contourNotes(r, conn) {
   return notes;
 }
 
-function finishContour() {
+/** Fecha o traço: sulco, prévia ou corte. `noCut`: veio de mudar uma opção com a prévia aberta (nunca corta sozinho). */
+function finishContour({ noCut = false } = {}) {
   if (!contour) return;
   const pts = contourPoints();
   if (!isClosedTrace(pts.map((q) => q.p))) {
@@ -2794,11 +2813,45 @@ function finishContour() {
   }
   const part = contour.part;
   if (!state.parts.includes(part)) { stopContour(); return status('A peça mudou enquanto você traçava; trace de novo.', true); }
+  // Seguir o sulco: antes de tudo, puxa o traço para o vinco mais perto (a prévia mostra o traço novo)
+  if ($('contour-snap').checked && !contour.snap) { snapContour(part, pts, noCut); return; }
+  const use = contourTrace();
   const conn = contourConn();
   const cap = $('contour-cap').value;
   // Tampa plana ou encaixe: primeiro a prévia (o aparo e onde os encaixes nascem), depois "Cortar"
-  if ((cap === 'flat' || conn.kind !== 'none') && !contour.preview?.ready) { previewContour(part, pts, conn, cap); return; }
-  cutContour(part, pts, conn, cap, contour.preview?.normal || null);
+  if ((cap === 'flat' || conn.kind !== 'none') && !contour.preview?.ready) { previewContour(part, use, conn, cap); return; }
+  // Com o Seguir o sulco (achando ou não): a prévia é o traço; "Cortar" confirma
+  if ((contour.snap || noCut) && !contour.preview?.ready) {
+    contour.preview = { ready: true, normal: null, noJoint: false };
+    showContour();
+    status(contour.snap?.used ? `${contour.snap.text}Confira o traço verde (o seu ficou apagado): "Cortar" confirma, ou "Voltar ao traço".`
+      : `${contour.snap?.text || ''}Pronto para cortar pelo seu traço: "Cortar" confirma, ou "Voltar ao traço".`);
+    return;
+  }
+  cutContour(part, use, conn, cap, contour.preview?.normal || null);
+}
+
+/** Seguir o sulco (worker: OPS.snapTrace). Sem sulco perto, fica o traço como foi feito, com aviso. */
+async function snapContour(part, pts, noCut = false) {
+  const keep = contour;
+  keep.hot = false;
+  const tol = Math.min(30, Math.max(0.5, +$('contour-snap-tol').value || 4));
+  const n1 = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const r = await busy('Procurando o sulco perto do traço', (onProgress) =>
+    run('snapTrace', { part: geom(part), trace: pts.map((q) => q.p), normals: pts.map((q) => q.n), tol }, onProgress), { cancel: true });
+  if (contour !== keep) return;
+  if (!r) { showContour(); return; }
+  const secs = n1(r.ms.total / 1000);
+  const pct = Math.round((r.groove || 0) * 100);
+  if (r.failed) {
+    keep.snap = { used: false, text: `Seguir o sulco: a faixa de ${n1(tol)} mm em volta do traço não dá a volta na peça (triângulos grandes ou traço saindo da peça); ficou o seu traço. ` };
+  } else if (pct < 25) {
+    keep.snap = { used: false, text: `Seguir o sulco: não há vinco a até ${n1(tol)} mm do traço (só ${pct}% do caminho achou sulco); ficou o seu traço. Aumente a distância se o sulco estiver mais longe. ` };
+  } else {
+    keep.snap = { used: true, points: r.points, normals: r.normals,
+      text: `Traço puxado para o sulco em ${secs} s: ${pct}% dele no vinco, ${n1(r.meanDev)} mm do seu em média (até ${n1(r.maxDev)} mm). ` };
+  }
+  finishContour({ noCut });
 }
 
 function previewContour(part, pts, conn, cap) {
@@ -2821,7 +2874,7 @@ function previewContour(part, pts, conn, cap) {
     showContour();
     const notes = contourNotes(r, conn);
     showJointWarn(jointWarnText(r, conn));
-    status(`Prévia: ${notes.join('; ')}. "Cortar" confirma; mude as opções no painel para refazer a prévia, ou "Voltar ao traço".`,
+    status(`${keep.snap?.text || ''}Prévia: ${notes.join('; ')}. "Cortar" confirma; mude as opções no painel para refazer a prévia, ou "Voltar ao traço".`,
       !!(r.preview.joint?.warn || r.preview.pieces > 1));
   }, { cancel: true });
 }
@@ -2852,7 +2905,7 @@ function cutContour(part, pts, conn, cap, normal) {
     const cut = news.find((p) => p.name.endsWith('.recorte'));
     const notes = contourNotes(r, conn);
     showJointWarn(jointWarnText(r, conn));
-    status(`Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
+    status(`${keep.snap && !keep.snap.used ? keep.snap.text : ''}Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
       !!(r.joint?.warn || r.pieces > 1));
   }, { cancel: true });
 }
@@ -3207,6 +3260,8 @@ onChange(() => {
 
 // Acesso pelo console do navegador, para depuração e testes manuais
 window.__parte3d = { state, viewer, printer, run };
+// Contorno em andamento (para testar o fluxo sem desenhar o traço com o mouse)
+Object.defineProperty(window.__parte3d, 'contour', { get: () => contour });
 
 updatePaintMode();
 showPrinter();

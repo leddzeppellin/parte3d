@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.18.0] - 2026-12-22
+### Adicionado
+- Corte por contorno: "Seguir o sulco, até N mm" (ligado por padrão). Ao fechar o traço, ele é puxado para o vinco mais perto, sem se afastar mais que essa distância; a prévia mostra o traço novo em verde e o seu apagado, com quanto dele caiu no sulco e o tempo. Sem sulco perto, fica o seu traço, com aviso. Mudar a distância com a prévia aberta procura de novo.
+
 ## [0.17.0] - 2026-12-21
 ### Adicionado
 - Propor partes (no painel Dividir cor, para modelo de uma cor só): acha os sulcos do modelo e pinta cada parte de uma cor para conferir, sem cortar nada. Contador com − e +, escolher partes clicando (na tela ou na lista), Juntar escolhidas, Subdividir e Travar. "Cortar nas partes" usa o motor do Dividir cor (pinos, mesas e exportação), com todas as partes como bloco inteiro, e as peças voltam ao filamento da peça original. O tempo da análise aparece no painel.

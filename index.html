@@ -201,6 +201,8 @@
         <div class="panel-body">
           <p class="hint">Trace uma linha sobre a peça, em volta da parte que quer separar (um chifre, uma alça), até
             voltar ao começo. O corte atravessa a parede inteira, também em peça oca, e a tampa segue a curva do traço.</p>
+          <label class="inline check" title="Ao fechar o traço, ele é puxado para o sulco (vinco) mais perto, sem se afastar mais que essa distância. Onde não há sulco, fica onde você traçou. A prévia mostra o traço novo em verde e o seu apagado."><input type="checkbox" id="contour-snap" checked> Seguir o sulco, até
+            <input type="number" id="contour-snap-tol" class="num-short" value="4" min="0.5" max="30" step="0.5"> mm</label>
           <label class="inline" title="Seguindo a curva: a base sai limpa, do jeito que foi modelada. Plana: apoia na mesa ao imprimir, mas o plano apara a base onde ela é curva (a prévia mostra quanto, antes de cortar).">Tampa
             <select id="contour-cap"><option value="curve">Seguindo a curva</option><option value="flat">Plana (apoiar na mesa)</option></select></label>
           <label class="inline" title="Escolhido aqui, só para o corte por contorno (o Dividir cor tem a escolha dele).">Encaixe
@@ -232,7 +234,7 @@
           <p class="hint" id="contour-joint-hint"></p>
           <p class="hint warn" id="contour-joint-warn" hidden></p>
           <button id="btn-contour" class="primary">Traçar contorno</button>
-          <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar. Com tampa plana ou encaixe, aparece uma prévia antes de cortar. Esc cancela.</p>
+          <p class="hint" id="contour-how"><b>Girar sem perder o traço:</b> arraste fora da peça, use o botão direito ou segure Espaço. Solte e continue de onde parou; perto do começo o ponto inicial acende em amarelo: solte ali para fechar. Com tampa plana, encaixe ou Seguir o sulco, aparece uma prévia antes de cortar. Esc cancela.</p>
         </div>
       </section>
       <section class="panel tool" id="stamp-panel" data-panel="stamp" data-label="Texto" hidden>

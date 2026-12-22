@@ -2167,6 +2167,64 @@ test('propor partes: modelo simétrico com dois chifres dá três partes; juntar
   assert(plain.parts.length === 1, `esfera lisa: ${plain.parts.length} partes`);
 });
 
+// --- Seguir o sulco no contorno ---------------------------------------------------------
+
+/** Volta em torno do chifre (cilindro r=10 em x=cx), `up` mm acima da junção com a esfera de raio 40. */
+function hornRing(cx, up, n = 120) {
+  const trace = [], normals = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    const x = cx + 10 * Math.cos(t), y = 10 * Math.sin(t);
+    trace.push([x, y, Math.sqrt(1600 - x * x - y * y) + up + Math.sin(3 * t) * up * 0.3]);
+    normals.push([Math.cos(t), Math.sin(t), 0]);
+  }
+  return { trace, normals };
+}
+/** Distância de um ponto à junção chifre-esfera (cilindro r=10 em x=cx com a esfera r=40). */
+const toJunction = (p, cx) => Math.max(Math.abs(Math.hypot(p[0] - cx, p[1]) - 10), Math.abs(Math.hypot(...p) - 40));
+
+test('seguir sulco: traço 3 mm acima da junção do chifre cai no sulco, e o corte sai fechado', async () => {
+  const part = await sphereWithHorns([18]);
+  const { trace, normals } = hornRing(18, 3);
+  const r = await run('snapTrace', { part, trace, normals, tol: 5 });
+  assert(!r.failed && r.points.length > 20, 'não achou caminho');
+  assert(r.groove > 0.8, `só ${Math.round(r.groove * 100)}% no sulco`);
+  const far = r.points.filter((p) => toJunction(p, 18) > 0.8).length;
+  assert(far < r.points.length * 0.05, `${far} de ${r.points.length} pontos fora da junção`);
+  assert(r.maxDev <= 5 + 3, `afastou ${r.maxDev} mm (tolerância 5)`);
+  // Mesma volta com tolerância pequena: o sulco está longe demais, não pode pular para ele
+  const near = await run('snapTrace', { part, trace, normals, tol: 1 });
+  assert(near.failed || near.groove < 0.25, `tolerância de 1 mm achou ${Math.round(near.groove * 100)}% no sulco`);
+  // O corte pelo traço novo: duas peças fechadas, e o recorte é o chifre inteiro (do sulco para cima)
+  const out = await run('contourCut', { part, trace: r.points, normals: r.normals, conn: { kind: 'none' }, cap: 'curve' });
+  const pieces = out.parts.filter((x) => !x.pin);
+  assert(pieces.length === 2, `esperava 2 peças, veio ${pieces.length}`);
+  for (const x of pieces) {
+    const rep = meshReport(x.positions, x.indices);
+    assert(!rep.openEdges && !rep.nonManifoldEdges && rep.pieces === 1, `${x.suffix}: malha aberta ou solta`);
+  }
+  // Volume do chifre acima da junção (integral numérica sobre o disco do cilindro)
+  let horn = 0;
+  const h = 0.25;
+  for (let x = 8; x <= 28; x += h) for (let y = -10; y <= 10; y += h) {
+    if (Math.hypot(x - 18, y) <= 10) horn += (75 - Math.sqrt(Math.max(0, 1600 - x * x - y * y))) * h * h;
+  }
+  const cut = await vol(pieces.find((x) => x.suffix === 'recorte'));
+  assert(Math.abs(cut - horn) < horn * 0.04, `recorte ${cut.toFixed(0)} mm³, chifre ${horn.toFixed(0)} mm³`);
+});
+
+test('seguir sulco: esfera lisa não tem sulco (o traço fica como foi feito)', async () => {
+  const part = { ...uvSphere(40, 48, 96), paint: null };
+  const trace = [], normals = [];
+  for (let i = 0; i < 100; i++) {
+    const t = (i / 100) * Math.PI * 2;
+    trace.push([30 * Math.cos(t), 30 * Math.sin(t), Math.sqrt(700)]);
+    normals.push([30 * Math.cos(t) / 40, 30 * Math.sin(t) / 40, Math.sqrt(700) / 40]);
+  }
+  const r = await run('snapTrace', { part, trace, normals, tol: 4 });
+  assert(r.failed || r.groove < 0.25, `esfera lisa: ${Math.round(r.groove * 100)}% no sulco`);
+});
+
 const out = document.getElementById('out');
 const results = [];
 const only = new URLSearchParams(location.search).get('so');
