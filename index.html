@@ -181,6 +181,7 @@
       <section class="panel tool" data-panel="cut" data-label="Cortar" hidden>
         <h2>Corte manual</h2>
         <div class="panel-body">
+          <div class="joint-slot" data-slot="cut"></div>
           <div class="seg" id="cut-axis">
             <button data-axis="0">X</button><button data-axis="1">Y</button><button data-axis="2" class="active">Z</button>
           </div>
@@ -192,6 +193,7 @@
           <label class="check" title="Depois de cortar, as partes se afastam um pouco e voltam, para mostrar onde a peça foi dividida"><input type="checkbox" id="cut-anim" checked> Animar o corte</label>
           <p class="hint">Na tela, arraste a seta laranja para mover o plano e as bolinhas azul (A) e verde (B) para inclinar.</p>
           <div class="conn-slot" data-slot="cut"></div>
+          <button id="btn-cut-pins" title="Mostra os pinos na face do corte antes de cortar: dá para arrastar, mudar as medidas de cada um, pôr e tirar">Ver e editar os encaixes</button>
           <button id="btn-cut" class="primary">Cortar peça selecionada</button>
           <p id="cut-warn" class="hint warn" hidden></p>
           <p class="sub-title">Corte por curva</p>
@@ -209,7 +211,48 @@
       <section class="panel tool" data-panel="contour" data-label="Contorno" hidden>
         <h2>Corte por contorno</h2>
         <div class="panel-body">
-          <p class="hint">Trace uma linha sobre a peça, em volta da parte que quer separar (um chifre, uma alça), até
+          <div class="joint-slot" data-slot="contour">
+          <div class="joint-editor" id="joint-editor" hidden>
+            <label class="inline check" title="Afasta as duas peças na tela, para ver a face do corte e os pinos. Nada é cortado."><input type="checkbox" id="je-apart"> Ver as peças separadas</label>
+            <div id="je-edit">
+              <p class="sub-title">Encaixes deste corte</p>
+              <div class="je-list" id="je-list"></div>
+              <p class="hint" id="je-empty">Nenhum pino: as faces saem lisas.</p>
+              <div class="row2">
+                <button id="je-add" class="ghost" title="Clique aqui e depois na face amarela do corte">+ Pôr pino</button>
+                <button id="je-undo" class="ghost" title="Desfaz a última mudança nos encaixes (Ctrl+Z)">Desfazer</button>
+              </div>
+              <p class="hint" id="je-pick">Clique num pino, na lista ou na peça, para mudar só ele.</p>
+              <div id="je-one" hidden>
+                <p class="je-title" id="je-title"></p>
+                <p class="hint warn" id="je-warn" role="status" hidden></p>
+                <p class="hint" id="je-ok" hidden></p>
+                <button id="je-fit" title="Encurta o pino para caber onde está, deixando 1 mm de parede">Encurtar para caber aqui</button>
+                <div class="row3">
+                  <label>Tipo <select id="je-kind"><option value="dowel">Solto</option><option value="plug">Preso</option><option value="snap">Pressão</option></select></label>
+                  <label>Formato <select id="je-shape"><option value="cyl">● Redondo</option><option value="sq">■ Quadrado</option><option value="hex">⬢ Hexágono</option><option value="tri">▲ Triângulo</option><option value="d">◗ Formato D</option></select></label>
+                  <label>Estilo <select id="je-style"><option value="prism">Reto</option><option value="frustum">Cônico</option><option value="chamfer">Chanfrado</option></select></label>
+                </div>
+                <div class="je-grid">
+                  <label title="Diâmetro, ou largura entre faces (a roda do mouse sobre o pino também muda)">Largura (mm) <input type="number" id="je-size" min="1" max="50" step="0.5"></label>
+                  <label id="je-len2-row" title="Maior que a largura, o quadrado vira retângulo">Comprimento (mm) <input type="number" id="je-len2" min="1" max="80" step="0.5"></label>
+                  <label id="je-up-row"><span id="je-up-name"></span> (mm) <input type="number" id="je-up" min="1" max="60" step="0.5"></label>
+                  <label id="je-down-row"><span id="je-down-name"></span> (mm) <input type="number" id="je-down" min="1" max="60" step="0.5"></label>
+                  <label title="Vão em cada lado, entre o pino e o furo">Folga (mm) <input type="number" id="je-tol" min="0" max="1" step="0.05"></label>
+                  <label id="je-angle-row" title="Ou arraste a bolinha do anel na tela (Shift: de 15 em 15)">Giro (graus) <input type="number" id="je-angle" min="-180" max="180" step="5"></label>
+                </div>
+                <p class="hint" id="je-male"></p>
+                <button id="je-flip" title="Troca a peça em que o pino nasce pela peça do furo">Inverter macho e fêmea</button>
+                <div class="row2">
+                  <button id="je-all" class="ghost" title="Copia tipo, formato e medidas deste pino para os outros. O lugar de cada um não muda">Usar em todos</button>
+                  <button id="je-remove" class="ghost">Tirar este pino</button>
+                </div>
+              </div>
+              <p class="hint">Cada mudança vale só para o pino escolhido. Arraste o pino na face amarela; botão direito tira. Amarelo: cabe. Laranja: parede fina. Vermelho: fura a peça ou sai da face.</p>
+            </div>
+          </div>
+          </div>
+          <p class="hint" id="contour-intro">Trace uma linha sobre a peça, em volta da parte que quer separar (um chifre, uma alça), até
             voltar ao começo. O corte atravessa a parede inteira, também em peça oca, e a tampa segue a curva do traço.</p>
           <label class="inline check" title="Ao fechar o traço, ele é puxado para o sulco (vinco) mais perto, sem se afastar mais que essa distância. Onde não há sulco, fica onde você traçou. A prévia mostra o traço novo em verde e o seu apagado."><input type="checkbox" id="contour-snap" checked> Seguir o sulco, até
             <input type="number" id="contour-snap-tol" class="num-short" value="4" min="0.5" max="30" step="0.5"> mm</label>
@@ -223,6 +266,7 @@
               <option value="sq">■ Quadrado (não gira)</option>
               <option value="hex">⬢ Hexágono (não gira)</option>
               <option value="tri">▲ Triângulo (não gira)</option>
+              <option value="d">◗ Formato D (não gira)</option>
             </select></label>
           <label class="inline" id="contour-style-row">Estilo
             <select id="contour-pin-style">
@@ -367,10 +411,6 @@
                   <option value="0.3">Folgado (0,30 mm): entra fácil, para colar</option>
                 </select>
               </label>
-              <div class="row2 conn-pick-row">
-                <button id="conn-pick" class="ghost" title="Clique na face do corte para pôr; arraste para mover; botão direito tira; roda muda o tamanho">Pôr com o mouse</button>
-                <button id="conn-clear" class="ghost">Tirar todos</button>
-              </div>
               <p class="hint" id="conn-hint"></p>
             </div>
           </div>

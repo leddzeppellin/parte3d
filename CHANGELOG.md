@@ -4,6 +4,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.20.0] - 2026-12-27
+### Adicionado
+- Encaixes editados um a um antes de cortar, no corte por contorno e no corte por plano ("Ver e editar os encaixes"): arraste o pino na face do corte, gire, mude tipo, formato, largura, comprimento, quanto entra em cada peça e folga só daquele pino, inverta macho e fêmea, ponha e tire pinos. "Usar em todos" copia as medidas.
+- Aviso enquanto arrasta: laranja com parede fina, vermelho se fura a parede, passa da face do corte ou encosta em outro pino, com quanto cabe ali e o botão "Encurtar para caber aqui".
+- "Ver as peças separadas": afasta as duas partes na tela para ver a face e os pinos, sem cortar nada.
+- Formato D e pino retangular. Tempo da prévia e do corte na barra de status.
+### Mudado
+- No corte por plano, "Ver e editar os encaixes" substitui "Pôr com o mouse". Com a prévia aberta, Ctrl+Z e Delete mexem só nos pinos.
+### Corrigido
+- Peça com a borda do corte cheia de vértices ganhava pinos demais no automático (8 em vez de 1 no chifre do elmo).
+
 ## [0.19.0] - 2026-12-27
 ### Adicionado
 - Deitar na melhor face mostra o critério: área que encosta na mesa, altura final e área que pede suporte. Com uma peça selecionada, o painel Tamanho lista as outras faces para trocar com um clique. Peça côncava ou com ponta (pouco contato com a mesa) ganha aviso de pouco apoio. "Deitar na face clicada" também mostra essas medidas.

@@ -398,7 +398,20 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .shape-seg button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 16px; padding: 4px 0; }
 .shape-seg button span { font-size: 10px; }
 .conn-editor button:disabled { opacity: 0.4; cursor: not-allowed; }
-#conn-pick.on { border-color: var(--accent); color: var(--accent); }
+
+/* Encaixes editados um a um na prévia do corte */
+.joint-editor, #je-edit, #je-one { display: flex; flex-direction: column; gap: 8px; }
+.joint-editor [hidden], .joint-editor[hidden] { display: none !important; }
+.joint-editor { border: 1px solid var(--accent); border-radius: 8px; padding: 8px; }
+.je-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.je-chip { padding: 4px 8px; font-size: 12px; }
+.je-chip.warn { border-color: #ff7a1a; }
+.je-chip.bad { border-color: var(--danger); }
+.je-chip.on { background: var(--accent); color: var(--pantanal); font-weight: 700; }
+.je-title { margin: 0; font-weight: 700; }
+.je-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: end; }
+.je-grid input, .joint-editor .row3 select { width: 100%; min-width: 0; }
+#je-add.on { border-color: var(--accent); color: var(--accent); }
 
 /* Propor partes */
 .propose-count { display: flex; align-items: center; gap: 8px; margin: 6px 0; }

@@ -865,82 +865,196 @@ export class Viewer {
     return ray.intersectPlane(plane, out) ? { hit: [out.x, out.y, out.z] } : null;
   }
 
-  // --- Seção do corte e pinos escolhidos com o mouse -----------------------------
+  // --- Encaixes do corte, editados na prévia ----------------------------------------
 
-  /** Mostra a seção do corte por cima de tudo ({positions, indices}); null apaga. */
-  setSection(mesh) {
-    if (this.sectionMesh) {
-      this.scene.remove(this.sectionMesh);
-      this.sectionMesh.geometry.dispose();
-      this.sectionMesh.material.dispose();
-      this.sectionMesh = null;
+  /**
+   * Abre a edição dos encaixes sobre a peça: `face` = triângulos da face do corte (Float32Array, sistema da peça),
+   * `up` / `down` = as duas peças já separadas (para a vista separada), `normal` = para onde `up` se afasta,
+   * `color` = cor das peças. null fecha. `face` pode faltar (só a vista separada).
+   */
+  setJoints(j) {
+    if (this.joint) {
+      this.joint.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      this.joint.group.parent?.remove(this.joint.group);
+      if (this.joint.entry.base) this.jointHide(false);
+      this.joint = null;
+      this.renderer.domElement.style.cursor = this.paintHandler ? 'crosshair' : '';
     }
-    if (!mesh?.indices?.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-    this.sectionMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
-      color: 0xffd34d, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide,
-    }));
-    this.sectionMesh.renderOrder = 8;
-    this.scene.add(this.sectionMesh);
+    const entry = j ? this.cache.get(j.partId) : null;
+    if (!entry) return;
+    const group = new THREE.Group();
+    const n = new THREE.Vector3(...j.normal).normalize();
+    const solid = (m) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+      g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      const flat = g.toNonIndexed();
+      flat.computeVertexNormals();
+      g.dispose();
+      const mesh = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: j.color || '#cccccc', roughness: 0.6, metalness: 0.05 }));
+      mesh.visible = false;
+      group.add(mesh);
+      return mesh;
+    };
+    const up = solid(j.up), down = solid(j.down);
+    let face = null;
+    if (j.face?.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(j.face, 3));
+      face = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.4, depthTest: false, side: THREE.DoubleSide }));
+      face.renderOrder = 8;
+      group.add(face);
+    }
+    const pins = new THREE.Group();
+    const gizmo = new THREE.Group();
+    group.add(pins, gizmo);
+    entry.group.add(group);
+    this.joint = { entry, group, up, down, face, pins, gizmo, n, dist: 0, list: [] };
   }
 
-  /** Discos dos pinos escolhidos: [{ p: [x,y,z], d (mm), normal }]. */
-  setPinMarkers(list) {
-    if (!this.markerGroup) {
-      this.markerGroup = new THREE.Group();
-      this.scene.add(this.markerGroup);
-    }
-    for (const c of [...this.markerGroup.children]) { c.geometry.dispose(); c.material.dispose(); this.markerGroup.remove(c); }
-    const SEGS = { cyl: 40, sq: 4, hex: 6, tri: 3 };
-    (list || []).forEach((m, i) => {
-      // O formato de verdade (círculo, quadrado, hexágono, triângulo), na mesma posição de giro que o worker usa:
-      // base (u, v) do plano como em basis() e o primeiro canto em u
-      const segs = SEGS[m.shape] || 40;
-      const n = new THREE.Vector3(...m.normal).normalize();
-      const helper = Math.abs(n.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
-      const u = helper.clone().cross(n).normalize(), v = n.clone().cross(u);
-      const R = m.d / 2 / Math.cos(Math.PI / segs);
-      const pos = [];
-      for (let k = 0; k < segs; k++) {
-        const a0 = (k / segs) * 2 * Math.PI, a1 = ((k + 1) / segs) * 2 * Math.PI;
-        const p0 = u.clone().multiplyScalar(R * Math.cos(a0)).addScaledVector(v, R * Math.sin(a0));
-        const p1 = u.clone().multiplyScalar(R * Math.cos(a1)).addScaledVector(v, R * Math.sin(a1));
-        pos.push(0, 0, 0, ...p0.toArray(), ...p1.toArray());
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-      const disc = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe0402a, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
-      disc.position.set(...m.p);
-      disc.userData.normal = n.toArray();
-      disc.renderOrder = 9;
-      disc.userData.marker = i;
-      this.markerGroup.add(disc);
-    });
+  /** Esconde a peça inteira (na vista separada aparecem as duas partes no lugar dela). */
+  jointHide(on) {
+    const { base, overlay } = this.joint.entry;
+    base.visible = !on;
+    if (overlay) overlay.visible = !on && !this.joint.entry.faceColors;
+  }
+
+  /** Vista separada: afasta a peça de cima `dist` mm da face (0 = montada, como a peça inteira). */
+  setJointApart(dist) {
+    const J = this.joint;
+    if (!J) return;
+    J.dist = dist;
+    J.up.visible = J.down.visible = dist > 0;
+    J.up.position.copy(J.n).multiplyScalar(dist);
+    this.jointHide(dist > 0);
+    if (this.traceGroup) this.traceGroup.visible = !dist;
+    this.setJointPins(J.list);
   }
 
   /**
-   * Cliques na seção: `onClick({ point } | { marker })`; roda do mouse sobre um pino:
-   * `onWheel(índice, +1 | -1)` (no lugar do zoom). null desliga.
+   * Desenha os pinos: [{ mesh (no sistema do pino, z = normal da face), p, fr: { u, v, n }, angle (graus), level:
+   * 'ok' | 'warn' | 'bad', selected, lift (acompanha a peça de cima na vista separada), size, turn (mostra o anel) }].
    */
-  onSectionPick(onClick, onWheel) {
-    this.sectionClick = onClick;
-    this.markerWheel = onWheel;
+  setJointPins(list) {
+    const J = this.joint;
+    if (!J) return;
+    J.list = list;
+    while (J.pins.children.length > list.length) {
+      const m = J.pins.children[J.pins.children.length - 1];
+      m.geometry.dispose(); m.material.dispose(); J.pins.remove(m);
+    }
+    const place = (o, q) => {
+      const a = ((q.angle || 0) * Math.PI) / 180;
+      const [u, v, n] = [q.fr.u, q.fr.v, q.fr.n].map((x) => new THREE.Vector3(...x));
+      const u2 = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
+      const v2 = v.clone().multiplyScalar(Math.cos(a)).addScaledVector(u, -Math.sin(a));
+      o.matrixAutoUpdate = false;
+      const at = new THREE.Vector3(...q.p);
+      if (q.lift && J.dist) at.addScaledVector(J.n, J.dist);
+      o.matrix.makeBasis(u2, v2, n).setPosition(at);
+      o.matrixWorldNeedsUpdate = true;
+    };
+    list.forEach((q, i) => {
+      let m = J.pins.children[i];
+      if (!m) {
+        m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ transparent: true, depthTest: false, roughness: 0.55 }));
+        m.renderOrder = 19;
+        J.pins.add(m);
+      }
+      if (m.userData.src !== q.mesh) {
+        m.geometry.dispose();
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(q.mesh.positions, 3));
+        g.setIndex(new THREE.BufferAttribute(q.mesh.indices, 1));
+        const flat = g.toNonIndexed();
+        flat.computeVertexNormals();
+        g.dispose();
+        m.geometry = flat;
+        m.userData.src = q.mesh;
+      }
+      m.userData.pin = i;
+      m.material.color.set({ ok: 0xffd23f, warn: 0xff7a1a, bad: 0xff3b3b }[q.level] || 0xffd23f);
+      m.material.emissive.set(q.selected ? 0x1f5f58 : 0x000000);
+      m.material.opacity = q.selected ? 0.95 : 0.6;
+      place(m, q);
+    });
+    // Alça do escolhido: cruz (arrastar na face) e anel com bolinha (girar)
+    for (const c of [...J.gizmo.children]) { c.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); J.gizmo.remove(c); }
+    const k = list.findIndex((q) => q.selected);
+    if (k < 0) return;
+    const q = list[k], R = q.size * 0.75 + 3, w = Math.max(0.15, R * 0.03);
+    const mat = (color) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 });
+    const g = new THREE.Group();
+    const add = (geo, color, x, y, rz = 0) => { const m = new THREE.Mesh(geo, mat(color)); m.position.set(x, y, 0); m.rotation.z = rz; g.add(m); return m; };
+    for (let s = 0; s < 4; s++) {
+      const a = (s * Math.PI) / 2;
+      add(new THREE.ConeGeometry(R * 0.11, R * 0.24, 12), 0xffffff, Math.cos(a) * R * 1.0, Math.sin(a) * R * 1.0, a - Math.PI / 2);
+    }
+    add(new THREE.CircleGeometry(R * 1.1, 32), 0xffffff, 0, 0).userData.move = k;
+    g.children[g.children.length - 1].material.opacity = 0.08;
+    g.children[g.children.length - 1].material.side = THREE.DoubleSide;
+    if (q.turn) {
+      add(new THREE.TorusGeometry(R * 1.45, w, 8, 72), 0x2ec4b6, 0, 0);
+      add(new THREE.SphereGeometry(R * 0.16, 16, 12), 0x2ec4b6, R * 1.45, 0);
+      const pick = add(new THREE.SphereGeometry(R * 0.32, 8, 6), 0x2ec4b6, R * 1.45, 0);
+      pick.material.visible = false;
+      pick.userData.turn = k;
+    }
+    g.traverse((o) => { o.renderOrder = 22; });
+    place(g, q);
+    J.gizmo.add(g);
   }
 
-  /** Ponto do mouse no plano do conector `i` (para arrastá-lo). */
-  markerPoint(e, i) {
-    const m = this.markerGroup?.children[i];
-    return m ? this.rayPlane(e, m.userData.normal, m.position.toArray()) : null;
-  }
+  /**
+   * Eventos da edição: `fn(tipo, dados)` com 'select' { i }, 'drag' { i, p, n } (vários), 'turn' { i, angle }, 'drop'
+   * { i }, 'add' { p, n }, 'remove' { i }, 'wheel' { i, sign }, 'none' (clique fora). `adding` = clique na face põe pino.
+   */
+  onJoint(fn) { this.jointFn = fn; }
+  setJointAdding(on) { if (this.joint) { this.joint.adding = on; this.renderer.domElement.style.cursor = on ? 'copy' : ''; } }
 
-  sectionHit(e) {
+  /** O que está debaixo do mouse: { turn } (bolinha do anel), { pin } ou { face, p, n }. */
+  jointHit(e) {
+    const J = this.joint;
+    if (!J) return null;
     const ray = this.rayFrom(e);
-    const m = this.markerGroup?.children.length ? ray.intersectObjects(this.markerGroup.children, false)[0] : null;
-    if (m) return { marker: m.object.userData.marker };
-    const s = this.sectionMesh ? ray.intersectObject(this.sectionMesh, false)[0] : null;
-    return s ? { point: [s.point.x, s.point.y, s.point.z] } : null;
+    const giz = [];
+    J.gizmo.traverse((o) => { if (o.userData.turn != null || o.userData.move != null) giz.push(o); });
+    const gh = ray.intersectObjects(giz, false);
+    const turn = gh.find((h) => h.object.userData.turn != null);
+    if (turn) return { turn: turn.object.userData.turn };
+    const pin = ray.intersectObjects(J.pins.children, false)[0];
+    if (pin) return { pin: pin.object.userData.pin };
+    if (gh.length && !J.adding) return { pin: gh[0].object.userData.move };
+    const f = this.jointFaceAt(ray);
+    return f ? { face: true, ...f } : null;
+  }
+
+  /** Ponto da face do corte no raio (sistema da peça) e a normal ali, para o lado da peça de cima. */
+  jointFaceAt(ray) {
+    const J = this.joint;
+    if (!J.face) return null;
+    if (!J.face.geometry.boundsTree) J.face.geometry.computeBoundsTree();
+    const h = ray.intersectObject(J.face, false)[0];
+    if (!h) return null;
+    const p = J.entry.group.worldToLocal(h.point.clone());
+    const n = h.face.normal.clone();
+    if (n.dot(J.n) < 0) n.negate();
+    return { p: p.toArray(), n: n.toArray() };
+  }
+
+  /** Posição na tela da base do pino `i` (junto da face; na vista separada, ela fica na peça de baixo). */
+  jointScreen(i) { return this.screenOf(this.joint.entry.base.userData.partId, this.joint.list[i].p); }
+
+  /** Ângulo (graus) do mouse em volta do pino `i`, na face. */
+  jointAngle(e, i) {
+    const J = this.joint, q = J.list[i];
+    const c = new THREE.Vector3(...q.p);
+    if (q.lift && J.dist) c.addScaledVector(J.n, J.dist);
+    const w = J.entry.group.localToWorld(c);
+    const p = this.rayPlane(e, q.fr.n, w.toArray());
+    if (!p) return null;
+    const d = new THREE.Vector3(...p).sub(w);
+    return (Math.atan2(d.dot(new THREE.Vector3(...q.fr.v)), d.dot(new THREE.Vector3(...q.fr.u))) * 180) / Math.PI;
   }
 
   // --- Corte por curva -------------------------------------------------------------
@@ -1077,21 +1191,26 @@ export class Viewer {
     let moving = null; // peças sendo arrastadas na mesa
     let drawing = false; // curva sendo desenhada
     let rotating = null; // anel de giro sendo arrastado
-    let markerDrag = null; // conector escolhido sendo arrastado na seção
+    let jointDrag = null; // pino da prévia sendo arrastado ou girado
     let raf = 0;
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => {
       down = [e.clientX, e.clientY];
-      if (this.sectionClick && this.markerGroup?.children.length) {
-        const s = this.sectionHit(e);
-        if (s?.marker != null && e.button === 0) {
-          markerDrag = { i: s.marker, moved: false };
-          this.controls.enabled = false;
-          el.setPointerCapture(e.pointerId);
-          el.style.cursor = 'grabbing';
-          return;
-        }
-        if (s?.marker != null && e.button === 2) { markerDrag = { i: s.marker, right: true }; this.controls.enabled = false; return; }
+      if (this.joint) {
+        // Prévia do corte aberta: arrastar um pino move, a bolinha gira, botão direito tira; fora deles, gira a vista
+        const h = this.jointFn ? this.jointHit(e) : null;
+        const i = h?.turn ?? h?.pin;
+        if (i == null || (e.button !== 0 && (e.button !== 2 || h.turn != null))) return;
+        this.controls.enabled = false;
+        el.setPointerCapture(e.pointerId);
+        jointDrag = { i, turn: h.turn != null, right: e.button === 2, moved: false };
+        if (jointDrag.right) return;
+        el.style.cursor = 'grabbing';
+        // Guarda a distância entre o mouse e a base do pino, para ele não pular ao começar a arrastar
+        const s = this.jointScreen(i);
+        jointDrag.off = s ? [s[0] - e.clientX, s[1] - e.clientY] : [0, 0];
+        if (this.joint.list[i].lift && this.joint.dist) jointDrag.off = [0, 0];
+        return;
       }
       if (e.button !== 0) return;
       const ringAxis = this.rotateFn && !this.drawHandler && !this.paintHandler ? this.ringAt(e) : null;
@@ -1118,7 +1237,7 @@ export class Viewer {
           return;
         }
       }
-      if (this.partDragFn && !this.drawHandler && !this.paintHandler && !this.surfaceClick && !this.sectionClick) {
+      if (this.partDragFn && !this.drawHandler && !this.paintHandler && !this.surfaceClick) {
         const hit = this.hitAt(e);
         const ids = hit ? this.partDragFn('can', hit.partId) : null;
         if (ids?.length) {
@@ -1151,10 +1270,17 @@ export class Viewer {
       this.paintHandler('start', hit, e);
     });
     el.addEventListener('pointermove', (e) => {
-      if (markerDrag && !markerDrag.right) {
-        if (!markerDrag.moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 3) return;
-        const p = this.markerPoint(e, markerDrag.i);
-        if (p) { markerDrag.moved = true; markerDrag.last = p; this.sectionClick?.({ marker: markerDrag.i, point: p }); }
+      if (jointDrag) {
+        if (jointDrag.right || !this.joint) return;
+        if (!jointDrag.moved && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 3) return;
+        jointDrag.moved = true;
+        if (jointDrag.turn) {
+          const angle = this.jointAngle(e, jointDrag.i);
+          if (angle != null) this.jointFn('turn', { i: jointDrag.i, angle: e.shiftKey ? Math.round(angle / 15) * 15 : angle });
+          return;
+        }
+        const f = this.jointFaceAt(this.rayFrom({ clientX: e.clientX + jointDrag.off[0], clientY: e.clientY + jointDrag.off[1] }));
+        if (f) this.jointFn('drag', { i: jointDrag.i, ...f });
         return;
       }
       if (rotating) {
@@ -1195,7 +1321,10 @@ export class Viewer {
       if (raf || e.buttons) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
+        if (this.joint) {
+          const h = this.jointFn ? this.jointHit(e) : null;
+          el.style.cursor = h?.turn != null || h?.pin != null ? 'grab' : h?.face && this.joint.adding ? 'copy' : '';
+        } else if (this.paintHandler) this.showBrush(this.hitAt(e)?.world || null);
         else if (this.rotGroup.visible && !this.drawHandler && !this.surfaceClick) {
           const ax = this.ringAt(e);
           for (const ring of this.rotGroup.children) ring.children[0].material.opacity = ring.userData.axis === ax ? 1 : 0.7;
@@ -1205,14 +1334,25 @@ export class Viewer {
     });
     el.addEventListener('pointerleave', () => { if (!painting) this.showBrush(null); });
     el.addEventListener('pointerup', (e) => {
-      if (markerDrag) {
-        const m = markerDrag;
-        markerDrag = null;
+      if (jointDrag) {
+        const m = jointDrag;
+        jointDrag = null;
         this.controls.enabled = true;
         el.style.cursor = '';
         down = null;
-        if (m.right) this.sectionClick?.({ marker: m.i, remove: true });
-        else if (m.moved) this.sectionClick?.({ marker: m.i, point: m.last, done: true });
+        if (!this.joint) return;
+        if (m.right) this.jointFn('remove', { i: m.i });
+        else this.jointFn(m.moved ? 'drop' : 'select', { i: m.i });
+        return;
+      }
+      if (this.joint) {
+        // Clique sem arrastar: põe pino na face (com "Pôr pino" ligado) ou tira a escolha; a seleção de peças não muda
+        const click = down && e.button === 0 && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 4;
+        down = null;
+        if (!click || !this.jointFn) return;
+        const h = this.jointHit(e);
+        if (h?.face && this.joint.adding) this.jointFn('add', { p: h.p, n: h.n });
+        else this.jointFn('none', {});
         return;
       }
       if (rotating) {
@@ -1262,25 +1402,22 @@ export class Viewer {
       }
       if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
       if (this.paintHandler) return; // no modo pintura, clicar não muda a seleção
-      if (this.sectionClick && e.button === 0) {
-        const s = this.sectionHit(e);
-        if (s) { this.sectionClick(s); return; }
-      }
       const hit = this.hitAt(e);
       if (this.surfaceClick && e.button === 0 && hit) { this.surfaceClick(hit); return; }
       this.pickHandler?.(hit?.partId ?? null, e.ctrlKey || e.metaKey || e.shiftKey);
     });
-    // Botão direito sobre um conector tira (sem abrir o menu do navegador)
-    el.addEventListener('contextmenu', (e) => { if (this.sectionClick && this.sectionHit(e)?.marker != null) e.preventDefault(); });
+    // Na prévia, o botão direito tira o pino (sem abrir o menu do navegador)
+    el.addEventListener('contextmenu', (e) => { if (this.joint) e.preventDefault(); });
+    el.addEventListener('pointercancel', () => { if (jointDrag) { jointDrag = null; this.controls.enabled = true; } });
     el.addEventListener('dblclick', (e) => { if (this.drawHandler) this.drawHandler('end', e); });
-    // Roda sobre um pino escolhido muda a largura dele (em vez de aproximar a câmera)
+    // Roda sobre o pino escolhido muda a largura dele (em vez de aproximar a câmera)
     el.addEventListener('wheel', (e) => {
-      if (!this.markerWheel || !this.markerGroup?.children.length) return;
-      const s = this.sectionHit(e);
-      if (s?.marker == null) return;
+      if (!this.joint || !this.jointFn) return;
+      const i = this.jointHit(e)?.pin;
+      if (i == null || !this.joint.list[i]?.selected) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      this.markerWheel(s.marker, e.deltaY < 0 ? 1 : -1);
+      this.jointFn('wheel', { i, sign: e.deltaY < 0 ? 1 : -1 });
     }, { capture: true, passive: false });
   }
 }

@@ -5,6 +5,7 @@ import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, max
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, rotateGroup, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
+import { normPin, copyPinSettings, holeSides, fitPinDepth, pinLevel } from '../src/geo/pins.js';
 import { measureFace, rankFaces, weakSupport } from '../src/geo/layflat.js';
 import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/load.js';
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
@@ -1984,6 +1985,175 @@ test('contorno: pino preso e de pressão perpendiculares à tampa, sem peça sol
   }
 });
 
+test('encaixe individual: ficha normaliza, copia medidas sem mover e encurta para caber', () => {
+  const a = normPin({ p: [1, 2, 3], kind: 'dowel', shape: 'sq', style: 'frustum', size: 6, len2: 9, up: 5, down: 7, tol: 0.2, angle: 190 });
+  assert(a.style === 'prism' && a.len2 === 9 && a.angle === -170, 'cônico solto vira reto; giro dá a volta: ' + JSON.stringify(a));
+  assert(normPin({ ...a, kind: 'snap' }).shape === 'cyl' && normPin({ ...a, shape: 'hex' }).len2 === 0, 'pressão é redondo; só o quadrado estica');
+  assert(normPin({ ...a, size: 'x', up: 900 }).size === 5 && normPin({ ...a, up: 900 }).up === 60, 'limites');
+  const b = copyPinSettings(a, normPin({ p: [9, 9, 9] }));
+  assert(b.p[0] === 9 && b.size === 6 && b.shape === 'sq', 'copia só as medidas');
+  assert(holeSides(a).length === 2 && holeSides(normPin({ ...a, kind: 'plug', male: 'up' }))[0] === 'down', 'lado do furo');
+  const f = fitPinDepth(a, { up: 12, down: 2.4 });
+  assert(f.up === 5 && f.down === 2.4 && fitPinDepth(a, { up: 0, down: 5 }) === null, 'encurta só o lado que não cabe');
+  assert(pinLevel([]) === 'ok' && pinLevel([{ type: 'thin', side: 'up' }]) === 'warn' && pinLevel([{ type: 'near', other: 0 }]) === 'bad', 'gravidade');
+});
+
+test('encaixe individual no corte por plano: prévia, conferência e cada pino com as próprias medidas', async () => {
+  const conn = { enabled: true, kind: 'dowel', mode: 'separate', diameter: 5, length: 12, tolerance: 0.2, wall: 2, perArea: 0, labels: false, shape: 'cyl', style: 'prism' };
+  const box = cube(40);
+  const at = { part: box, normal: [0, 0, 1], offset: 20 };
+  const { edit } = await run('cutPlan', { ...at, conn });
+  assert(edit.pins.length === 1 && !edit.pins[0].issues.length && near(edit.pins[0].spec.up, 6), 'prévia: ' + JSON.stringify(edit.pins.map((p) => [p.spec, p.issues])));
+  assert(near(edit.normal[2], 1) && near(await vol(edit.up), 32000, 1) && near(await vol(edit.down), 32000, 1), 'as duas peças para a vista separada');
+  let fa = 0;
+  for (let i = 0; i < edit.face.length; i += 9) fa += area(edit.face.slice(i, i + 3), edit.face.slice(i + 3, i + 6), edit.face.slice(i + 6, i + 9));
+  assert(near(fa, 1600, 0.5), 'área da face: ' + fa);
+  const base = { ...edit.pins[0].spec };
+  const chk = (o, others = [], full = false) => run('pinCheck', { pin: { ...base, ...o }, others, full });
+  const kinds = async (...a) => (await chk(...a)).issues.map((i) => i.type).join();
+  assert(await kinds({ p: [20, 20, 20] }) === '', 'no meio cabe');
+  // Furo de raio 2,7: a 3,2 mm da borda sobra 0,5 mm de parede; a 2 mm passa da face e fura a parede
+  assert(await kinds({ p: [3.2, 20, 20] }) === 'thin,thin', 'parede fina: ' + await kinds({ p: [3.2, 20, 20] }));
+  assert(/face.*through/.test(await kinds({ p: [2, 20, 20] })), 'passa da face: ' + await kinds({ p: [2, 20, 20] }));
+  assert(await kinds({ p: [20, 20, 20], up: 25 }) === 'through', 'fundo demais fura em cima');
+  assert(await kinds({ p: [20, 20, 20] }, [{ ...base, p: [24, 20, 20] }]) === 'near' && await kinds({ p: [20, 20, 20] }, [{ ...base, p: [28, 20, 20] }]) === '', 'pinos encostados');
+  const full = await chk({ p: [20, 20, 20] }, [], true);
+  assert(Math.abs(full.room.up - 18.6) < 0.25, 'cabe até 18,6 mm (20 − folga − 1 de parede): ' + full.room.up);
+  // Solto quadrado girado, preso em D e de pressão invertido, no mesmo corte
+  const pins = [
+    { ...base, p: [10, 10, 20], shape: 'sq', size: 4, len2: 8, up: 5, down: 9, angle: 45 },
+    { ...base, p: [30, 10, 20], kind: 'plug', shape: 'd', size: 6, down: 7, male: 'up' },
+    { ...base, p: [20, 30, 20], kind: 'snap', size: 6, up: 8, male: 'down' },
+  ];
+  const r = await run('cut', { ...at, conn: { ...conn, pins } });
+  const loose = r.parts.filter((p) => p.pin), [A2, B2] = r.parts;
+  assert(r.pins === 3 && r.parts.length === 3 && loose.length === 1, 'peças: ' + r.parts.map((p) => p.suffix));
+  for (const m of r.parts) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, 'fechada: ' + m.suffix); }
+  assert(near(await vol(loose[0]), 4 * 8 * 14, 0.5), 'pino retangular de 4 × 8 × 14: ' + await vol(loose[0]));
+  assert(near(bbox(A2.positions).min[2], 13, 0.01) && near(bbox(B2.positions).max[2], 28, 0.01), `machos: A desce até ${bbox(A2.positions).min[2]}, B sobe até ${bbox(B2.positions).max[2]}`);
+  assert(await overlapOf(A2, B2) < 0.5, 'montado sem forçar: ' + await overlapOf(A2, B2));
+  // Furo quadrado girado 45° (4 × 8 de base na diagonal): fica com os lados retos em X e Y
+  const holes = 32000 - await vol(B2) + (await vol(A2) - 32000);
+  assert(holes > 0 && r.pinSites.length === 3, 'furos e registro dos pinos');
+  const none = await run('cut', { ...at, conn: { ...conn, enabled: false, pins: [] } });
+  assert(none.parts.length === 2 && near(await vol(none.parts[0]), 32000, 1), 'sem pinos: faces lisas');
+});
+
+test('contorno: borda cheia de vértices não vira um pino por migalha da face (era 8 no chifre do Loki)', async () => {
+  // Cilindro oval com 1500 pontos na borda e 0,02 mm de ruído: recuar essa borda deixa ilhas de área quase zero
+  const N = 1500, P = [], I = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const R = Array.from({ length: N }, () => 1 + 0.02 * (rnd() - 0.5) / 14);
+  for (const z of [0, 40]) for (let i = 0; i < N; i++) { const a = (i / N) * 2 * Math.PI; P.push(24 * R[i] * Math.cos(a), 14 * R[i] * Math.sin(a), z); }
+  P.push(0, 0, 0, 0, 0, 40);
+  for (let i = 0; i < N; i++) { const j = (i + 1) % N; I.push(i, j, N + j, i, N + j, N + i, 2 * N, j, i, 2 * N + 1, N + i, N + j); }
+  const part = { positions: new Float32Array(P), indices: new Uint32Array(I) };
+  const conn = { enabled: true, kind: 'dowel', mode: 'separate', diameter: 5, length: 12, tolerance: 0.15, wall: 1.2, perArea: 0, labels: false, shape: 'cyl', style: 'prism' };
+  const r = await run('cut', { part, normal: [0, 0, 1], offset: 20, conn });
+  assert(r.pins === 1, 'pinos: ' + r.pins);
+});
+
+test('encaixe individual no contorno: arrastar para a tampa curva, mudar um só e cortar como na prévia', async () => {
+  const h = await hornOnSphere(14, 16, 70);
+  const conn = { kind: 'pins', pinKind: 'dowel', shape: 'cyl', style: 'prism', count: 2, diameter: 4, length: 10, tolerance: 0.15 };
+  const args = { part: h.part, trace: h.trace, normals: h.normals, conn };
+  const pv = await run('contourCut', { ...args, preview: true });
+  const { edit } = pv.preview;
+  assert(edit.pins.length === 2 && edit.pins.every((q) => !q.issues.length), 'automáticos cabem: ' + JSON.stringify(edit.pins.map((q) => q.issues)));
+  const [a, b] = edit.pins.map((q) => q.spec);
+  // Fora da face (3 mm acima): a conferência leva o pino de volta para a tampa
+  const lifted = await run('pinCheck', { pin: { ...a, p: a.p.map((v, k) => v + edit.normal[k] * 3) }, others: [], full: true });
+  assert(Math.hypot(...lifted.p.map((v, k) => v - a.p[k])) < 0.05, 'volta para a tampa');
+  const a2 = { ...a, kind: 'plug', shape: 'hex', size: 5, up: 4, male: 'down' };
+  const r = await run('contourCut', { ...args, normal: pv.normal, pins: [a2, b] });
+  assert(r.pins === 2 && r.parts.filter((p) => p.pin).length === 1, 'um preso e um solto: ' + r.parts.map((p) => p.suffix));
+  for (const m of r.parts) { const v = await run('validate', { mesh: m }); assert(v.volume > 0 && !v.repair, 'fechada'); }
+  const ps = bbox(r.parts.find((p) => p.pin).positions).size;
+  assert(near(ps[2], b.up + b.down, 0.02) && near(ps[0], 4, 0.05), 'o outro pino não mudou: ' + ps);
+  assert(await overlapOf(r.parts[0], r.parts[1]) < 0.5, 'montado sem forçar');
+  // Sem mexer: igual ao corte automático de sempre
+  const pv2 = await run('contourCut', { ...args, preview: true });
+  const same = await run('contourCut', { ...args, normal: pv2.normal, pins: pv2.preview.edit.pins.map((q) => q.spec) });
+  const auto = await run('contourCut', { ...args, normal: pv2.normal });
+  for (let k = 0; k < 2; k++) assert(near(await vol(same.parts[k]), await vol(auto.parts[k]), 0.5), 'fichas = automático');
+});
+
+test('app: editar os encaixes na prévia do corte (arrastar, mudar um só, inverter, desfazer, tirar e cortar)', async () => {
+  localStorage.removeItem('parte3d.jointApart');
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=encaixe';
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, what = '', ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado ' + what); await new Promise((r) => setTimeout(r, 30)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'), 'abrir');
+    const $ = (id) => win.document.getElementById(id);
+    const { state: S, viewer: V, joints: J } = win.__parte3d;
+    const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new win.Event('change', { bubbles: true })); };
+    const c = cube(60);
+    const dt = new win.DataTransfer();
+    dt.items.add(new win.File([toSTL(c)], 'cubo.stl'));
+    $('file-input').files = dt.files;
+    $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+    await wait(() => S.parts.length === 1 && $('busy').hidden, 'importar');
+    if (!S.selected.size) win.document.querySelector('#part-list li').click();
+    win.document.querySelector('#tool-grid [data-tool="cut"], #tool-grid button[data-panel="cut"]')?.click();
+    win.document.querySelector('#conn-kind [data-kind="dowel"]').click();
+    $('btn-cut-pins').click();
+    await wait(() => J.active && $('busy').hidden, 'prévia');
+    assert(S.parts.length === 1 && !$('joint-editor').hidden && J.items.length === 2, 'prévia não corta e mostra os pinos: ' + J.items.length);
+    const settle = async () => { await new Promise((r) => setTimeout(r, 30)); await J.settle(); };
+    // Só o pino escolhido muda
+    set('je-size', 8);
+    await settle();
+    assert(J.items[0].spec.size === 8 && J.items[1].spec.size === 5, 'mudou só um: ' + J.items.map((q) => q.spec.size));
+    // Arrastar com o mouse de verdade, da base do pino para o lado
+    const el = V.renderer.domElement;
+    const ev = (type, x, y, o = {}) => el.dispatchEvent(new win.PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true, ...o }));
+    el.setPointerCapture = () => {};
+    const p0 = [...J.items[1].spec.p], other = [...J.items[0].spec.p];
+    const s0 = V.jointScreen(1);
+    const to = [p0[0], p0[1] + (p0[1] > S.parts[0].positions[1] + 30 ? -6 : 6), p0[2]];
+    const s1 = V.screenOf(S.parts[0].id, to);
+    ev('pointerdown', ...s0); ev('pointermove', (s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2); ev('pointermove', ...s1); ev('pointerup', ...s1);
+    await settle();
+    assert(Math.hypot(...J.items[1].spec.p.map((v, k) => v - to[k])) < 0.3, `arrastou até ${J.items[1].spec.p.map((v) => v.toFixed(2))}, esperado ${to}`);
+    assert(J.items[0].spec.p.every((v, k) => near(v, other[k], 1e-4)) && J.selected === 1, 'o outro ficou no lugar');
+    // Fundo demais: avisa em palavras, e "Encurtar" resolve
+    set('je-up', 45);
+    await settle();
+    assert(!$('je-warn').hidden && /Fura a parede \(na peça A\)/.test($('je-warn').textContent) && !$('je-fit').hidden, 'aviso: ' + $('je-warn').textContent);
+    $('je-fit').click();
+    await settle();
+    assert($('je-warn').hidden && J.items[1].spec.up < 30 && J.items[1].spec.up > 25, 'encurtou para ' + J.items[1].spec.up);
+    $('je-undo').click(); $('je-undo').click();
+    await settle();
+    assert(near(J.items[1].spec.up, 6), 'desfazer volta o fundo: ' + J.items[1].spec.up);
+    // Preso, invertido; vista separada; tirar o outro
+    set('je-kind', 'plug');
+    $('je-flip').click();
+    await settle();
+    assert(J.items[1].spec.male === 'down' && /nasce na peça B/.test($('je-male').textContent), 'invertido: ' + $('je-male').textContent);
+    $('je-apart').click();
+    assert(V.joint.up.visible && V.joint.up.position.length() > 10, 'peças separadas na tela');
+    win.document.querySelectorAll('#je-list button')[0].click();
+    $('je-remove').click();
+    await settle();
+    assert(J.items.length === 1 && S.parts.length === 1, 'tirou um, sem cortar nada');
+    $('mode-ok').click();
+    await wait(() => S.parts.length === 2 && $('busy').hidden, 'cortar');
+    assert(!J.active && $('joint-editor').hidden && /1 conector \(1 preso\)/.test($('status').textContent), 'status: ' + $('status').textContent);
+    const tops = S.parts.map((p) => bbox(p.positions).size[2]).sort((x, y) => x - y);
+    assert(near(tops[0], 30, 0.1) && near(tops[1], 36, 0.1), 'o macho saiu na peça B: ' + tops);
+  } finally {
+    frame.remove();
+    localStorage.removeItem('parte3d.jointApart');
+    localStorage.removeItem('parte3d.conn');
+  }
+});
+
 test('girar em conjunto: duas peças empilhadas giram juntas em torno do centro e o conjunto desce até a mesa', async () => {
   // Cubo de 10 na mesa e outro de 10 em cima dele (z 10 a 20)
   const a = cube(10), b = cube(10);
@@ -2127,7 +2297,7 @@ test('app: corte por contorno traçado na tela, girando a vista no meio; Esc can
     if (!$('mode-bar').hidden && !$('mode-ok').disabled && $('mode-text').textContent !== 'Prévia do corte') $('mode-ok').click();
     // Com pinos, fechar abre a prévia (pinos em amarelo); "Cortar" confirma
     await wait(() => $('busy').hidden && ($('mode-text').textContent === 'Prévia do corte' || $('mode-ok').disabled), 60000);
-    assert($('mode-text').textContent === 'Prévia do corte' && V.previewGroup && /Prévia:.*pino/.test($('status').textContent), 'prévia: ' + diag());
+    assert($('mode-text').textContent === 'Prévia do corte' && V.joint && win.__parte3d.joints.items.length === 1 && /Prévia em .*pino/.test($('status').textContent), 'prévia: ' + diag());
     assert($('mode-undo').textContent === 'Voltar ao traço' && $('mode-ok').textContent === 'Cortar', 'botões da prévia');
     $('mode-ok').click();
     await wait(() => (S.parts.length === 3 && $('busy').hidden) || (!$('mode-bar').hidden && $('mode-ok').disabled), 60000);

@@ -10,11 +10,31 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.19.0)
+## Estado atual (v0.20.0)
 
-**Funciona e está testado** (110 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (115 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Encaixe individual por pino (v0.20.0, item 4 da ordem combinada).** Vale no Contorno (a prévia já abre com o editor)
+  e no corte por plano (botão "Ver e editar os encaixes", no lugar do antigo "Pôr com o mouse").
+  - `src/geo/pins.js` (sem dependências, página e worker): a ficha do pino `{ p, kind, shape, style, size, len2, up, down,
+    tol, angle, male }` (`up` = peça do lado da normal: recorte ou peça A), limites (`normPin`), textos dos avisos.
+  - Worker: `editorData` (prévia do contorno em `preview.edit`; no plano, op `cutPlan`) devolve pinos conferidos, face do
+    corte e as duas peças separadas. Op `pinCheck` → `checkPin`: passa da face? fura? parede < 1 mm? encosta noutro?;
+    com `full`, quanto cabe de cada lado (`room`). Usa o contexto guardado em `contourCache.ctx` (um só por vez: abrir
+    outra prévia troca). O corte recebe `pins` (contorno) ou `conn.pins` (plano) → `applyPinSpecs`. Sem mexer em nada,
+    o contorno corta pelo caminho automático de sempre.
+  - Página: `src/jointeditor.js` (painel `#joint-editor`, que muda de `.joint-slot`; uma conferência por vez, sempre com o
+    último estado; desfazer próprio) e `setJoints` / `setJointPins` / `setJointApart` / `onJoint` no viewer.
+    `window.__parte3d.joints` para testar. Ctrl+Z e Delete, com a prévia aberta, só mexem nos pinos.
+  - Formato D novo; quadrado vira retângulo com "Comprimento". **Decisões:** "afundamento" virou quanto entra em cada
+    peça; cauda de andorinha continua para o corte inteiro (precisa deslizar por um lado aberto; no meio da face não
+    monta); pino com problema grave pergunta antes de cortar, não proíbe. Mudar uma opção geral ou o plano refaz os pinos.
+  - **Fora desta versão:** Dividir cor e Ajustar à impressora continuam com os pinos automáticos, sem prévia por pino.
+  - **Loki (chifre com o sulco):** 50 a 75 ms por movimento ao arrastar, 0,7 s ao soltar; corte 1,7 s. A prévia leva 25 a
+    35 s neste PC (igual à v0.19.0: é a divisão ao longo do contorno).
+  - Corrigido junto: `sectionIslands` contava migalhas de área ~0 (recuo de borda cheia de vértices) como ilhas, e cada
+    uma ganhava um pino: o chifre do Loki tinha 8 no automático, agora 1.
 - **Mesa (v0.19.0, item 3 da ordem combinada).** `src/geo/layflat.js` (sem manifold): `measureFace` mede uma face
   candidata (normal que vai para baixo): contato = área dos triângulos a até 10° da horizontal e 0,2 mm da mesa;
   suporte = área projetada virada para baixo, mais inclinada que 45°, no ar; altura; base = área da face no fecho
@@ -527,6 +547,10 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.20.0 publicada (encaixe por pino):** o Rick testar no chifre do Loki: ver o pino antes de cortar, arrastar para
+   caber na parede, mudar o tamanho, inverter o lado e cortar; imprimir um pino preso invertido e um em D. Depois, último
+   item da ordem: relatório da importação + cena guardada no navegador com "Resetar tudo". Ideias em aberto: a mesma
+   edição por pino no Dividir cor; acelerar a divisão ao longo do contorno (25 a 35 s no Loki neste PC).
 0. **v0.19.0 publicada (Mesa):** o Rick testar: selecionar uma peça, Tamanho → Deitar na melhor face, ver o critério
    e trocar de face na lista; escalar pela altura (ex.: 200 mm) e ver o antes/depois; abrir o 3MF no Flash Studio e
    fatiar. (v0.18.0 Seguir o sulco e v0.17.0 Propor partes também esperam o teste.) Depois seguir a ordem combinada:
@@ -570,6 +594,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-27 · PC Usuario-PC (Windows) · v0.20.0: Encaixe individual por pino na prévia do corte (pins.js, jointeditor.js, ops `cutPlan` e `pinCheck`): arrastar, girar, medidas, formato D e retângulo, inverter, encurtar para caber, vista separada; corrige pino por migalha da face. 115 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.19.0: Mesa: critério do deitar (layflat.js: contato, altura, suporte, opções para trocar, aviso de pouco apoio), escala pela altura/maior lado com antes/depois, aviso de peça maior que a mesa, margem da borda no Organizar, G92 E0 no 3MF (some o erro ao abrir no Flash Studio). 110 testes.
 - 2026-12-22 · PC Usuario-PC (Windows) · v0.18.0: Seguir o sulco no contorno (snapToGroove em segment.js, op `snapTrace`, traço verde na prévia, distância ajustável). 108 testes.
 - 2026-12-21 · PC Usuario-PC (Windows) · v0.17.0: Propor partes por sulco (segment.js, op `segment`, contador −/+, juntar, subdividir, travar, cortar pelo Dividir cor com tudo em blocos). 106 testes.

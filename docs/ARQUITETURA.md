@@ -67,12 +67,16 @@ A seção do corte é obtida girando a peça para que a normal do plano vire o e
 A seção é recuada (`offset` negativo) em *raio + folga + parede*; o que sobra são as regiões onde cabe um pino.
 Em cada ilha: 1 pino perto do centro, ou 2 pinos afastados se a ilha for grande (evita que a peça gire).
 
-### Corte manual na tela (`src/geo/cutplane.js` + `setCutHandles` / `setSection` no viewer)
+### Corte manual na tela (`src/geo/cutplane.js` + `setCutHandles` no viewer)
 O plano é eixo + posição + inclinações A e B: normal = e_eixo + tan(A)·e_o1 + tan(B)·e_o2. A alça A fica no plano na
 direção e_o1 − tan(A)·e_eixo e se move no plano vertical de normal e_o2 (assim só A muda): o ponto acertado pelo
 mouse dá A = atan(−d_eixo / d_o1). A seta usa o ponto da reta da normal mais perto do raio do mouse; empurrar s mm
-muda a posição em s / n_eixo. Pinos escolhidos são guardados em 3D e projetados no plano atual ao desenhar e ao cortar;
-no worker, `pinFits` confere cada um (o mesmo teste dos automáticos).
+muda a posição em s / n_eixo.
+
+### Encaixes editados na prévia (`src/geo/pins.js`, `src/jointeditor.js`, ops `cutPlan` e `pinCheck`)
+Cada pino é uma ficha com as próprias medidas. A prévia guarda no worker a peça, um pedaço em volta da face e a seção;
+`pinCheck` confere uma ficha contra isso (booleana do furo, sem e com 1 mm de parede). O sólido volta no sistema do pino
+(z = normal da face), então arrastar só muda a matriz na tela; a conferência chega logo depois e troca a cor.
 
 ### Corte por curva (`src/geo/curvecut.js` + op `curvecut`)
 Os pontos (3D, num plano de frente para a câmera) vão para o sistema (u, v, n) do worker, com n = direção do olhar.

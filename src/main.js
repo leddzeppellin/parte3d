@@ -5,6 +5,7 @@ import { state, commit, touch, undo, redo, canUndo, canRedo, onChange, makePart,
 import { loadFile, memoryHint, explainImportError } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom, cancelAll } from './geo/client.js';
+import { createJointEditor } from './jointeditor.js';
 import { isClosedTrace, isTraceSlip, traceGap } from './geo/contour.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
 import { measureFace, weakSupport } from './geo/layflat.js';
@@ -12,9 +13,9 @@ import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, rotate
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
-import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
+import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift } from './geo/cutplane.js';
 
-export const VERSION = '0.19.0';
+export const VERSION = '0.20.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -157,6 +158,7 @@ const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel
 /** Mostra só o painel da ferramenta `id` (aberto); `null` fecha a ferramenta aberta. */
 function openTool(id) {
   if (contour && id !== 'contour') stopContour('Contorno cancelado.');
+  if (planEdit && id !== 'cut') closePlanEdit('Prévia do corte fechada: nada foi cortado.');
   if (proposal && id !== 'colors') clearProposal('Proposta de partes descartada: nada foi cortado.');
   for (const [k, p] of toolPanels) {
     const want = k === id;
@@ -805,7 +807,7 @@ viewer.onPartDrag((phase, d) => {
 
 let gizmo = 'move';
 /** Algum modo de clicar/traçar na peça está ligado (aí os anéis de giro saem da frente). */
-const busyMode = () => !!contour || $('paint-on').checked || $('region-on').checked || !!curve?.drawing;
+const busyMode = () => !!contour || !!planEdit || $('paint-on').checked || $('region-on').checked || !!curve?.drawing;
 
 function setGizmo(mode) {
   if (gizmo === 'lay' && mode !== 'lay') viewer.onSurfaceClick(null);
@@ -1407,9 +1409,20 @@ function updateCutPreview() {
   const crossed = info ? crossedPins(info.part, info.normal, info.offset) : 0;
   $('cut-warn').hidden = !crossed;
   $('cut-warn').textContent = crossed ? `Atenção: este plano atravessa ${pl(crossed, 'pino', 'pinos')} de um corte anterior. Mova ou incline o plano.` : '';
-  viewer.setCutPlane(show ? info : null);
-  viewer.setCutHandles(show ? cutHandles(info) : null, info ? Math.max(30, info.size / 1.3) : 0);
-  updatePinPick(show ? info : null);
+  if (planEdit) {
+    // Mexer no plano ou trocar de peça descarta a prévia dos encaixes; mudar as opções refaz
+    if (!info || placeKey(info) !== planEdit.place || !state.parts.includes(planEdit.part)) {
+      closePlanEdit('O corte mudou de lugar: abra "Ver e editar os encaixes" de novo.');
+      return;
+    }
+    const now = JSON.stringify(connSettings());
+    if (now !== planEdit.conn) { planEdit.conn = now; openPlanEdit(); return; }
+  }
+  viewer.setCutPlane(show && !planEdit ? info : null);
+  viewer.setCutHandles(show && !planEdit ? cutHandles(info) : null, info ? Math.max(30, info.size / 1.3) : 0);
+  $('btn-cut-pins').textContent = planEdit ? 'Voltar ao plano' : 'Ver e editar os encaixes';
+  $('btn-cut-pins').disabled = !info;
+  renderModeBar();
 }
 
 // Alças na tela: a seta empurra o plano, as bolinhas inclinam (A em azul, B em verde)
@@ -1428,72 +1441,66 @@ viewer.onHandleDrag((kind, phase, d) => {
   updateCutPreview();
 });
 
-// --- Pinos escolhidos com o mouse na seção do corte ---
-let cutPins = []; // { p: [x, y, z], d: largura em mm }
-let cutPinsPart = null;
-let sectionKey = '';
-let sectionTimer = 0;
-let pinPick = false; // "Pôr com o mouse" ligado no quadro de conectores
-const pickPinsOn = () => pinPick;
+// --- Encaixes editados na prévia do corte (por plano e por contorno) ---
+let planEdit = null; // prévia do corte por plano aberta: { part, place (plano), conn (opções), info }
+const joints = createJointEditor({
+  viewer, status,
+  onChange() {
+    showJointWarn(null); // o aviso da prévia automática não vale mais: cada pino tem o dele
+    if (contour?.preview) contour.preview.noJoint = contourConn().kind !== 'none' && !joints.items.length;
+    renderModeBar();
+  },
+});
+const placeKey = (info) => `${info.part.id}|${info.normal.map((v) => v.toFixed(5))}|${info.offset.toFixed(4)}`;
+const partColor = (p) => state.filaments[(p.filament || 1) - 1]?.color;
 
-function updatePinPick(info) {
-  if (!info || !pickPinsOn()) {
-    viewer.setSection(null);
-    viewer.setPinMarkers(null);
-    viewer.onSectionPick(null, null);
-    sectionKey = '';
-    return;
-  }
-  if (cutPinsPart !== info.part.id) { cutPins = []; cutPinsPart = info.part.id; }
-  viewer.onSectionPick(onSectionPick, onPinWheel);
-  showPinMarkers(info);
-  const key = `${info.part.id}|${info.normal.map((v) => v.toFixed(5))}|${info.offset.toFixed(4)}`;
-  if (key === sectionKey) return;
-  sectionKey = key;
-  // A seção antiga some enquanto o plano se mexe; a nova é calculada quando ele para
-  viewer.setSection(null);
-  clearTimeout(sectionTimer);
-  sectionTimer = setTimeout(async () => {
-    try {
-      const r = await run('section', { part: { positions: info.part.positions, indices: info.part.indices }, normal: info.normal, offset: info.offset });
-      if (key === sectionKey) viewer.setSection(r);
-    } catch (err) {
-      status(err.message, true);
-    }
-  }, 200);
+/** Abre a prévia do corte por plano, com os pinos na face, para mexer em cada um antes de cortar. */
+function openPlanEdit() {
+  const info = cutInfo();
+  if (!info) return status('Selecione uma peça para ver os encaixes.', true);
+  if (contour) stopContour();
+  const conn = connSettings();
+  const redo = joints.edited;
+  busy('Preparando a prévia do corte', async () => {
+    const t0 = performance.now();
+    const r = await run('cutPlan', { part: geom(info.part), normal: info.normal, offset: info.offset, conn });
+    if (!state.parts.includes(info.part)) return;
+    planEdit = { part: info.part, place: placeKey(info), conn: JSON.stringify(conn), info };
+    joints.open({
+      partId: info.part.id, edit: r.edit, names: { up: 'na peça A', down: 'na peça B' }, color: partColor(info.part),
+      slot: document.querySelector('.joint-slot[data-slot="cut"]'),
+      base: { ...conn, kind: conn.enabled ? conn.kind : 'dowel', size: conn.diameter, tol: conn.tolerance, up: conn.length / 2, down: conn.length / 2 },
+    });
+    updateCutPreview();
+    updateGizmo();
+    const n = r.edit.pins.length;
+    status(`${redo ? 'As opções mudaram: os pinos voltaram ao automático. ' : ''}Prévia em ${fmtSecs(t0)}: ${n ? `${pl(n, 'pino', 'pinos')} na face do corte. Arraste para mover; no painel, mude só o escolhido` : conn.enabled ? 'nenhum pino coube sozinho; use "+ Pôr pino" e diminua até caber' : 'sem pinos ainda; use "+ Pôr pino" e clique na face'}. "Cortar" confirma.`, conn.enabled && !n);
+  });
 }
 
-function onSectionPick(s) {
-  if (s.marker != null && s.remove) {
-    cutPins.splice(s.marker, 1);
-  } else if (s.marker != null && s.point) {
-    // Arrastando um conector: segue o mouse na seção
-    cutPins[s.marker].p = s.point;
-    if (!s.done) { showPinMarkers(cutInfo()); return; }
-  } else if (s.point) {
-    cutPins.push({ p: s.point, d: connSettings().diameter });
-  } else return;
+function closePlanEdit(msg) {
+  if (!planEdit) return;
+  planEdit = null;
+  joints.close();
   updateCutPreview();
-  syncConnEditor();
-  status(cutPins.length
-    ? `${pl(cutPins.length, 'conector escolhido', 'conectores escolhidos')}. Arraste para mover, botão direito tira, roda do mouse muda o tamanho.`
-    : 'Nenhum conector escolhido: o corte põe sozinho (se o tipo não for "Nenhum").');
+  updateGizmo();
+  if (msg) status(msg);
 }
+$('btn-cut-pins').addEventListener('click', () => (planEdit ? closePlanEdit('De volta ao plano: os encaixes editados foram descartados.') : openPlanEdit()));
 
-/** Desenha os conectores escolhidos no plano do corte, com o formato de agora. */
-function showPinMarkers(info) {
-  if (!info) return;
-  const c = connSettings();
-  viewer.setPinMarkers(cutPins.map((q) => ({ p: projectToPlane(q.p, info.normal, info.offset), d: q.d, normal: info.normal, shape: c.shape })));
+/** Pinos com problema grave: pergunta antes de cortar. Devolve true se é para seguir. */
+async function confirmJoints() {
+  await joints.settle();
+  const bad = joints.problems();
+  if (!bad.length) return true;
+  const go = await ask({
+    title: bad.length === 1 ? 'Um encaixe tem problema' : `${bad.length} encaixes têm problema`,
+    text: `${bad.join(' ')} Cortar assim mesmo?`,
+    buttons: [{ value: 'back', label: 'Voltar e arrumar', kind: 'primary' }, { value: 'cut', label: 'Cortar assim mesmo', kind: 'ghost' }],
+  });
+  return go === 'cut';
 }
-
-function onPinWheel(i, sign) {
-  const c = cutPins[i];
-  if (!c) return;
-  c.d = Math.min(50, Math.max(1, Math.round((c.d + sign * 0.5) * 10) / 10));
-  updateCutPreview();
-  status(`Conector ${i + 1}: tamanho ${c.d.toLocaleString('pt-BR')} mm.`);
-}
+const fmtSecs = (t0) => `${((performance.now() - t0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
 
 document.querySelectorAll('#cut-axis button').forEach((btn) => btn.addEventListener('click', () => {
   document.querySelectorAll('#cut-axis button').forEach((x) => x.classList.toggle('active', x === btn));
@@ -1536,47 +1543,25 @@ function syncConnEditor() {
   on('#conn-shape-seg button', 'shape', kind === 'snap' ? 'cyl' : connUI.shape);
   const c = connSettings();
   on('#conn-style button', 'style', c.style);
-  $('conn-detail').hidden = kind === 'none' && !pinPick;
+  $('conn-detail').hidden = kind === 'none';
   document.querySelectorAll('#conn-shape-seg button').forEach((b) => { b.disabled = kind === 'snap' && b.dataset.shape !== 'cyl'; });
   document.querySelectorAll('#conn-style button').forEach((b) => {
     b.disabled = kind === 'snap' ? b.dataset.style !== 'prism' : kind === 'dowel' && b.dataset.style === 'frustum';
   });
   const inCut = !!$('conn-editor').closest('[data-slot="cut"]');
-  document.querySelector('.conn-pick-row').hidden = !inCut;
-  $('conn-pick').classList.toggle('on', pinPick);
-  $('conn-pick').textContent = pinPick ? 'Parar de pôr' : 'Pôr com o mouse';
-  $('conn-clear').disabled = !cutPins.length;
-  const pick = inCut ? (pinPick
-    ? ' Na seção amarela: clique põe, arraste move, botão direito tira, roda do mouse muda o tamanho.'
-    : ' Sem escolher, o app põe sozinho; "Pôr com o mouse" deixa você escolher onde.') : '';
-  $('conn-hint').textContent = CONN_HINTS[kind] + (kind !== 'none' || pinPick ? pick : '');
+  const pick = inCut ? ' O app põe sozinho; para mexer em cada um antes de cortar, "Ver e editar os encaixes".' : '';
+  $('conn-hint').textContent = CONN_HINTS[kind] + pick;
 }
 
 for (const [sel, key] of [['#conn-kind', 'kind'], ['#conn-shape-seg', 'shape'], ['#conn-style', 'style']]) {
   document.querySelectorAll(`${sel} button`).forEach((b) => b.addEventListener('click', () => {
     connUI[key] = b.dataset[key];
-    if (key === 'kind' && connUI.kind === 'none' && pinPick) { pinPick = false; updateCutPreview(); }
     saveConn();
     syncConnEditor();
     updateCutPreview();
   }));
 }
 for (const id of ['conn-diam', 'conn-depth', 'conn-tol']) $(id).addEventListener('change', () => { saveConn(); updateCutPreview(); });
-$('conn-pick').addEventListener('click', () => {
-  pinPick = !pinPick;
-  // Pôr com o mouse liga os conectores (solto, se estavam em "Nenhum")
-  if (pinPick && connUI.kind === 'none') { connUI.kind = 'dowel'; saveConn(); }
-  syncConnEditor();
-  updateCutPreview();
-  status(pinPick ? 'Pôr conectores: clique na seção amarela do corte. Arraste um para mover; botão direito tira.' : 'Pronto: os conectores ficam onde você pôs.');
-});
-$('conn-clear').addEventListener('click', () => {
-  cutPins = [];
-  syncConnEditor();
-  updateCutPreview();
-  status('Conectores tirados: sem escolher, o corte põe sozinho (se o tipo não for "Nenhum").');
-});
-
 /** Leva o quadro de conectores para o painel aberto (Corte, Ajustar ou Pinos). */
 function mountConnEditor(panel) {
   const slot = panel?.querySelector('.conn-slot');
@@ -1676,33 +1661,33 @@ function homeFor(base, positions) {
   return m ? transformPoints(positions, m) : null;
 }
 
-$('btn-cut').addEventListener('click', () => {
+$('btn-cut').addEventListener('click', async () => {
   const info = cutInfo();
   if (!info) return status('Selecione uma peça para cortar.', true);
+  if (planEdit) {
+    const keep = planEdit;
+    if (!await confirmJoints() || planEdit !== keep) return;
+  }
   busy('Cortando', async () => {
+    const t0 = performance.now();
     const conn = connSettings();
-    // Pinos escolhidos com o mouse valem no lugar dos automáticos (e ligam os pinos)
-    const chosen = pickPinsOn() && cutPinsPart === info.part.id ? cutPins.length : 0;
-    if (chosen) {
-      conn.enabled = true;
-      conn.points = cutPins.map((c) => ({ p: projectToPlane(c.p, info.normal, info.offset), d: c.d }));
-    }
+    // Pinos da prévia (com as medidas de cada um) valem no lugar dos automáticos
+    const summary = planEdit ? joints.summary() : null;
+    if (planEdit) { conn.pins = joints.pins(); conn.enabled = conn.pins.length > 0; }
     const r = await run('cut', { part: geom(info.part), normal: info.normal, offset: info.offset, conn, joint: state.nextJoint });
-    cutPins = [];
-    pinPick = false;
-    syncConnEditor();
+    planEdit = null;
+    joints.close();
     const crossed = crossedPins(info.part, info.normal, info.offset);
     const cutParts = r.parts.map((x) => toPart(x, info.part, r.pinSites));
     replaceParts([info.part], cutParts, { nextJoint: state.nextJoint + r.joints });
     animateSplit(info.part, cutParts, info.normal);
     const notes = [];
     const kindName = { plug: 'preso', dowel: 'solto', snap: 'de pressão' }[conn.kind] || '';
-    if (conn.enabled) notes.push(r.pins ? `${pl(r.pins, 'conector', 'conectores')} ${kindName}` : 'nenhum conector coube nesta seção (parede fina ou curva): tente um tamanho menor ou outro ponto de corte');
+    if (conn.enabled) notes.push(r.pins ? `${pl(r.pins, 'conector', 'conectores')} ${summary ? `(${summary})` : kindName}` : 'nenhum conector coube nesta seção (parede fina ou curva): tente um tamanho menor ou outro ponto de corte');
     if (r.joints) notes.push(`junta nº ${state.nextJoint - 1} gravada nas duas faces`);
-    if (r.skipped) notes.push(r.skipped === 1 ? '1 pino escolhido ficou de fora (perto da borda ou parede fina)' : `${r.skipped} pinos escolhidos ficaram de fora (perto da borda ou parede fina)`);
     if (r.labelMissed) notes.push('sem espaço para gravar o número');
     if (crossed) notes.push(`atenção: o corte atravessou ${pl(crossed, 'pino', 'pinos')} de um corte anterior`);
-    status(`Corte feito: ${pl(r.parts.length, 'peça', 'peças')}` + (notes.length ? `; ${notes.join('; ')}.` : '.'), (conn.enabled && !r.pins) || !!r.skipped);
+    status(`Corte feito em ${fmtSecs(t0)}: ${pl(r.parts.length, 'peça', 'peças')}` + (notes.length ? `; ${notes.join('; ')}.` : '.'), conn.enabled && !r.pins);
     updateCutPreview();
   });
 });
@@ -1752,6 +1737,14 @@ function renderModeBar() {
     $('mode-undo').hidden = false;
     $('mode-cancel').textContent = 'Cancelar';
     bar.hidden = false;
+  } else if (planEdit) {
+    bar.dataset.mode = 'plan';
+    $('mode-text').textContent = 'Prévia do corte';
+    $('mode-ok').textContent = joints.items.length ? 'Cortar' : 'Cortar sem encaixe';
+    $('mode-ok').disabled = false;
+    $('mode-undo').hidden = true;
+    $('mode-cancel').textContent = 'Voltar ao plano';
+    bar.hidden = false;
   } else if ($('region-on').checked) {
     bar.dataset.mode = 'region';
     $('mode-text').textContent = regionPick ? 'Região escolhida' : 'Toque numa mancha de cor';
@@ -1766,6 +1759,7 @@ $('mode-ok').addEventListener('click', () => {
   const mode = $('mode-bar').dataset.mode;
   if (mode === 'curve') stopCurveDrawing(true);
   else if (mode === 'contour') finishContour();
+  else if (mode === 'plan') $('btn-cut').click();
   else confirmRegion();
 });
 $('mode-undo').addEventListener('click', () => {
@@ -1773,6 +1767,7 @@ $('mode-undo').addEventListener('click', () => {
   if (curve?.drawing) { curve.pts.pop(); showCurve(); }
 });
 $('mode-cancel').addEventListener('click', () => {
+  if (planEdit) { closePlanEdit('De volta ao plano: os encaixes editados foram descartados.'); return; }
   if ($('mode-bar').dataset.mode === 'curve') { stopCurveDrawing(false); status('Curva cancelada.'); return; }
   if (contour) { stopContour('Contorno cancelado: a peça não mudou.'); return; }
   $('region-on').checked = false;
@@ -2785,7 +2780,7 @@ function showJointWarn(text) {
 
 function showContour() {
   const pts = contourPoints();
-  if (!contour?.preview) viewer.setContourPreview(null);
+  if (!contour?.preview) { viewer.setContourPreview(null); joints.close(); }
   const sn = contour?.snap?.used ? contour.snap : null;
   viewer.setTrace(!pts.length ? null : sn
     ? { partId: contour.part.id, points: sn.points, normals: sn.normals, snapped: true, raw: { points: pts.map((q) => q.p), normals: pts.map((q) => q.n) } }
@@ -2804,6 +2799,7 @@ function stopContour(msg) {
   contour = null;
   viewer.setTrace(null);
   viewer.setContourPreview(null);
+  joints.close();
   updatePaintMode();
   renderModeBar();
   $('btn-contour').classList.remove('active');
@@ -2910,7 +2906,8 @@ $('btn-contour').addEventListener('click', () => {
 });
 
 /** Texto da prévia (e do fim do corte) sobre a tampa e o encaixe. */
-const SHAPE_NAMES = { cyl: 'cilíndrico', dowel: 'cavilha', sq: 'quadrado', hex: 'hexagonal', tri: 'triangular' };
+const SHAPE_NAMES = { d: 'em D', cyl: 'cilíndrico', dowel: 'cavilha', sq: 'quadrado', hex: 'hexagonal', tri: 'triangular' };
+const SHAPE_PLURAL = { d: 'em D', cyl: 'cilíndricos', dowel: 'cavilha', sq: 'quadrados', hex: 'hexagonais', tri: 'triangulares' };
 
 /** Texto do aviso fixo do encaixe (ou null): não coube, coube menos, ou entra raso num lado. */
 function jointWarnText(r, conn) {
@@ -2934,10 +2931,11 @@ function contourNotes(r, conn) {
     notes.push(trim > 50 ? `a cauda pede tampa reta na direção de deslizar: apara ${fmtCm3(trim)} cm³ da base (em vermelho)` : 'tampa reta na direção de deslizar, quase sem aparo');
   } else notes.push('tampa seguindo a curva do traço');
   const j = pv.joint || {};
-  if (conn.kind === 'pins' && (r.preview ? j.placed : r.pins)) {
+  if (conn.summary != null) notes.push(r.pins ? `${pl(r.pins, 'pino', 'pinos')} de encaixe (${conn.summary}), como na prévia` : 'sem encaixe: faces lisas, para colar');
+  else if (conn.kind === 'pins' && (r.preview ? j.placed : r.pins)) {
     const k = r.preview ? j.placed : r.pins;
     const kindTxt = { dowel: r.preview ? 'soltos' : 'soltos, na frente do modelo', plug: 'presos numa peça', snap: 'de pressão, presos numa peça' }[conn.pinKind] || '';
-    notes.push(`${pl(k, 'pino', 'pinos')} ${SHAPE_NAMES[j.shape || conn.shape] || ''} de encaixe (${kindTxt}${r.preview ? ', em amarelo' : ''}), folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
+    notes.push(`${pl(k, 'pino', 'pinos')} ${(k > 1 ? SHAPE_PLURAL : SHAPE_NAMES)[j.shape || conn.shape] || ''} de encaixe (${kindTxt}${r.preview ? ', em amarelo' : ''}), folga ${conn.tolerance.toLocaleString('pt-BR')} mm`);
     if (j.shallow) notes.push(`atenção: ${shallowText(j.shallow)}`);
   }
   if (conn.kind === 'dovetail' && !j.warn) {
@@ -2950,7 +2948,7 @@ function contourNotes(r, conn) {
 }
 
 /** Fecha o traço: sulco, prévia ou corte. `noCut`: veio de mudar uma opção com a prévia aberta (nunca corta sozinho). */
-function finishContour({ noCut = false } = {}) {
+async function finishContour({ noCut = false } = {}) {
   if (!contour) return;
   const pts = contourPoints();
   if (!isClosedTrace(pts.map((q) => q.p))) {
@@ -2975,7 +2973,14 @@ function finishContour({ noCut = false } = {}) {
       : `${contour.snap?.text || ''}Pronto para cortar pelo seu traço: "Cortar" confirma, ou "Voltar ao traço".`);
     return;
   }
-  cutContour(part, use, conn, cap, contour.preview?.normal || null);
+  let pins = null;
+  if (joints.editing) {
+    const keep = contour;
+    if (!await confirmJoints() || contour !== keep || !keep.preview) return;
+    // Sem mexer em nada, o corte é o automático de sempre
+    if (joints.edited) { pins = joints.pins(); conn.summary = joints.summary(); }
+  }
+  cutContour(part, use, conn, cap, contour.preview?.normal || null, pins);
 }
 
 /** Seguir o sulco (worker: OPS.snapTrace). Sem sulco perto, fica o traço como foi feito, com aviso. */
@@ -3005,7 +3010,9 @@ function previewContour(part, pts, conn, cap) {
   const keep = contour;
   keep.hot = false;
   const trace = pts.map((q) => q.p), normals = pts.map((q) => q.n);
+  const redo = joints.edited;
   busy('Preparando a prévia do corte', async (onProgress) => {
+    const t0 = performance.now();
     let r;
     try {
       r = await run('contourCut', { part: geom(part), trace, normals, conn, cap, preview: true }, onProgress);
@@ -3017,27 +3024,37 @@ function previewContour(part, pts, conn, cap) {
     const j = r.preview.joint || {};
     // O encaixe escolhido não coube: o botão diz que o corte sai sem ele (nada de encaixe quebrado em silêncio)
     keep.preview = { ready: true, normal: r.normal, noJoint: conn.kind !== 'none' && !!j.warn && !j.placed };
-    viewer.setContourPreview(part.id, r.preview.meshes);
+    // Pinos: cada um é um objeto que dá para mexer (a cauda e o aparo continuam só para ver)
+    const edit = r.preview.edit;
+    viewer.setContourPreview(part.id, edit ? r.preview.meshes.filter((m) => m.role !== 'joint') : r.preview.meshes);
+    joints.open({
+      partId: part.id, edit: edit || r.preview.apart, names: { up: 'no recorte', down: 'no resto' }, color: partColor(part),
+      slot: document.querySelector('.joint-slot[data-slot="contour"]'),
+      base: { kind: conn.pinKind, shape: conn.shape, style: conn.style, size: conn.diameter, tol: conn.tolerance, up: conn.length / 2, down: conn.length / 2 },
+    });
     showContour();
     const notes = contourNotes(r, conn);
     showJointWarn(jointWarnText(r, conn));
-    status(`${keep.snap?.text || ''}Prévia: ${notes.join('; ')}. "Cortar" confirma; mude as opções no painel para refazer a prévia, ou "Voltar ao traço".`,
+    status(`${keep.snap?.text || ''}Prévia em ${fmtSecs(t0)}: ${notes.join('; ')}. ${redo ? 'As opções mudaram: os pinos voltaram ao automático. ' : ''}${edit ? 'Arraste um pino para mover, ou mude as medidas dele no painel. ' : ''}"Cortar" confirma; "Voltar ao traço" desfaz.`,
       !!(r.preview.joint?.warn || r.preview.pieces > 1));
   }, { cancel: true });
 }
 
-function cutContour(part, pts, conn, cap, normal) {
+function cutContour(part, pts, conn, cap, normal, pins = null) {
   const trace = pts.map((q) => q.p), normals = pts.map((q) => q.n);
   // Durante o corte o traço some da barra (não dá para mexer); se falhar, volta para desfazer um trecho e tentar de novo
   const keep = contour;
   contour = null;
   viewer.setContourPreview(null);
+  joints.close();
   updatePaintMode();
   renderModeBar();
   busy('Cortando pelo contorno', async (onProgress) => {
+    const t0 = performance.now();
+    const { summary, ...sent } = conn;
     let r;
     try {
-      r = await run('contourCut', { part: geom(part), trace, normals, conn, cap, normal }, onProgress);
+      r = await run('contourCut', { part: geom(part), trace, normals, conn: sent, cap, normal, pins }, onProgress);
     } catch (err) {
       if (state.parts.includes(part)) { contour = { ...keep, hot: false, preview: null }; updatePaintMode(); showContour(); }
       throw err;
@@ -3052,7 +3069,7 @@ function cutContour(part, pts, conn, cap, normal) {
     const cut = news.find((p) => p.name.endsWith('.recorte'));
     const notes = contourNotes(r, conn);
     showJointWarn(jointWarnText(r, conn));
-    status(`${keep.snap && !keep.snap.used ? keep.snap.text : ''}Cortado pelo contorno: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
+    status(`${keep.snap && !keep.snap.used ? keep.snap.text : ''}Cortado pelo contorno em ${fmtSecs(t0)}: recorte de ${fmtCm3(volumeOf(cut))} cm³ e o resto da peça, as duas fechadas; ${notes.join('; ')}. Ctrl+Z desfaz.`,
       !!(r.joint?.warn || r.pieces > 1));
   }, { cancel: true });
 }
@@ -3221,6 +3238,11 @@ function frameSelection() {
 $('btn-frame').addEventListener('click', frameSelection);
 /** Desfazer/refazer avisam na barra de status (a mensagem da operação anterior não vale mais). */
 function historyStep(back) {
+  // Prévia dos encaixes aberta: Desfazer é o dos encaixes (nunca joga a prévia fora sem querer)
+  if (joints.editing) {
+    if (!back || !joints.undo()) status(back ? 'Nada para desfazer nos encaixes. Para sair da prévia, use o botão de voltar na vista.' : 'Refazer não vale nos encaixes da prévia.');
+    return;
+  }
   // Traçando o contorno: Desfazer tira o último trecho (o corte em si entra no desfazer normal depois)
   if (back && contour) { undoContourStroke(); return; }
   if (!(back ? undo() : redo())) return;
@@ -3242,7 +3264,9 @@ window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); historyStep(true); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); historyStep(false); }
+  else if (e.key === 'Delete' && joints.editing) joints.removeSelected();
   else if (e.key === 'Delete') $('btn-delete').click();
+  else if (e.key === 'Escape' && planEdit) closePlanEdit('De volta ao plano: os encaixes editados foram descartados.');
   else if (e.key === 'Escape' && contour) stopContour('Contorno cancelado: a peça não mudou.');
   else if (e.key === 'Escape' && ($('paint-on').checked || $('region-on').checked)) {
     $('paint-on').checked = false;
@@ -3368,6 +3392,8 @@ $('fil-legend').addEventListener('click', () => openTool('filaments'));
 onChange(() => {
   // A peça da proposta saiu da cena (desfazer, excluir, outra operação): a proposta não vale mais
   if (proposal && !state.parts.includes(proposal.part)) clearProposal('A peça mudou: proposta de partes descartada.');
+  // Idem para a peça do contorno com a prévia aberta
+  if (contour?.preview && !state.parts.includes(contour.part)) stopContour('A peça mudou: contorno descartado.');
   viewer.setParts(state.parts, state.filaments, state.selected);
   renderPlates();
   renderParts();
@@ -3409,6 +3435,7 @@ onChange(() => {
 window.__parte3d = { state, viewer, printer, run };
 // Contorno em andamento (para testar o fluxo sem desenhar o traço com o mouse)
 Object.defineProperty(window.__parte3d, 'contour', { get: () => contour });
+window.__parte3d.joints = joints;
 
 updatePaintMode();
 showPrinter();
