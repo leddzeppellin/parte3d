@@ -19,7 +19,7 @@
   completa o que o nosso 3MF não diz) ia de X −0,3 a 220,3 na peça de 200 mm. A margem não mudava nada: até 10 mm a peça fica
   no mesmo lugar. Correção: `skirt_loops: '0'` em `projectSettings` (export.js), como nos perfis oficiais da AD5X e da Bambu.
   A borda (brim) o slicer recorta sozinho no limite da mesa (conferido até 217 mm). Conferido no OrcaSlicer CLI
-  (`--slice N`): as 3 mesas do Exemplo na AD5X ficam dentro (brim 2,1 a 217,9). Falta ver o fatiamento na tela do próprio Flash Studio.
+  (`--slice N`): as 3 mesas do Exemplo na AD5X ficam dentro (brim 2,1 a 217,9). No Flash Studio, o usuário fatiou as 3 mesas sem erro (2026-12-28).
 - **Relatório da importação e cena guardada (v0.21.0, item 5, o último da ordem combinada).**
   - Malha: `meshHealth`, `orientFaces`, `splitShells` em `src/geo/mesh.js`. Op `validate` com `report: true` devolve `before`
     (números do arquivo) e `insideOut`, ou `{ failed: 'flat' | 'open' }` sem lançar erro: a peça entra como veio e a linha
@@ -609,6 +609,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-28 · PC Usuario-PC (Windows) · Conferência da v0.21.1: o usuário fatiou as 3 mesas do Exemplo no Flash Studio, sem erro.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.21.1: 3MF sem saia (`skirt_loops: '0'`): some o erro "caminho fora da placa" no Flash Studio com peça de 200 mm na AD5X. 120 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.21.0: Relatório da importação e Fechar malha honesto (meshHealth, orientFaces, importreport.js), cena guardada no navegador com cena anterior e Resetar tudo (scenestore.js, scenekeeper.js). 120 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.20.0: Encaixe individual por pino na prévia do corte (pins.js, jointeditor.js, ops `cutPlan` e `pinCheck`): arrastar, girar, medidas, formato D e retângulo, inverter, encurtar para caber, vista separada; corrige pino por migalha da face. 115 testes.
