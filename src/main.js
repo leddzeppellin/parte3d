@@ -6,8 +6,10 @@ import { loadFile, memoryHint, explainImportError } from './io/load.js';
 import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom, cancelAll } from './geo/client.js';
 import { createJointEditor } from './jointeditor.js';
+import { createSceneKeeper } from './scenekeeper.js';
+import { judge, healthLines, reportSummary, closeText } from './importreport.js';
 import { isClosedTrace, isTraceSlip, traceGap } from './geo/contour.js';
-import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
+import { bbox, translatePoints, transformPoints, meshReport, meshHealth, flipTris, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
 import { measureFace, weakSupport } from './geo/layflat.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, rotateGroup, plateIndexAt, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
@@ -15,7 +17,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift } from './geo/cutplane.js';
 
-export const VERSION = '0.20.0';
+export const VERSION = '0.21.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -441,6 +443,7 @@ async function openFiles(files) {
   for (const [fileNo, file] of files.entries()) {
     if (fileNo > 0) mode = 'add'; // vários arquivos de uma vez: o segundo em diante entra junto
     let failed = null;
+    let t0 = 0;
     const hint = memoryHint(file);
     if (hint) {
       // Aviso antes de começar, com escolha: depois de começar não dá para interromper a leitura
@@ -454,6 +457,7 @@ async function openFiles(files) {
     await busy(`Abrindo ${file.name}`, async () => {
       if (hint) $('busy-text').textContent = `Abrindo ${file.name} (arquivo grande, pode levar mais de 1 minuto)`;
       await new Promise((r) => setTimeout(r, 30)); // deixa a tela mostrar o aviso antes do trabalho pesado
+      t0 = performance.now();
       try {
         const loaded = await loadFile(file);
         // Projeto com várias mesas (Bambu/Orca): mostra a mesa de origem no nome da peça
@@ -473,8 +477,7 @@ async function openFiles(files) {
         // Valida cada peça no worker (malha fechada), consertando defeitos pequenos automaticamente
         // (antes de ir para as mesas: as peças negativas do slicer estão no mesmo lugar que a peça)
         const checked = [];
-        const problems = [];
-        const repaired = [];
+        const rows = []; // relatório: uma linha por peça
         let carved = 0;
         const painted = loaded.parts.some((p) => p.paint);
         if (painted && !hint && loaded.parts.reduce((s, p) => s + p.indices.length / 3, 0) > 500000) {
@@ -484,19 +487,25 @@ async function openFiles(files) {
         for (const { negatives, ...p } of loaded.parts) {
           $('busy-bar').style.width = `${Math.round((k++ / loaded.parts.length) * 100)}%`;
           try {
-            const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices }, negatives });
+            const v = await run('validate', { mesh: { positions: p.positions, indices: p.indices }, negatives, report: true });
+            const j = judge(v, bbox(p.positions).size);
+            rows.push({ ...j, name: p.name, health: v.before });
+            // Malha que não fecha entra como veio (o relatório diz e oferece o Fechar malha)
+            if (v.failed) { checked.push(p); continue; }
+            if (v.insideOut && p.paint) p.paint = { ...p.paint, tris: flipTris(p.paint.tris) };
             checked.push({ ...p, ...v.mesh });
             if (v.carved) carved++;
-            if (v.repair && (v.repair.removed || v.repair.filled)) repaired.push(`${p.name} (${v.repair.removed} triângulos defeituosos refeitos)`);
           } catch (err) {
             // Worker caiu (memória): não adianta seguir, e a cena atual não pode ser trocada por peças sem conferir
             if (err.fatal) { failed = err; return; }
-            problems.push(p.name);
+            rows.push({ ...judge({ failed: 'open' }), name: p.name, health: meshHealth(p.positions, p.indices) });
             checked.push(p);
           }
         }
         const parts = placeOnPlates(checked).map(makePart);
+        parts.forEach((p, i) => { rows[i].id = p.id; });
         const keep = mode === 'add' ? state.parts : [];
+        if (!keep.length) keeper.backup(); // Substituir: a cena de antes fica guardada como "anterior"
         state.selected.clear();
         commit({ parts: [...keep, ...parts], filaments, name: keep.length ? state.name : file.name.replace(/\.[^.]+$/, '') || loaded.parts[0]?.name });
         if (plates.size > 1) { activePlate = -1; renderPlates(); viewer.frameAllPlates(); } else viewer.frame(state.parts);
@@ -504,17 +513,24 @@ async function openFiles(files) {
         const missing = (loaded.copies || []).filter((c) => c.imported < c.count);
         const copyNote = missing.length ? missing.map((c) => `A placa tinha ${c.count} cópias${missing.length > 1 || c.name ? ` de ${friendlyBase(c.name, 1)}` : ''}: ${pv(c.imported, 'entrou', 'entraram')} ${c.imported}, ${pv(c.count - c.imported, 'ficou', 'ficaram')} ${c.count - c.imported} de fora.`).join(' ')
           + ' Motivo: as cópias de uma placa são a mesma peça repetida, e o app traz uma para você dividir e cortar uma vez só. Use Duplicar se precisar de mais.' : '';
-        if (copyNote) notice(copyNote, 'warn');
+        const secs = fmtSecs(t0);
+        importReport = { file: file.name, secs, rows };
+        renderImportReport();
+        const bad = rows.filter((r) => r.state === 'bad');
+        const badNote = bad.length ? `${file.name}: ${reportSummary(rows)} (${bad.slice(0, 3).map((r) => r.name).join(', ')}${bad.length > 3 ? '…' : ''}). Cortes podem falhar. Veja o relatório no painel Arquivo e use "Fechar malha".` : '';
+        // Tampa reta num buraco grande muda a peça: avisa na vista, não só no relatório
+        const caps = rows.filter((r) => r.warn);
+        const capNote = caps.length ? `${caps.slice(0, 3).map((r) => r.name).join(', ')}${caps.length > 3 ? '…' : ''}: havia um buraco grande e o app pôs uma tampa reta. Confira se era para fechar ali (detalhes no painel Arquivo).` : '';
+        if (badNote || capNote || copyNote) notice([badNote, capNote, copyNote].filter(Boolean).join(' '), 'warn');
         else hideNotice();
-        status(problems.length
-          ? `Aberto com avisos: ${problems.join(', ')} não ${pv(problems.length, 'é uma malha fechada', 'são malhas fechadas')}; cortes podem falhar. Tente "Reparar" (botão ⚕ na lista).`
-          : `${file.name}: ${pl(parts.length, 'peça', 'peças')}, ${tris.toLocaleString('pt-BR')} triângulos.`
+        status(badNote
+          || `${file.name}: ${pl(parts.length, 'peça', 'peças')}, ${tris.toLocaleString('pt-BR')} triângulos, em ${secs}. ${reportSummary(rows)}.`
             + (carved ? ` ${pl(carved, 'peça', 'peças')} com texto ou furo gravado pelo slicer (peça negativa) já ${pv(carved, 'recortada', 'recortadas')}.` : '')
-            + (repaired.length ? ` Malha consertada automaticamente: ${repaired.join('; ')}.` : '')
+            + (rows.some((r) => r.state === 'fixed') ? ' O que foi consertado está no painel Arquivo.' : '')
             + (copyNote ? ` ${copyNote}` : '')
             + ((loaded.copies || []).length && !copyNote ? ` Cópias importadas: ${loaded.copies.map((c) => `${c.count}× ${friendlyBase(c.name, 1)}`).join(', ')}.` : '')
             + filNote,
-        problems.length > 0);
+        bad.length > 0);
       } catch (err) {
         failed = err; // qualquer erro antes do commit: a cena atual continua como estava
       }
@@ -525,6 +541,102 @@ async function openFiles(files) {
       notice(text, 'error');
       status(text, true);
     }
+  }
+}
+
+// --- Relatório da importação ---------------------------------------------------------
+let importReport = null; // { file, secs, rows: [{ name, id, state, verdict, did, warn, health }] }
+
+/** Bloco de uma peça no relatório (números, o que foi feito e, se não fecha, os botões). */
+function reportRow(r, open) {
+  const box = document.createElement('details');
+  box.open = open;
+  const head = document.createElement('summary');
+  head.textContent = `${{ ok: '✔', fixed: '🔧', bad: '✖' }[r.state]} ${r.name}`;
+  const verdict = document.createElement('p');
+  verdict.className = r.state === 'bad' ? 'bad-text' : '';
+  verdict.textContent = r.verdict;
+  const dl = document.createElement('dl');
+  for (const [label, value, why, wrong] of healthLines(r.health)) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = label;
+    dt.title = why;
+    dd.textContent = value;
+    if (wrong && r.state === 'bad') dd.className = 'bad-text';
+    dl.append(dt, dd);
+  }
+  box.append(head, verdict, dl);
+  if (r.did.length) {
+    const p = document.createElement('p');
+    p.textContent = `Os números são do arquivo. O app consertou: ${r.did.join('; ')}.`;
+    box.append(p);
+  }
+  if (r.warn) { const p = document.createElement('p'); p.className = 'bad-text'; p.textContent = r.warn; box.append(p); }
+  // Botões só enquanto a peça ainda é a que foi conferida (as peças são trocadas a cada operação)
+  const part = state.parts.find((p) => p.id === r.id);
+  if (r.state === 'bad' && part) {
+    const row = document.createElement('div');
+    row.className = 'pair';
+    const fix = document.createElement('button');
+    fix.className = 'primary';
+    fix.textContent = 'Fechar malha';
+    fix.dataset.fix = r.id;
+    fix.addEventListener('click', () => repairPart(part));
+    const see = document.createElement('button');
+    see.className = 'ghost';
+    see.textContent = 'Ver os buracos';
+    see.disabled = !r.health.openEdges;
+    see.addEventListener('click', () => {
+      state.selected.clear();
+      state.selected.add(part.id);
+      touch();
+      viewer.showEdges(meshReport(part.positions, part.indices).openSegments);
+      viewer.frame([part]);
+      status(`Em vermelho na tela: as bordas dos buracos de ${r.name}.`);
+    });
+    row.append(fix, see);
+    box.append(row);
+  }
+  return box;
+}
+
+// Peças com defeito que ainda estão na cena como vieram: só refaz o relatório quando isso muda
+let lastReportKey = '';
+const reportKey = () => (importReport?.rows || []).filter((r) => r.state === 'bad' && state.parts.some((p) => p.id === r.id)).map((r) => r.id).join();
+
+function renderImportReport() {
+  lastReportKey = reportKey();
+  const el = $('import-report');
+  el.hidden = !importReport;
+  el.textContent = '';
+  if (!importReport) return;
+  const { file, secs, rows } = importReport;
+  el.classList.toggle('bad', rows.some((r) => r.state === 'bad'));
+  const head = document.createElement('div');
+  head.className = 'ir-head';
+  const text = document.createElement('p');
+  const b = document.createElement('b');
+  b.textContent = file;
+  text.append(b, ` (${pl(rows.length, 'peça', 'peças')}, conferido em ${secs}): ${reportSummary(rows)}.`);
+  const close = document.createElement('button');
+  close.className = 'ghost';
+  close.textContent = '×';
+  close.title = 'Fechar o relatório';
+  close.setAttribute('aria-label', 'Fechar o relatório');
+  close.addEventListener('click', () => { importReport = null; renderImportReport(); });
+  head.append(text, close);
+  el.append(head);
+  // Primeiro as que têm problema; as perfeitas, muitas, só na contagem
+  const rank = (r) => (r.state === 'bad' ? 0 : r.warn ? 1 : r.state === 'fixed' ? 2 : 3);
+  const sorted = rows.slice().sort((p, q) => rank(p) - rank(q));
+  const alert = rows.filter((r) => rank(r) < 2).length;
+  const shown = sorted.slice(0, Math.max(12, alert));
+  for (const r of shown) el.append(reportRow(r, rank(r) < 2 && alert < 4));
+  if (rows.length > shown.length) {
+    const p = document.createElement('p');
+    const rest = sorted.slice(shown.length);
+    p.textContent = `E mais ${pl(rest.length, 'peça fechada', 'peças fechadas')}${rest.some((r) => r.state === 'fixed') ? ' (algumas consertadas ao abrir)' : ''}.`;
+    el.append(p);
   }
 }
 
@@ -566,6 +678,12 @@ $('btn-example').addEventListener('click', async () => {
       ({ filaments, filNote } = mergeFilaments([part], colors, maxFilament([part]), true));
     }
     const keep = mode === 'add' ? state.parts : [];
+    if (!keep.length) {
+      keeper.backup();
+      hideNotice(); // o aviso era da cena que saiu
+      importReport = null;
+      renderImportReport();
+    }
     state.selected.clear();
     commit({ parts: [...keep, makePart(part)], filaments, name: keep.length ? state.name : 'exemplo' });
     viewer.frame(state.parts);
@@ -719,7 +837,7 @@ function renderParts() {
       <span class="swatch" style="background:${swatch}" title="Cor do filamento ${filTag} (painel Filamentos)"></span>
       <span class="name" title="${escapeHtml(part.name)} · ${s} mm · ${fmtCm3(vol)} cm³ · ${g} g (maciço)"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(displayName(part, k + 1))}<span class="fil" title="Filamento">${filTag}</span> <small style="color:var(--muted)">${s} · ${g} g</small></span>
       <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : fitOf(bbox(part.positions).size) === 'turn' ? 'Não cabe assim; cabe virando de lado ou na diagonal' : 'Maior que a mesa em qualquer posição'}">${ok ? '✔' : '✖'}</span>
-      <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
+      <span><button class="eye" data-act="repair" title="Fechar malha (tampar buracos e acertar as faces)">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
       const act = e.target.dataset.act;
       if (act === 'eye') { part.hidden = !part.hidden; touch(); return; }
@@ -1060,13 +1178,27 @@ $('btn-decompose').addEventListener('click', () => {
   });
 });
 
+/** Fechar malha: troca a peça só se ela ficou mesmo fechada; senão diz o que sobrou e não muda nada. */
 function repairPart(part) {
-  busy('Reparando malha', async () => {
+  return busy('Fechando a malha', async () => {
+    const t0 = performance.now();
     const r = await run('repair', { part: geom(part) });
-    replaceParts([part], [makePart({ ...r, name: part.name, filament: part.filament })]);
-    status(`Malha reparada: ${r.removed} triângulos defeituosos removidos e ${r.filled} criados para fechar buracos.`);
+    const text = `${nameOf(part)}: ${closeText(r, bbox(part.positions).size)}`;
+    const row = importReport?.rows.find((x) => x.id === part.id);
+    if (r.ok) {
+      const np = makePart({ ...part, positions: r.positions, indices: r.indices, paint: r.paint, home: null, pins: null });
+      replaceParts([part], [np]);
+      if (row) { Object.assign(row, { id: np.id, state: 'fixed', verdict: closeText(r).replace(/ Ctrl\+Z desfaz\.$/, ''), did: [], health: meshHealth(np.positions, np.indices) }); renderImportReport(); }
+      hideNotice();
+    } else notice(text, 'error');
+    status(`${text}${r.ok ? ` (${fmtSecs(t0)})` : ''}`, !r.ok);
   });
 }
+$('btn-close-mesh').addEventListener('click', () => {
+  const parts = selectedParts();
+  if (parts.length !== 1) return status('Selecione uma peça (só uma) para fechar a malha.', true);
+  repairPart(parts[0]);
+});
 
 // --- Tamanho e posição --------------------------------------------------------------
 
@@ -1319,21 +1451,19 @@ $('btn-arrange').addEventListener('click', () => {
 $('btn-check').addEventListener('click', () => {
   const parts = selectedParts();
   if (parts.length !== 1) return status('Selecione uma peça para verificar.', true);
-  const r = meshReport(parts[0].positions, parts[0].indices);
-  const ok = !r.openEdges && !r.nonManifoldEdges && !r.flippedEdges;
-  const lines = [
-    `Triângulos: ${r.triangles.toLocaleString('pt-BR')}`,
-    `Bordas abertas (furos): ${r.openEdges}${r.openEdges ? '  ← em vermelho na tela' : ''}`,
-    `Arestas com 3+ faces: ${r.nonManifoldEdges}`,
-    `Faces invertidas: ${r.flippedEdges}`,
-    `Faces de área zero: ${r.zeroArea}`,
-    `Pedaços soltos: ${r.pieces}`,
-    ok ? '✔ Malha fechada: pronta para cortar.' : '✖ Malha com defeito: use ⚕ Reparar na lista de peças.',
-  ];
-  $('check-report').textContent = lines.join('\n');
-  $('check-report').hidden = false;
+  const part = parts[0], r = meshReport(part.positions, part.indices);
+  const h = meshHealth(part.positions, part.indices);
+  const box = $('check-report');
+  box.textContent = '';
+  box.classList.toggle('bad', !h.closed);
+  box.append(reportRow({
+    name: nameOf(part), id: null, state: h.closed ? 'ok' : 'bad', health: h, did: [],
+    verdict: h.closed ? 'Fechada: sim. Pronta para cortar e imprimir.' : 'Fechada: não. Use "Fechar malha" aqui embaixo.',
+    warn: [r.zeroArea ? `${pl(r.zeroArea, 'face', 'faces')} sem área.` : '', r.pieces > 1 ? `${r.pieces} pedaços soltos na mesma peça.` : ''].filter(Boolean).join(' '),
+  }, true));
+  box.hidden = false;
   viewer.showEdges(r.openSegments);
-  status(ok ? 'Malha sem defeitos.' : 'Malha com defeitos: veja o relatório no painel.', !ok);
+  status(h.closed ? 'Malha fechada, sem defeitos.' : 'Malha com defeitos: veja o relatório no painel.', !h.closed);
 });
 
 $('btn-clean').addEventListener('click', () => {
@@ -3405,6 +3535,7 @@ onChange(() => {
   updateGizmo();
   viewer.showEdges(null);
   $('check-report').hidden = true;
+  if (reportKey() !== lastReportKey) renderImportReport(); // os botões somem se a peça mudou
   $('btn-undo').disabled = !canUndo();
   $('btn-redo').disabled = !canRedo();
   // Botões que não fazem sentido sem peça (ou sem seleção) ficam desligados, com o motivo na dica
@@ -3431,13 +3562,125 @@ onChange(() => {
   renderLegend();
 });
 
+// --- Cena guardada no navegador -------------------------------------------------------
+// A página de testes abre o app no mesmo endereço (?teste=...): ela não pode encostar na cena guardada de verdade.
+const query = new URLSearchParams(location.search);
+const keeper = createSceneKeeper({
+  dbName: query.has('teste') ? (query.has('guardar') ? `parte3d-teste-${query.get('guardar')}` : null) : 'parte3d',
+  onState: renderSaveState,
+});
+const when = (at) => {
+  const d = new Date(at), h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `hoje às ${h}` : `${d.toLocaleDateString('pt-BR')} às ${h}`;
+};
+const fmtMB = (b) => (b < 1048576 ? 'menos de 1 MB' : `${Math.round(b / 1048576).toLocaleString('pt-BR')} MB`);
+
+function renderSaveState(k) {
+  $('keep-scene').checked = k.on;
+  $('keep-scene').disabled = k.mode === 'other';
+  const full = k.error?.name === 'QuotaExceededError';
+  const text = !k.on ? 'A cena some ao fechar a aba.' : {
+    off: '',
+    other: 'Outra aba do Parte3D está guardando a cena dela: a desta aba não é guardada.',
+    saving: 'Guardando…',
+    saved: `Cena guardada ${when(k.at)} (${fmtMB(k.bytes)}).`,
+    empty: 'Nada para guardar ainda.',
+    error: full ? 'Não coube no espaço do navegador: esta cena NÃO está guardada. Exporte o 3MF para não perder o trabalho.'
+      : `Não consegui guardar nem ler a cena neste navegador (${k.error?.message || 'erro desconhecido'}). Exporte o 3MF para não perder o trabalho.`,
+  }[k.mode];
+  const noCopy = k.on && k.backupError ? ' A cópia da cena anterior não coube no navegador: Ctrl+Z ainda volta, mas só até fechar a aba.' : '';
+  $('save-state').textContent = text + noCopy;
+  $('save-state').classList.toggle('warn', k.on && (k.mode === 'error' || k.mode === 'other' || !!noCopy));
+  $('prev-scene').hidden = !k.backup;
+  if (k.backup) $('prev-text').textContent = `Cena anterior guardada: ${friendlyBase(k.backup.name, 1)}, ${pl(k.backup.count, 'peça', 'peças')}, ${when(k.backup.at)}.`;
+}
+
+$('keep-scene').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  if (!on && keeper.info.backup) {
+    const go = await ask({
+      title: 'Parar de guardar a cena',
+      text: 'A cena guardada e a cena anterior serão apagadas deste navegador e não dá para recuperar. A cena aberta agora continua na tela.',
+      buttons: [{ value: 'quiet', label: 'Cancelar', kind: 'quiet' }, { value: 'go', label: 'Parar e apagar', kind: 'primary' }],
+    });
+    if (go !== 'go') { e.target.checked = true; return; }
+  }
+  await keeper.setOn(on);
+  status(on ? 'A cena passa a ser guardada neste navegador.' : 'A cena não é mais guardada, e o que estava guardado foi apagado.');
+});
+
+$('btn-prev-open').addEventListener('click', () => busy('Abrindo a cena anterior', async () => {
+  openTool(null);
+  const s = await keeper.swapBackup();
+  if (!s) return;
+  importReport = null;
+  renderImportReport();
+  viewer.frame(state.parts);
+  status(`Cena anterior de volta: ${pl(s.parts.length, 'peça', 'peças')}.${keeper.info.backup ? ' A que estava aberta ficou guardada no lugar dela.' : ''}`);
+}));
+$('btn-prev-drop').addEventListener('click', async () => {
+  const go = await ask({
+    title: 'Apagar a cena anterior',
+    text: `${$('prev-text').textContent} Apagar de vez? Não dá para recuperar.`,
+    buttons: [{ value: 'quiet', label: 'Cancelar', kind: 'quiet' }, { value: 'go', label: 'Apagar', kind: 'primary' }],
+  });
+  if (go !== 'go') return;
+  await keeper.forgetBackup();
+  status('Cena anterior apagada deste navegador.');
+});
+
+$('btn-reset').addEventListener('click', async () => {
+  const has = state.parts.length > 0, saves = keeper.on && !['off', 'other', 'error'].includes(keeper.info.mode);
+  const go = await ask({
+    title: 'Resetar tudo',
+    text: `${has ? `A cena tem ${pl(state.parts.length, 'peça', 'peças')} e vai ficar vazia. ${saves ? 'Uma cópia fica guardada em "Cena anterior", no painel Arquivo.' : 'Ela NÃO está sendo guardada: exporte antes se quiser ficar com ela.'}` : 'A cena já está vazia.'}\n`
+      + 'Resetar tudo também volta impressora, pinos, contorno e as outras opções ao padrão e recarrega a página.',
+    buttons: [{ value: 'quiet', label: 'Cancelar', kind: 'quiet' }, ...(has ? [{ value: 'scene', label: 'Só a cena', kind: 'ghost' }] : []), { value: 'all', label: 'Resetar tudo', kind: 'primary' }],
+  });
+  if (go !== 'scene' && go !== 'all') return;
+  await busy('Resetando', async () => {
+    openTool(null);
+    // Sem cópia guardada não apaga nada calado
+    if (has && saves && !await keeper.backup()) throw new Error('Não consegui guardar a cópia da cena, então nada foi apagado. Exporte o 3MF e tente de novo.');
+    importReport = null;
+    renderImportReport();
+    hideNotice();
+    state.selected.clear();
+    if (has) commit({ parts: [], name: 'modelo', filaments: PALETTE.slice(0, 4).map((color) => ({ color, auto: true })), nextJoint: 1, extraPlates: 0 });
+    await keeper.flush();
+    if (go === 'all') {
+      if (!query.has('teste')) for (const k of Object.keys(localStorage)) if (k.startsWith('parte3d.')) localStorage.removeItem(k);
+      location.reload();
+      return;
+    }
+    status(`Cena vazia.${saves ? ' A anterior está guardada no painel Arquivo;' : ''} Ctrl+Z desfaz.`);
+  });
+});
+
 // Acesso pelo console do navegador, para depuração e testes manuais
 window.__parte3d = { state, viewer, printer, run };
 // Contorno em andamento (para testar o fluxo sem desenhar o traço com o mouse)
 Object.defineProperty(window.__parte3d, 'contour', { get: () => contour });
 window.__parte3d.joints = joints;
+window.__parte3d.keeper = keeper;
 
 updatePaintMode();
 showPrinter();
 touch();
 viewer.frame();
+
+// Cena guardada da última vez: abre sozinha (com aviso, e perguntando antes se da outra vez a aba caiu no meio)
+keeper.start({
+  beforeLoad: (k) => status(`Abrindo a cena guardada (${pl(k.count, 'peça', 'peças')})…`),
+  askCrashed: (k, prev) => ask({
+    title: 'A cena guardada não terminou de abrir',
+    text: `Da última vez a página fechou enquanto abria "${k.name}" (${pl(k.count, 'peça', 'peças')}, ${fmtMB(k.bytes)}), talvez por falta de memória. Tento abrir de novo?\n`
+      + `Se começar vazio, ela fica em "Cena anterior", no painel Arquivo${prev ? `, no lugar de "${prev.name}"` : ''}.`,
+    buttons: [{ value: 'quiet', label: 'Começar vazio', kind: 'ghost' }, { value: 'open', label: 'Tentar abrir', kind: 'primary' }],
+  }),
+}).then((k) => {
+  if (!k) return;
+  if (k.error) { status('Não consegui abrir a cena guardada neste navegador. Abra o arquivo de novo; a próxima cena toma o lugar dela.', true); return; }
+  viewer.frame(state.parts);
+  status(`Cena guardada ${when(k.at)} aberta de novo: ${pl(k.count, 'peça', 'peças')}. Para começar do zero, "Resetar tudo" no painel Arquivo.`);
+});

@@ -146,6 +146,124 @@ export function repairTopology(mesh, maxRounds = 6) {
   return { mesh: { positions: mesh.positions, indices: new Uint32Array(tris) }, removed, filled, ok: false };
 }
 
+/**
+ * Diagnóstico da malha para o relatório: arestas abertas (usadas por 1 triângulo), quantos buracos elas formam e a
+ * medida do maior (mm), arestas com 3 ou mais faces e arestas entre faces viradas para lados opostos.
+ * Ordena as arestas num array só (com milhões de triângulos, um Map por aresta estoura a memória).
+ */
+export function meshHealth(positions, indices) {
+  const nv = positions.length / 3, n = indices.length;
+  const keys = new Float64Array(n);
+  for (let t = 0; t < n; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = indices[t + k], b = indices[t + ((k + 1) % 3)];
+      keys[t + k] = a < b ? (a * nv + b) * 2 : (b * nv + a) * 2 + 1;
+    }
+  }
+  keys.sort();
+  let openEdges = 0, nonManifoldEdges = 0, flippedEdges = 0;
+  const parent = new Map();
+  const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (let i = 0; i < n;) {
+    const e = Math.floor(keys[i] / 2);
+    let j = i, back = 0;
+    while (j < n && Math.floor(keys[j] / 2) === e) { back += keys[j] % 2; j++; }
+    const uses = j - i;
+    if (uses === 1) {
+      openEdges++;
+      const b = e % nv, a = (e - b) / nv;
+      for (const v of [a, b]) if (!parent.has(v)) parent.set(v, v);
+      parent.set(find(a), find(b));
+    } else if (uses > 2) nonManifoldEdges++;
+    else if (back !== 1) flippedEdges++;
+    i = j;
+  }
+  const boxes = new Map();
+  for (const v of parent.keys()) {
+    const r = find(v);
+    let b = boxes.get(r);
+    if (!b) boxes.set(r, (b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]));
+    for (let k = 0; k < 3; k++) { const x = positions[v * 3 + k]; b[k] = Math.min(b[k], x); b[k + 3] = Math.max(b[k + 3], x); }
+  }
+  let maxHole = 0;
+  for (const b of boxes.values()) maxHole = Math.max(maxHole, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]));
+  return {
+    triangles: n / 3, openEdges, holes: boxes.size, maxHole, nonManifoldEdges, flippedEdges,
+    closed: n > 0 && !openEdges && !nonManifoldEdges && !flippedEdges,
+  };
+}
+
+/**
+ * Vira as faces que estão ao contrário das vizinhas (espalha o sentido pelas arestas de 2 faces; em cada pedaço vale o
+ * sentido da maioria). Devolve { mesh, flipped } (flipped = quantas faces virou).
+ */
+export function orientFaces(mesh) {
+  const { indices } = mesh, nt = indices.length / 3;
+  const edges = new Map(); // aresta → até 2 usos: triângulo * 2 + sentido; null = 3 ou mais faces
+  for (let t = 0; t < nt; t++) {
+    for (let k = 0; k < 3; k++) {
+      const a = indices[t * 3 + k], b = indices[t * 3 + ((k + 1) % 3)];
+      const key = a < b ? a * 4294967296 + b : b * 4294967296 + a;
+      const e = edges.get(key), use = t * 2 + (a < b ? 0 : 1);
+      if (e === undefined) edges.set(key, [use]);
+      else if (e && e.length < 2) e.push(use);
+      else edges.set(key, null);
+    }
+  }
+  const near = Array.from({ length: nt }, () => []);
+  for (const e of edges.values()) {
+    if (e?.length !== 2) continue;
+    const [p, q] = e, t = p >> 1, u = q >> 1, clash = (p & 1) === (q & 1) ? 1 : 0;
+    if (t === u) continue;
+    near[t].push(u * 2 + clash);
+    near[u].push(t * 2 + clash);
+  }
+  const flip = new Int8Array(nt).fill(-1);
+  let flipped = 0;
+  for (let s = 0; s < nt; s++) {
+    if (flip[s] >= 0) continue;
+    flip[s] = 0;
+    const group = [s];
+    let ones = 0;
+    for (let i = 0; i < group.length; i++) {
+      for (const link of near[group[i]]) {
+        const u = link >> 1;
+        if (flip[u] >= 0) continue;
+        flip[u] = flip[group[i]] ^ (link & 1);
+        ones += flip[u];
+        group.push(u);
+      }
+    }
+    if (ones * 2 > group.length) { for (const t of group) flip[t] ^= 1; ones = group.length - ones; }
+    flipped += ones;
+  }
+  const out = indices.slice();
+  for (let t = 0; t < nt; t++) if (flip[t]) { out[t * 3 + 1] = indices[t * 3 + 2]; out[t * 3 + 2] = indices[t * 3 + 1]; }
+  return { mesh: { positions: mesh.positions, indices: out }, flipped };
+}
+
+/** Separa a malha nos pedaços ligados por vértices: lista de { positions, indices }. */
+export function splitShells(mesh) {
+  const nv = mesh.positions.length / 3, I = mesh.indices;
+  const parent = new Int32Array(nv).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let t = 0; t < I.length; t += 3) { parent[find(I[t])] = find(I[t + 1]); parent[find(I[t + 1])] = find(I[t + 2]); }
+  const groups = new Map();
+  for (let t = 0; t < I.length; t += 3) {
+    const r = find(I[t]);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(I[t], I[t + 1], I[t + 2]);
+  }
+  return [...groups.values()].map((list) => {
+    const map = new Map(), pos = [];
+    const indices = new Uint32Array(list.map((v) => {
+      if (!map.has(v)) { map.set(v, map.size); pos.push(mesh.positions[v * 3], mesh.positions[v * 3 + 1], mesh.positions[v * 3 + 2]); }
+      return map.get(v);
+    }));
+    return { positions: new Float32Array(pos), indices };
+  });
+}
+
 /** Expande a malha indexada para uma lista plana de triângulos (9 números cada). */
 export function toFlat(mesh) {
   const { positions: p, indices: ix } = mesh;

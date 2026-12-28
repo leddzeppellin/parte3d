@@ -74,6 +74,19 @@
           <button id="btn-example" class="ghost" title="Abre um modelo de exemplo (200 mm, 3 cores)">Exemplo</button>
           </div>
           <p class="privacy" title="O Parte3D roda inteiro no navegador: o modelo é lido e processado no seu computador e nunca é enviado para um servidor."><span aria-hidden="true">🔒</span> Seu arquivo não sai do seu computador.</p>
+          <div id="import-report" class="import-report" hidden></div>
+          <div class="scene-store">
+            <label class="inline check" title="Guarda as peças neste navegador, neste computador, para continuar depois de fechar a aba. Desligar apaga o que está guardado."><input type="checkbox" id="keep-scene" checked> Guardar a cena neste navegador</label>
+            <p class="hint" id="save-state" role="status"></p>
+            <div id="prev-scene" hidden>
+              <p class="hint" id="prev-text"></p>
+              <div class="pair">
+                <button id="btn-prev-open" class="ghost" title="Troca a cena de agora pela anterior; a de agora fica guardada no lugar dela">Voltar à anterior</button>
+                <button id="btn-prev-drop" class="ghost" title="Apaga de vez a cena anterior deste navegador">Apagar a anterior</button>
+              </div>
+            </div>
+            <button id="btn-reset" class="ghost" title="Esvazia a cena; pergunta antes e guarda uma cópia">Resetar tudo</button>
+          </div>
         </div>
       </section>
 
@@ -166,7 +179,8 @@
         <h2>Malha: verificar e simplificar</h2>
         <div class="panel-body">
           <button id="btn-check" class="ghost">Verificar malha da peça selecionada</button>
-          <pre id="check-report" class="report" hidden></pre>
+          <div id="check-report" class="import-report" hidden></div>
+          <button id="btn-close-mesh" class="ghost" title="Tampa buracos, vira faces ao contrário e refaz arestas ruins. Diz se conseguiu; se não, a peça fica como estava">Fechar malha da peça selecionada</button>
           <div class="row2">
             <label class="inline">Remover pedaços &lt; mm³ <input type="number" id="clean-min" value="5" min="0" step="1"></label>
             <button id="btn-clean" class="ghost">Remover</button>

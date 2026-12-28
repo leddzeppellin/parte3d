@@ -4,6 +4,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.21.0] - 2026-12-27
+### Adicionado
+- Relatório da importação no painel Arquivo: por peça, faces, buracos, arestas com 3 ou mais faces, faces ao contrário, se é fechada e o que o app consertou ao abrir. Peça com defeito nunca entra calada: aviso na vista 3D e botões "Fechar malha" e "Ver os buracos".
+- Aviso quando um buraco grande ganha uma tampa reta. Tempo de abertura na barra de status.
+- Cena guardada no próprio navegador: fechou ou recarregou a página, as peças voltam. Dá para desligar no painel Arquivo.
+- "Cena anterior": Substituir e Resetar guardam uma cópia da cena que saiu, e "Voltar à anterior" troca as duas.
+- "Resetar tudo": só a cena, ou a cena e todas as opções. Pergunta antes.
+### Mudado
+- "Fechar malha" (antes "Reparar", ⚕) só troca a peça se ela ficou mesmo fechada; se não, diz o que sobrou e não muda nada. "Verificar malha" usa o mesmo relatório.
+### Corrigido
+- Peça do avesso ou com algumas faces viradas é acertada ao abrir (os cortes saíam ao contrário).
+
 ## [0.20.0] - 2026-12-27
 ### Adicionado
 - Encaixes editados um a um antes de cortar, no corte por contorno e no corte por plano ("Ver e editar os encaixes"): arraste o pino na face do corte, gire, mude tipo, formato, largura, comprimento, quanto entra em cada peça e folga só daquele pino, inverta macho e fêmea, ponha e tire pinos. "Usar em todos" copia as medidas.

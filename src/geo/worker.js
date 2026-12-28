@@ -2,7 +2,7 @@
 // por cor) rodam aqui, fora da tela, usando a biblioteca manifold-3d (WASM).
 // Observação: import maps não valem dentro de workers, por isso as URLs completas.
 import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js';
-import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint } from './mesh.js';
+import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint, meshHealth, orientFaces, splitShells } from './mesh.js';
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
@@ -90,16 +90,40 @@ function toManifold(mesh, info = {}) {
       info.repair = { welded: true, removed: 0, filled: 0 };
       return man;
     } catch { /* continua */ }
-    // Terceira: conserta arestas defeituosas e fecha buracos.
-    const fixed = repairTopology(welded);
+    // Terceira: só vira as faces que estão ao contrário das vizinhas (não perde nenhum triângulo).
+    const oriented = orientFaces(welded);
+    if (oriented.flipped) {
+      try {
+        const man = attempt(oriented.mesh);
+        info.repair = { welded: true, removed: 0, filled: 0, flipped: oriented.flipped };
+        return man;
+      } catch { /* continua */ }
+    }
+    // Quarta: conserta arestas defeituosas e fecha buracos.
+    const fixed = repairTopology(oriented.mesh);
     try {
       const man = attempt(fixed.mesh);
-      info.repair = { welded: true, removed: fixed.removed, filled: fixed.filled };
+      info.repair = { welded: true, removed: fixed.removed, filled: fixed.filled, flipped: oriented.flipped };
       return man;
     } catch {
       throw err;
     }
   }
+}
+
+/** É um sólido de verdade (não vazio nem uma folha sem espessura)? */
+function hasVolume(man) {
+  if (man.isEmpty()) return false;
+  const b = man.boundingBox();
+  const d = [0, 1, 2].map((k) => b.max[k] - b.min[k]);
+  return Math.abs(man.volume()) > 1e-6 * Math.max(...d) ** 3 * 1e-3;
+}
+
+/** Vira todas as faces para fora (malha inteira do avesso). */
+function turnOut(man) {
+  const m = fromManifold(man), I = m.indices;
+  for (let t = 0; t < I.length; t += 3) { const x = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = x; }
+  return track(new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: m.positions, triVerts: I })));
 }
 
 function fromManifold(man) {
@@ -1391,9 +1415,29 @@ const OPS = {
   // Só para os testes: simula o WASM abortando (falta de memória), para conferir que o worker é recriado
   crashTest() { throw new Error('Aborted(). Build with -sASSERTIONS for more info.'); },
 
-  validate({ mesh, negatives }) {
+  /**
+   * Confere (e conserta) a malha de uma peça que está entrando. `report`: devolve também `before` (diagnóstico do que
+   * veio no arquivo) e, se não der para fechar, `failed` com o motivo em vez de erro (falta de memória continua erro).
+   */
+  validate({ mesh, negatives, report = false }) {
     const info = {};
-    let man = toManifold(mesh, info);
+    let before = null;
+    if (report) {
+      before = meshHealth(mesh.positions, mesh.indices);
+      // Vértices repetidos (cada face com os seus) parecem furos: conta de novo com eles juntos
+      if (before.openEdges) { const w = weld(toFlat(mesh)); before = { ...meshHealth(w.positions, w.indices), triangles: before.triangles }; }
+    }
+    let man;
+    try {
+      man = toManifold(mesh, info);
+      if (report && !hasVolume(man)) return { failed: 'flat', before };
+    } catch (err) {
+      if (!report || /abort|memory|out of bounds|allocation|array length/i.test(String(err?.message || err))) throw err;
+      return { failed: 'open', before };
+    }
+    // Todas as faces viradas para dentro: o volume sai negativo e os cortes sairiam ao contrário
+    const insideOut = report && man.volume() < 0;
+    if (insideOut) man = turnOut(man);
     // Peças negativas do slicer (texto gravado, furos): subtraídas da peça. Uma negativa que não fecha é ignorada.
     let carved = false;
     if (negatives?.length) {
@@ -1407,7 +1451,7 @@ const OPS = {
         carved = man.volume() < before - 1e-6;
       }
     }
-    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null, carved };
+    return { mesh: fromManifold(man), volume: man.volume(), tris: man.numTri(), repair: info.repair || null, carved, before, insideOut };
   },
 
   cut({ part, normal, offset, conn, joint = 1 }) {
@@ -2085,11 +2129,76 @@ const OPS = {
     });
   },
 
+  /**
+   * Fechar malha: solda, vira faces, tira arestas ruins e tampa buracos, com soldas cada vez mais largas; se a peça
+   * inteira não fecha, tenta pedaço por pedaço e deixa de fora os que não têm espessura (só se forem pouco da peça).
+   * Só diz `ok` se o resultado é mesmo um sólido fechado do mesmo tamanho; senão devolve o que sobrou de defeito.
+   */
   repair({ part }) {
-    const welded = weld(toFlat(part), 0.01);
-    const fixed = repairTopology(welded);
-    const man = toManifold(fixed.mesh);
-    return { ...fromManifold(man), paint: part.paint, removed: fixed.removed, filled: fixed.filled };
+    const flat = toFlat(part), size = bbox(part.positions).size;
+    const base = weld(flat);
+    const before = meshHealth(base.positions, base.indices);
+    let best = before;
+    const close = (mesh) => {
+      const o = orientFaces(mesh);
+      const f = repairTopology(o.mesh, 20);
+      const h = meshHealth(f.mesh.positions, f.mesh.indices);
+      const bad = (x) => x.openEdges + x.nonManifoldEdges + x.flippedEdges;
+      if (h.triangles && bad(h) < bad(best)) best = h;
+      try {
+        const m = f.mesh;
+        const mm = new M.Mesh({ numProp: 3, vertProperties: m.positions, triVerts: m.indices });
+        mm.merge();
+        let man = track(new M.Manifold(mm));
+        if (!hasVolume(man)) return null;
+        if (man.volume() < 0) man = turnOut(man);
+        // Chapa solta "fecha" com duas faces coladas, sem volume: não é sólido, sai da peça (e o texto conta)
+        const box = man.boundingBox(), total = man.surfaceArea();
+        const all = man.decompose().map(track), solid = all.filter(hasVolume);
+        const flats = all.length - solid.length;
+        if (flats) {
+          man = track(M.Manifold.compose(solid));
+          // O que sairia é boa parte da peça (terreno aberto com um cubinho solto): isso não é consertar
+          if (man.surfaceArea() < total * 0.85) return null;
+        }
+        return { man, box, removed: f.removed, filled: f.filled, flipped: o.flipped, flats };
+      } catch { return null; }
+    };
+    const done = (r, extra = {}) => ({
+      ok: true, ...fromManifold(r.man), paint: part.paint, before, volume: r.man.volume(), dropped: r.flats,
+      removed: r.removed, filled: r.filled, flipped: r.flipped, ...extra,
+    });
+    for (const tol of [1e-3, 0.01, 0.05]) {
+      const r = close(weld(flat, tol));
+      if (!r) continue;
+      const b = r.box;
+      if (size.every((s, k) => b.max[k] - b.min[k] >= s * 0.98 - 0.1)) return done(r);
+    }
+    const shells = splitShells(weld(flat, 1e-3));
+    if (shells.length > 1 && shells.length <= 500) {
+      const area = (m) => {
+        let s = 0;
+        const P = m.positions, I = m.indices;
+        for (let t = 0; t < I.length; t += 3) {
+          const p = [0, 1, 2].map((k) => P.subarray(I[t + k] * 3, I[t + k] * 3 + 3));
+          s += Math.hypot(...cross([0, 1, 2].map((k) => p[1][k] - p[0][k]), [0, 1, 2].map((k) => p[2][k] - p[0][k]))) / 2;
+        }
+        return s;
+      };
+      const good = [];
+      let lost = 0, total = 0;
+      for (const m of shells) {
+        const a = area(m), r = close(m);
+        total += a;
+        if (r) good.push(r); else lost += a;
+      }
+      if (good.length && lost <= total * 0.1) {
+        const sum = (k) => good.reduce((s, r) => s + r[k], 0);
+        const man = good.length > 1 ? track(M.Manifold.union(good.map((r) => r.man))) : good[0].man;
+        return done({ man, removed: sum('removed'), filled: sum('filled'), flipped: sum('flipped') }, { dropped: shells.length - good.length + sum('flats') });
+      }
+    }
+    return { ok: false, before, after: best };
   },
 
   example() {

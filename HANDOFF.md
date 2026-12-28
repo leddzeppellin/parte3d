@@ -10,11 +10,25 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.20.0)
+## Estado atual (v0.21.0)
 
-**Funciona e está testado** (115 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (120 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Relatório da importação e cena guardada (v0.21.0, item 5, o último da ordem combinada).**
+  - Malha: `meshHealth`, `orientFaces`, `splitShells` em `src/geo/mesh.js`. Op `validate` com `report: true` devolve `before`
+    (números do arquivo) e `insideOut`, ou `{ failed: 'flat' | 'open' }` sem lançar erro: a peça entra como veio e a linha
+    fica vermelha. Op `repair` devolve `{ ok: false, before, after }` quando não fecha; chapa sem volume sai da peça só
+    se for até ~10% da superfície. Textos em `src/importreport.js` (`judge`, `healthLines`, `closeText`); tela em
+    `renderImportReport`/`reportRow` (main.js), usada também pelo Verificar malha.
+  - Cena: `src/io/scenestore.js` (IndexedDB `parte3d`, gavetas `current` e `backup`, uma malha por peça, tudo numa
+    transação) e `src/scenekeeper.js` (guarda 1 s depois da mudança; seleção não conta; ao fechar guardando, o navegador
+    pergunta). Só uma aba guarda (`navigator.locks`); as outras avisam e assumem quando ela fecha. Marca
+    `parte3d.restoring`: se a página caiu enquanto abria a cena, pergunta antes de tentar de novo.
+  - **Testes:** com `?teste=` na URL nada é guardado; `&guardar=<nome>` usa um banco só do teste. Nunca abrir o app num
+    teste sem `?teste=`: `/tests/` tem a mesma origem e mexeria na cena de verdade.
+  - **Loki (148 mil faces):** guarda em segundo plano (pausa máxima de 15 ms na tela), 3 MB, reabre em menos de 1 s.
+  - **Não guarda:** o histórico do Ctrl+Z nem ferramenta aberta. Duas abas e falta de espaço não foram testadas na tela.
 - **Encaixe individual por pino (v0.20.0, item 4 da ordem combinada).** Vale no Contorno (a prévia já abre com o editor)
   e no corte por plano (botão "Ver e editar os encaixes", no lugar do antigo "Pôr com o mouse").
   - `src/geo/pins.js` (sem dependências, página e worker): a ficha do pino `{ p, kind, shape, style, size, len2, up, down,
@@ -547,10 +561,10 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.20.0 publicada (encaixe por pino):** o Rick testar no chifre do Loki: ver o pino antes de cortar, arrastar para
-   caber na parede, mudar o tamanho, inverter o lado e cortar; imprimir um pino preso invertido e um em D. Depois, último
-   item da ordem: relatório da importação + cena guardada no navegador com "Resetar tudo". Ideias em aberto: a mesma
-   edição por pino no Dividir cor; acelerar a divisão ao longo do contorno (25 a 35 s no Loki neste PC).
+0. **O usuário testa** a v0.21.0 (relatório e cena guardada) e as anteriores ainda não testadas: v0.20.0 (pino a pino),
+   v0.19.0 (Mesa), v0.18.0 (Seguir o sulco) e v0.17.0 (Propor partes). A ordem combinada em 2026-12-21 terminou. Em
+   aberto: Flash Studio (mesas 2 e 3, exportar o G-code e o erro "caminho fora da placa" da mesa 1); edição por pino no
+   Dividir cor; acelerar a divisão do contorno (25 a 35 s no Loki); imprimir um pino de pressão e uma cauda de andorinha.
 0. **v0.19.0 publicada (Mesa):** o Rick testar: selecionar uma peça, Tamanho → Deitar na melhor face, ver o critério
    e trocar de face na lista; escalar pela altura (ex.: 200 mm) e ver o antes/depois; abrir o 3MF no Flash Studio e
    fatiar. (v0.18.0 Seguir o sulco e v0.17.0 Propor partes também esperam o teste.) Depois seguir a ordem combinada:
@@ -594,6 +608,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-27 · PC Usuario-PC (Windows) · v0.21.0: Relatório da importação e Fechar malha honesto (meshHealth, orientFaces, importreport.js), cena guardada no navegador com cena anterior e Resetar tudo (scenestore.js, scenekeeper.js). 120 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.20.0: Encaixe individual por pino na prévia do corte (pins.js, jointeditor.js, ops `cutPlan` e `pinCheck`): arrastar, girar, medidas, formato D e retângulo, inverter, encurtar para caber, vista separada; corrige pino por migalha da face. 115 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.19.0: Mesa: critério do deitar (layflat.js: contato, altura, suporte, opções para trocar, aviso de pouco apoio), escala pela altura/maior lado com antes/depois, aviso de peça maior que a mesa, margem da borda no Organizar, G92 E0 no 3MF (some o erro ao abrir no Flash Studio). 110 testes.
 - 2026-12-22 · PC Usuario-PC (Windows) · v0.18.0: Seguir o sulco no contorno (snapToGroove em segment.js, op `snapTrace`, traço verde na prévia, distância ajustável). 108 testes.

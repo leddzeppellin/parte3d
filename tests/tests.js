@@ -1,7 +1,7 @@
 // Testes que rodam no navegador. Cada teste lança erro se falhar.
 import { decodePaint, encodePaint } from '../src/io/paint.js';
 import { load3MF, parseMeshBody } from '../src/io/threemf.js';
-import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, maxFilament } from '../src/geo/mesh.js';
+import { repairTopology, meshReport, meshHealth, bbox, paintAreas, meshVolume, weightOf, maxFilament } from '../src/geo/mesh.js';
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, rotateGroup, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
@@ -9,6 +9,8 @@ import { normPin, copyPinSettings, holeSides, fitPinDepth, pinLevel } from '../s
 import { measureFace, rankFaces, weakSupport } from '../src/geo/layflat.js';
 import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/load.js';
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
+import { createSceneStore } from '../src/io/scenestore.js';
+import { judge, closeText } from '../src/importreport.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
 import { smoothTrace, isClosedTrace, closableTrace, isTraceSlip, traceNormal, membrane } from '../src/geo/contour.js';
@@ -2460,6 +2462,170 @@ test('seguir sulco: esfera lisa não tem sulco (o traço fica como foi feito)', 
   }
   const r = await run('snapTrace', { part, trace, normals, tol: 4 });
   assert(r.failed || r.groove < 0.25, `esfera lisa: ${Math.round(r.groove * 100)}% no sulco`);
+});
+
+// --- Relatório da importação e Fechar malha ------------------------------------------
+
+/** Cubo sem as faces de índice em `drop` e com as de `flip` viradas. */
+const damaged = (s, drop = [], flip = []) => {
+  const c = cube(s), out = [];
+  for (let t = 0; t < c.indices.length / 3; t++) {
+    if (drop.includes(t)) continue;
+    const [a, b, d] = c.indices.subarray(t * 3, t * 3 + 3);
+    out.push(...(flip.includes(t) ? [a, d, b] : [a, b, d]));
+  }
+  return { positions: c.positions, indices: new Uint32Array(out) };
+};
+
+test('relatório: cubo fechado, com buraco, do avesso e com uma face virada', async () => {
+  const check = async (mesh) => { const v = await run('validate', { mesh, report: true }); return { v, j: judge(v, [20, 20, 20]) }; };
+  const all = [...Array(12).keys()];
+  let r = await check(damaged(20));
+  assert(r.j.state === 'ok' && r.v.before.triangles === 12 && r.v.before.closed && near(r.v.volume, 8000, 0.1), 'fechado: ' + JSON.stringify(r.j));
+  r = await check(damaged(20, [3]));
+  assert(r.j.state === 'fixed' && r.v.before.openEdges === 3 && r.v.before.holes === 1 && near(r.v.volume, 8000, 0.1), 'buraco: ' + JSON.stringify(r.v.before));
+  assert(/1 buraco tampado/.test(r.j.did.join()) && /tampa reta/.test(r.j.warn), 'conta o buraco e avisa da tampa: ' + JSON.stringify(r.j));
+  r = await check(damaged(20, [], all));
+  assert(r.v.insideOut && r.j.state === 'fixed' && near(r.v.volume, 8000, 0.1) && meshVolume(r.v.mesh.positions, r.v.mesh.indices) > 0, 'avesso: ' + JSON.stringify(r.j));
+  r = await check(damaged(20, [], [5]));
+  assert(r.j.state === 'fixed' && r.v.before.flippedEdges === 3 && near(r.v.volume, 8000, 0.1), 'face virada: ' + JSON.stringify(r.j));
+});
+
+test('relatório e Fechar malha: chapa sem espessura não vira "consertada"', async () => {
+  const flat = { positions: new Float32Array([0, 0, 0, 20, 0, 0, 20, 20, 0, 0, 20, 0]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
+  const v = await run('validate', { mesh: flat, report: true });
+  assert(v.failed && judge(v).state === 'bad', 'chapa é defeito: ' + JSON.stringify(v));
+  const r = await run('repair', { part: flat });
+  assert(!r.ok && !r.positions && /Não consegui/.test(closeText(r)) && /ficou como estava/.test(closeText(r)), 'não finge: ' + closeText(r));
+  // Cubo com uma chapa solta ao lado: fecha o cubo e diz que tirou a chapa
+  const c = damaged(20, [3]);
+  const both = { positions: new Float32Array([...c.positions, ...flat.positions.map((x, i) => (i % 3 === 2 ? 40 : x / 2))]), indices: new Uint32Array([...c.indices, ...flat.indices.map((i) => i + c.positions.length / 3)]) };
+  const b = await run('repair', { part: both });
+  assert(b.ok && b.dropped === 1 && near(b.volume, 8000, 1) && meshHealth(b.positions, b.indices).closed, 'cubo e chapa: ' + JSON.stringify({ ok: b.ok, d: b.dropped, v: b.volume }));
+  assert(/saiu da peça/.test(closeText(b)), closeText(b));
+  // Chapa grande com um cubinho solto: tirar a chapa seria perder a peça
+  const k = cube(2);
+  const big = { positions: new Float32Array([...k.positions, ...flat.positions.map((x, i) => (i % 3 === 2 ? 5 : x))]), indices: new Uint32Array([...k.indices, ...flat.indices.map((i) => i + 8)]) };
+  assert(!(await run('repair', { part: big })).ok, 'não joga fora a maior parte');
+});
+
+test('Fechar malha: cubo com buraco e face virada fecha com o volume certo', async () => {
+  const r = await run('repair', { part: damaged(20, [2], [7]) });
+  assert(r.ok && near(r.volume, 8000, 1) && meshHealth(r.positions, r.indices).closed && r.filled > 0, JSON.stringify({ ok: r.ok, v: r.volume, f: r.filled }));
+});
+
+// --- Cena guardada no navegador ------------------------------------------------------
+
+const dropDb = (name) => new Promise((res) => { const q = indexedDB.deleteDatabase(name); q.onsuccess = q.onerror = q.onblocked = () => res(); });
+
+test('cena guardada: ida e volta, só malha nova é escrita, troca e limpeza', async () => {
+  const name = `parte3d-teste-store-${Date.now()}`;
+  const st = createSceneStore(name);
+  const count = () => new Promise((res, rej) => { const q = indexedDB.open(name); q.onerror = () => rej(q.error); q.onsuccess = () => { const db = q.result, k = db.transaction('meshes').objectStore('meshes').count(); k.onsuccess = () => { db.close(); res(k.result); }; }; });
+  try {
+    const c = cube(10);
+    const paint = { tris: c.positions.slice(0, 9), fil: [2] };
+    const a = makePart({ ...c, name: 'A', filament: 3, group: 2, paint, home: c.positions, pins: [{ p: [1, 2, 3], r: 2 }] }), b = makePart({ ...cube(5), name: 'B', pin: true });
+    b.hidden = true;
+    const scene = { name: 'cena', filaments: [{ color: '#112233' }], nextJoint: 4, extraPlates: 1, parts: [a, b] };
+    const w = await st.save('current', scene);
+    assert(w.bytes === c.positions.byteLength + c.indices.byteLength + paint.tris.byteLength + 8 + cube(5).positions.byteLength + cube(5).indices.byteLength, 'tamanho ' + w.bytes);
+    const r = await st.load('current');
+    assert(r.name === 'cena' && r.nextJoint === 4 && r.extraPlates === 1 && r.filaments[0].color === '#112233', 'cena');
+    const [p, q] = r.parts;
+    assert(p.name === 'A' && p.filament === 3 && p.group === 2 && p.paint.fil[0] === 2 && p.home.length === p.positions.length && p.pins[0].r === 2, 'peça A inteira');
+    assert(p.positions.every((x, i) => x === c.positions[i]) && q.pin && q.hidden, 'malha e peça B');
+    await st.save('backup', scene);
+    assert(await count() === 2, 'as duas gavetas dividem as malhas');
+    await st.save('current', { ...scene, parts: [makePart({ ...cube(7), name: 'C' })] });
+    assert(await count() === 3, 'só a nova entrou');
+    await st.swap();
+    assert((await st.info('current')).count === 2 && (await st.info('backup')).count === 1, 'trocou');
+    await st.remove('backup');
+    assert(await count() === 2 && await st.info('backup') === null, 'malha sem uso apagada');
+    await st.move('current', 'backup');
+    assert(await st.load('current') === null && (await st.load('backup')).parts.length === 2, 'moveu');
+  } finally { await st.close(); await dropDb(name); }
+});
+
+test('app: relatório ao abrir, cena volta ao recarregar, Substituir e Resetar guardam a anterior', async () => {
+  const tag = Date.now(), db = `parte3d-teste-${tag}`;
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  const wait = async (f, what = '', ms = 60000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('tempo esgotado ' + what); await new Promise((r) => setTimeout(r, 30)); } };
+  let win, $;
+  const mode = () => win.__parte3d.keeper.info.mode;
+  const load = async () => {
+    const old = frame.contentWindow?.__parte3d;
+    frame.src = `../index.html?teste=cena&guardar=${tag}&r=${Math.random()}`;
+    await wait(() => frame.contentWindow?.__parte3d?.keeper && frame.contentWindow.__parte3d !== old, 'abrir');
+    win = frame.contentWindow;
+    $ = (id) => win.document.getElementById(id);
+  };
+  const drop = (mesh, name) => {
+    const dt = new win.DataTransfer();
+    dt.items.add(new win.File([toSTL(mesh)], name));
+    $('file-input').files = dt.files;
+    $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+  };
+  const answer = async (label) => {
+    let b;
+    await wait(() => (b = $('ask').open && [...$('ask-buttons').querySelectorAll('button')].find((x) => x.textContent === label)), 'pergunta ' + label);
+    b.click();
+  };
+  document.body.appendChild(frame);
+  try {
+    await load();
+    // Chapa: entra, avisa, e o Fechar malha não finge
+    drop({ positions: new Float32Array([0, 0, 0, 20, 0, 0, 20, 20, 0, 0, 20, 0]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) }, 'chapa.stl');
+    await wait(() => win.__parte3d.state.parts.length === 1 && $('busy').hidden, 'chapa');
+    assert(!$('import-report').hidden && $('import-report').classList.contains('bad') && !$('notice').hidden && /não é fechada/.test($('notice-text').textContent), 'avisa: ' + $('notice-text').textContent);
+    const flat = win.__parte3d.state.parts[0];
+    $('import-report').querySelector('[data-fix]').click();
+    await wait(() => /Não consegui fechar/.test($('status').textContent) && $('busy').hidden, 'fechar');
+    assert(win.__parte3d.state.parts[0] === flat, 'peça como estava');
+    // Substituir por um cubo com buraco: consertado, e a chapa vira a cena anterior
+    drop(damaged(20, [3]), 'cubo.stl');
+    await answer('Substituir');
+    await wait(() => win.__parte3d.state.parts[0] !== flat && $('busy').hidden, 'cubo');
+    assert(/tampa reta/.test($('notice-text').textContent) && $('import-report').querySelector('details').open, 'avisa da tampa reta');
+    assert(/buraco tampado/.test($('import-report').textContent) && !$('import-report').classList.contains('bad'), $('import-report').textContent);
+    await wait(() => mode() === 'saved' && win.__parte3d.keeper.info.backup?.name === 'chapa', 'guardar: ' + mode());
+    // Seleção não faz guardar de novo
+    const at = win.__parte3d.keeper.info.at;
+    win.document.querySelector('#part-list li').click();
+    assert(mode() === 'saved', 'seleção não conta');
+    const want = Array.from(win.__parte3d.state.parts[0].positions);
+    await load();
+    await wait(() => win.__parte3d.state.parts.length === 1, 'reabrir');
+    assert(win.__parte3d.state.name === 'cubo' && win.__parte3d.keeper.info.at === at && win.__parte3d.state.parts[0].positions.every((v, i) => v === want[i]), 'a mesma cena voltou');
+    await wait(() => /aberta de novo/.test($('status').textContent), 'mensagem');
+    // Resetar só a cena, e voltar
+    $('btn-reset').click();
+    await answer('Só a cena');
+    await wait(() => !win.__parte3d.state.parts.length && $('busy').hidden && win.__parte3d.keeper.info.backup?.name === 'cubo', 'resetar');
+    $('btn-prev-open').click();
+    await wait(() => win.__parte3d.state.name === 'cubo' && win.__parte3d.state.parts.length === 1 && $('busy').hidden, 'voltar');
+    assert($('prev-scene').hidden, 'cena vazia não vira anterior');
+    // Se a última abertura não terminou, pergunta antes
+    await wait(() => mode() === 'saved', 'guardar de novo');
+    await win.__parte3d.keeper.flush();
+    const flag = `parte3d-teste-${tag}.restoring`;
+    frame.remove(); // fecha a página (o fechamento normal limpa a marca)
+    localStorage.setItem(flag, '1');
+    document.body.appendChild(frame);
+    await load();
+    await answer('Começar vazio');
+    await wait(() => win.__parte3d.keeper.info.backup?.name === 'cubo', 'fica como anterior');
+    assert(!win.__parte3d.state.parts.length && !localStorage.getItem(flag), 'começou vazio');
+    // Desligar apaga
+    await win.__parte3d.keeper.setOn(false);
+    assert(win.__parte3d.keeper.info.backup === null && /some ao fechar/.test($('save-state').textContent), 'desligado');
+  } finally {
+    frame.remove();
+    for (const k of Object.keys(localStorage)) if (k.startsWith(db)) localStorage.removeItem(k);
+    await dropDb(db);
+  }
 });
 
 const out = document.getElementById('out');

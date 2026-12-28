@@ -429,3 +429,18 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .lay-report .lay-opt { text-align: left; font-size: 12px; line-height: 1.35; padding: 5px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: inherit; cursor: pointer; }
 .lay-report .lay-opt.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .lay-report .lay-opt b.warn { color: var(--danger); font-weight: 600; }
+
+/* Relatório da importação e cena guardada */
+.import-report { display: flex; flex-direction: column; gap: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 12.5px; }
+.import-report[hidden], .scene-store [hidden] { display: none; }
+.import-report.bad { border-color: var(--danger); }
+.import-report p { margin: 0; }
+.import-report .ir-head { display: flex; justify-content: space-between; gap: 8px; align-items: start; }
+.import-report .ir-head button { padding: 0 8px; }
+.import-report details { border-top: 1px solid var(--line); padding-top: 5px; }
+.import-report summary { cursor: pointer; overflow-wrap: anywhere; }
+.import-report .bad-text { color: var(--danger); }
+.import-report dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+.import-report dd { margin: 0; text-align: right; }
+.scene-store, #prev-scene { display: flex; flex-direction: column; gap: 6px; }
+.scene-store .hint { margin: 0; }
