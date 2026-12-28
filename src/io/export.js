@@ -322,6 +322,9 @@ function projectSettings(filaments, bed, profile = {}) {
     filament_density: list(fmt(profile.density || 1.24)),
     printable_area: ['0x0', `${fmt(bed[0])}x0`, `${fmt(bed[0])}x${fmt(bed[1])}`, `0x${fmt(bed[1])}`],
     printable_height: fmt(bed[2] || 250),
+    // O Orca-Flashforge (Flash Studio) completa o que falta com extrusora relativa ligada e, sem "G92 E0"
+    // na troca de camada, mostra erro ao abrir. Zerar a extrusora antes de cada camada não muda a impressão.
+    before_layer_change_gcode: ';BEFORE_LAYER_CHANGE\nG92 E0',
     from: 'project',
     name: 'project_settings',
   };

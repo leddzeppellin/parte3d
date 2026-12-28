@@ -86,7 +86,7 @@
             <label>Y <input type="number" id="bed-y" min="10" step="1"></label>
             <label>Z <input type="number" id="bed-z" min="10" step="1"></label>
           </div>
-          <label class="inline">Margem de segurança (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
+          <label class="inline" title="Distância livre da borda da mesa ao organizar e ao ver se a peça cabe. A saia e a borda (brim) do fatiador usam uns 10 mm de cada lado: peça quase do tamanho da mesa pode dar &quot;caminho fora da placa&quot; no fatiador.">Margem da borda (mm) <input type="number" id="bed-margin" value="5" min="0" step="1"></label>
         </div>
       </section>
 
@@ -111,6 +111,15 @@
             <label class="inline">Escala % <input type="number" id="size-pct" value="100" min="1" step="1"></label>
             <button id="btn-size" class="ghost">Aplicar</button>
           </div>
+          <p class="sub-title">Tamanho real</p>
+          <div class="row2">
+            <select id="size-by" title="Qual medida vai ficar com o valor pedido (as outras acompanham na mesma proporção)">
+              <option value="z">Altura (Z)</option><option value="max">Maior lado</option>
+            </select>
+            <label class="inline"><input type="number" id="size-target" min="0.1" step="0.5"> mm</label>
+          </div>
+          <button id="btn-size-target" class="ghost" title="Escala a seleção por igual até a medida escolhida ter esse valor">Escalar para esse tamanho</button>
+          <p class="hint" id="size-preview" hidden></p>
           <p class="sub-title">Girar</p>
           <p class="hint">Na tela: botão <b>Girar</b> (tecla R) e arraste um anel (Shift: de 15 em 15°, Alt: livre). Aqui, ajuste fino:</p>
           <div class="seg" id="rot-axis">
@@ -130,9 +139,10 @@
             <button class="ghost" data-rot="2" title="Girar 90° em torno de Z">↻ Z</button>
           </div>
           <div class="row2">
-            <button id="btn-layflat" class="ghost" title="Apoia a peça na maior face plana (a mais estável, menos suporte)">Deitar na melhor face</button>
+            <button id="btn-layflat" class="ghost" title="Apoia a peça na face com mais contato com a mesa e menos área pedindo suporte; mostra as outras opções">Deitar na melhor face</button>
             <button id="btn-layface" class="ghost" title="Clique numa face da peça: ela vira para baixo e apoia na mesa (tecla D)">Deitar na face clicada</button>
           </div>
+          <div id="lay-report" class="lay-report" hidden></div>
           <p class="sub-title">Posição e mesa</p>
           <div class="row3">
             <label title="Centro da seleção, a partir do canto da frente à esquerda da mesa">X mm <input type="number" id="pos-x" step="0.5"></label>

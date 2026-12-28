@@ -410,3 +410,9 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .prop-list li.selected { border-color: var(--accent); background: var(--sel-bg); }
 .prop-list .swatch { width: 14px; height: 14px; border-radius: 3px; }
 .prop-list .pct { opacity: 0.75; font-size: 11.5px; }
+
+/* Faces para deitar (painel Tamanho): opções com o critério, a escolhida em destaque */
+.lay-report { display: flex; flex-direction: column; gap: 4px; }
+.lay-report .lay-opt { text-align: left; font-size: 12px; line-height: 1.35; padding: 5px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: inherit; cursor: pointer; }
+.lay-report .lay-opt.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.lay-report .lay-opt b.warn { color: var(--danger); font-weight: 600; }

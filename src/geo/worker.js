@@ -9,6 +9,7 @@ import { closestDist2, PaintEditor } from './painttools.js';
 import { smoothTrace, closableTrace, traceNormal, capContinuation } from './contour.js';
 import { buildSegmenter, propose, bisect, valleyEdges, snapToGroove } from './segment.js';
 import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
+import { rankFaces } from './layflat.js';
 
 let M = null; // { Manifold, Mesh, CrossSection }
 let FONT = null; // fonte para gravar números (carregada só quando precisa)
@@ -1593,8 +1594,9 @@ const OPS = {
   },
 
   /**
-   * Melhor face para apoiar na mesa: a maior face plana do fecho convexo (a "casca" da peça),
-   * que é onde ela fica estável. Devolve a normal dessa face (apontando para fora).
+   * Melhor face para apoiar na mesa. As candidatas são as faces do fecho convexo (a "casca" da peça: onde ela
+   * fica parada); cada uma é medida pelo apoio de verdade (contato, altura, área que pede suporte, ver layflat.js).
+   * Devolve a normal da melhor (apontando para fora), a área dela no fecho e as `options` (até 6), da melhor à pior.
    */
   layflat({ part }) {
     const man = toManifold(part);
@@ -1617,8 +1619,10 @@ const OPS = {
       g.area += area;
       groups.set(key, g);
     }
-    const best = [...groups.values()].sort((a, b) => b.area - a.area)[0];
-    return { normal: norm(best.n), area: best.area };
+    const cands = [...groups.values()].sort((a, b) => b.area - a.area).slice(0, 24)
+      .map((g) => ({ normal: norm(g.n), area: g.area }));
+    const ranked = rankFaces(part.positions, part.indices, cands);
+    return { normal: ranked[0].normal, area: ranked[0].hull, options: ranked.slice(0, 6) };
   },
 
   /**

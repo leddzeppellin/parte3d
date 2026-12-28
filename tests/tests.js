@@ -5,6 +5,7 @@ import { repairTopology, meshReport, bbox, paintAreas, meshVolume, weightOf, max
 import { PaintEditor, paintFromMesh } from '../src/geo/painttools.js';
 import { alignDownMatrix, rotationMatrix, applyAroundCenter, rotateGroup, arrangeOnBed, arrangeByFilament, platesUsed, movePart, snapDelta, gridLines, plateCenter, plateIndexAt, plateOf } from '../src/geo/transform.js';
 import { run } from '../src/geo/client.js';
+import { measureFace, rankFaces, weakSupport } from '../src/geo/layflat.js';
 import { loadFile, explainImportError, memoryHint, BIG_FILE } from '../src/io/load.js';
 import { build3MF, buildBambu3MF, toSTL, platePlacements } from '../src/io/export.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
@@ -477,6 +478,70 @@ test('transformações: girar 90°, deitar na face e organizar sem sobrepor', as
   }
   assert(plates === 1, 'deveria caber em 1 mesa: ' + plates);
 });
+/**
+ * Malha fechada feita de células de uma grade (xs × ys × zs): `filled(i, j, k)` diz quais células são cheias.
+ * Gera só as faces entre célula cheia e vazia, com vértices compartilhados: dá peças côncavas sem manifold.
+ */
+function cellMesh(xs, ys, zs, filled) {
+  const nx = xs.length - 1, ny = ys.length - 1, nz = zs.length - 1;
+  const full = (i, j, k) => i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && filled(i, j, k);
+  const positions = [], indices = [], ids = new Map();
+  const vid = (i, j, k) => {
+    const key = `${i},${j},${k}`;
+    if (!ids.has(key)) { ids.set(key, positions.length / 3); positions.push(xs[i], ys[j], zs[k]); }
+    return ids.get(key);
+  };
+  const quad = (a, b, c, d) => indices.push(a, b, c, a, c, d);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
+    if (!full(i, j, k)) continue;
+    if (!full(i - 1, j, k)) quad(vid(i, j, k), vid(i, j, k + 1), vid(i, j + 1, k + 1), vid(i, j + 1, k));
+    if (!full(i + 1, j, k)) quad(vid(i + 1, j, k), vid(i + 1, j + 1, k), vid(i + 1, j + 1, k + 1), vid(i + 1, j, k + 1));
+    if (!full(i, j - 1, k)) quad(vid(i, j, k), vid(i + 1, j, k), vid(i + 1, j, k + 1), vid(i, j, k + 1));
+    if (!full(i, j + 1, k)) quad(vid(i, j + 1, k), vid(i, j + 1, k + 1), vid(i + 1, j + 1, k + 1), vid(i + 1, j + 1, k));
+    if (!full(i, j, k - 1)) quad(vid(i, j, k), vid(i, j + 1, k), vid(i + 1, j + 1, k), vid(i + 1, j, k));
+    if (!full(i, j, k + 1)) quad(vid(i, j, k + 1), vid(i + 1, j, k + 1), vid(i + 1, j + 1, k + 1), vid(i, j + 1, k + 1));
+  }
+  return { positions: new Float32Array(positions), indices: new Uint32Array(indices), paint: null };
+}
+/** Pote aberto em cima: 40 × 40 × 20 mm, fundo e paredes de 2 mm. */
+const openBox = () => cellMesh([0, 2, 38, 40], [0, 2, 38, 40], [0, 2, 20], (i, j, k) => k === 0 || i !== 1 || j !== 1);
+
+test('deitar: pote aberto apoia no fundo; de boca para baixo avisa pouco apoio', async () => {
+  const box = openBox();
+  const v = await run('validate', { mesh: box });
+  assert(near(v.volume, 40 * 40 * 20 - 36 * 36 * 18, 1), 'pote fechado? volume ' + v.volume);
+  const down = measureFace(box.positions, box.indices, [0, 0, -1], 1600);
+  const mouth = measureFace(box.positions, box.indices, [0, 0, 1], 1600);
+  assert(near(down.contact, 1600, 1) && near(down.overhang, 0, 1e-6) && near(down.height, 20, 1e-4), 'fundo: ' + JSON.stringify(down));
+  assert(near(mouth.contact, 40 * 40 - 36 * 36, 1), 'boca para baixo só a borda encosta: ' + mouth.contact);
+  assert(near(mouth.overhang, 36 * 36, 1), 'boca para baixo: o fundo fica no ar ' + mouth.overhang);
+  assert(!weakSupport(down) && weakSupport(mouth), 'aviso de pouco apoio só de boca para baixo');
+  const ranked = rankFaces(box.positions, box.indices, [{ normal: [0, 0, 1], area: 1600 }, { normal: [1, 0, 0], area: 800 }, { normal: [0, 0, -1], area: 1600 }]);
+  assert(ranked[0].normal[2] < -0.999, 'melhor face deveria ser o fundo: ' + ranked[0].normal);
+  // No worker: as candidatas vêm do fecho convexo (fundo e boca têm a mesma área nele; antes era empate)
+  const r = await run('layflat', { part: box });
+  assert(r.normal[2] < -0.999, 'worker: melhor face deveria ser o fundo: ' + r.normal);
+  assert(r.options.length >= 3 && r.options.some((o) => o.normal[2] > 0.999 && weakSupport(o)), 'opção de boca para baixo com aviso');
+  // Em pé (de lado): toca só a parede, 40 × 20 mm, sem suporte (as paredes ficam a 90°)
+  const side = r.options.find((o) => Math.abs(o.normal[0]) > 0.999);
+  assert(side && near(side.contact, 800, 1) && near(side.height, 40, 1e-4), 'de lado: ' + JSON.stringify(side));
+});
+
+test('organizar: margem da borda separada do espaço entre peças', () => {
+  const bed = [100, 100, 100];
+  const r = arrangeOnBed([cube(20), cube(20), cube(20)], bed, 2, true, 0, 10);
+  const bs = r.parts.map((p) => bbox(p.positions)).sort((a, b) => a.min[0] - b.min[0]);
+  assert(near(bs[0].min[0], -50 + 10, 1e-4) && near(bs[0].min[1], -50 + 10, 1e-4), 'margem da borda: ' + bs[0].min);
+  assert(near(bs[1].min[0] - bs[0].max[0], 2, 1e-4), 'espaço entre peças: ' + (bs[1].min[0] - bs[0].max[0]));
+  assert(r.plates === 1, 'mesas ' + r.plates);
+  // 4ª peça: 10 + 3·20 + 2·2 = 74 e mais 20 + 10 de margem passaria de 100 → nova fileira
+  const r4 = arrangeOnBed([cube(20), cube(20), cube(20), cube(20)], bed, 2, true, 0, 10);
+  const ys = new Set(r4.parts.map((p) => Math.round(bbox(p.positions).min[1])));
+  assert(ys.size === 2, 'quarta peça deveria ir para a segunda fileira: ' + [...ys]);
+  // Sem margem informada, a borda usa o espaço (como antes)
+  const old = arrangeOnBed([cube(20)], bed, 5);
+  assert(near(bbox(old.parts[0].positions).min[0], -45, 1e-4), 'padrão antigo');
+});
 // --- Pintura no app (fase B) ------------------------------------------------------------
 
 const areaOf = (paint) => {
@@ -757,6 +822,8 @@ test('3MF Bambu/Orca: perfis com nome do Parte3D, material e densidade (Bambu St
   assert(a.printable_area[2] === '180x180', 'mesa do arquivo ' + a.printable_area);
   const b = ps(buildBambu3MF([p], FILS, [180, 180, 180], 'c', 5));
   assert(b.printer_settings_id === 'Parte3D' && b.filament_type[0] === 'PLA' && b.filament_density[0] === '1.24', 'padrão ' + JSON.stringify(b).slice(0, 200));
+  // O Flash Studio (Orca-Flashforge) abria com erro: extrusora relativa padrão sem "G92 E0" na troca de camada
+  assert(/G92 E0/.test(b.before_layer_change_gcode), 'G92 E0 antes de cada camada: ' + b.before_layer_change_gcode);
 });
 
 test('3MF Bambu/Orca: id de cada malha é único no projeto (Bambu Studio trocava as malhas)', () => {
@@ -2228,8 +2295,11 @@ test('seguir sulco: esfera lisa não tem sulco (o traço fica como foi feito)', 
 const out = document.getElementById('out');
 const results = [];
 const only = new URLSearchParams(location.search).get('so');
-for (const t of tests) {
+// ?parte=k/n roda só uma fatia (k de 1 a n), para dividir a suíte entre vários Chromes ao mesmo tempo
+const [slice, slices] = (new URLSearchParams(location.search).get('parte') || '1/1').split('/').map(Number);
+for (const [i, t] of tests.entries()) {
   if (only && !t.name.includes(only)) continue;
+  if (i % slices !== slice - 1) continue;
   const div = document.createElement('div');
   try {
     await t.fn();

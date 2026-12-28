@@ -10,9 +10,29 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.18.0)
+## Estado atual (v0.19.0)
 
-**Funciona e está testado** (108 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (110 testes automáticos em `tests/`, todos passando):
+- **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
+  (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Mesa (v0.19.0, item 3 da ordem combinada).** `src/geo/layflat.js` (sem manifold): `measureFace` mede uma face
+  candidata (normal que vai para baixo): contato = área dos triângulos a até 10° da horizontal e 0,2 mm da mesa;
+  suporte = área projetada virada para baixo, mais inclinada que 45°, no ar; altura; base = área da face no fecho
+  convexo. Nota `contato + 0,2·base − 0,6·suporte` (empate de 1%: a mais baixa); `weakSupport` = contato < 0,5 cm² ou
+  < 30% da base. A op `layflat` do worker mede as 24 maiores faces do fecho e devolve `normal` (a melhor) e `options`
+  (6). Isso muda o deitar depois de dividir também. Painel Tamanho: "Deitar na melhor face" com 1 peça mostra
+  `#lay-report` com as opções (clique troca, sempre a partir da peça de antes: `layPick`); "Deitar na face clicada" mede
+  com `measureFace` na página. Tamanho real (`#size-by` altura/maior lado + `#size-target`) com antes/depois em
+  `#size-preview`; `scaleSelection` serve aos dois botões. `fitOf(size)` (main.js) = 'ok' / 'turn' (só de lado ou na
+  diagonal, de 1 em 1° em Z) / 'no'; `fitWarning` entra no status de escalar, deitar e organizar. `arrangeOnBed` e
+  `arrangeByFilament` ganharam `margin` (borda) separado de `gap` (entre peças); o app passa a margem da impressora.
+  - **Flash Studio (instalado aqui), conferência parcial:** o 3MF do Exemplo dividido na AD5X (3 peças + pino) abre com
+    3 mesas. Ao abrir, dava erro pedindo `G92 E0` na troca de camada (extrusora relativa no perfil completado por ele);
+    com `before_layer_change_gcode` no `project_settings.config` o erro sumiu. Mesa 1 fatiada: 18 h 34 min, 157 g, mas
+    **ainda com o erro "caminho do G-code ultrapassa os limites da placa"**, com margem 5 (marcada "Falhou") e com 10.
+    Causa provável: saia + borda automática da peça de 200 mm (no OrcaSlicer CLI o G-code vai de X −0,3 a 220,3, ~10 mm
+    de cada lado). Não conferido: mesas 2 e 3 fatiadas, exportar o G-code, e a mesa 1 na tela (janela de outro programa
+    por cima). O aviso da saia está no título do campo de margem.
 - **Seguir o sulco no contorno (v0.18.0, item 2 da ordem combinada).** Caixa "Seguir o sulco, até N mm" (padrão ligado,
   4 mm; guardada com as opções do contorno). Ao fechar o traço, `snapContour` (main.js) chama a op `snapTrace` do worker
   → `snapToGroove` em `src/geo/segment.js`: corredor = arestas da malha que passam a até N mm do traço (e viradas para o
@@ -507,10 +527,11 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.18.0 publicada (Seguir o sulco no contorno):** o Rick testar no Loki: Contorno, traçar a volta do chifre um
-   pouco fora do vinco, fechar e ver o traço verde no sulco; mudar a distância com a prévia aberta. (v0.17.0, Propor
-   partes, também espera o teste.) Depois seguir a ordem combinada: Mesa (critério do deitar, avisos, escala por maior
-   lado, testar o 3MF no Flash Studio), Encaixe individual por pino, relatório da importação + cena guardada no navegador.
+0. **v0.19.0 publicada (Mesa):** o Rick testar: selecionar uma peça, Tamanho → Deitar na melhor face, ver o critério
+   e trocar de face na lista; escalar pela altura (ex.: 200 mm) e ver o antes/depois; abrir o 3MF no Flash Studio e
+   fatiar. (v0.18.0 Seguir o sulco e v0.17.0 Propor partes também esperam o teste.) Depois seguir a ordem combinada:
+   Encaixe individual por pino, relatório da importação + cena guardada no navegador. Ideia em aberto: margem padrão
+   maior (10 mm) ou aviso da saia do fatiador para peças quase do tamanho da mesa.
 0. **v0.16.0 publicada (conectores como no Orca):** o Rick testar o quadro novo no Corte (pôr, arrastar, botão direito)
    e imprimir um pino de pressão de 5 mm com folga 0,2 em PLA para ver se entra e trava (o ressalto é de ~0,6 mm; se
    ficar duro demais, diminuir em `snapDims`). Conferir também girar pelos anéis e mandar para outra mesa (v0.15.0).
@@ -549,6 +570,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-27 · PC Usuario-PC (Windows) · v0.19.0: Mesa: critério do deitar (layflat.js: contato, altura, suporte, opções para trocar, aviso de pouco apoio), escala pela altura/maior lado com antes/depois, aviso de peça maior que a mesa, margem da borda no Organizar, G92 E0 no 3MF (some o erro ao abrir no Flash Studio). 110 testes.
 - 2026-12-22 · PC Usuario-PC (Windows) · v0.18.0: Seguir o sulco no contorno (snapToGroove em segment.js, op `snapTrace`, traço verde na prévia, distância ajustável). 108 testes.
 - 2026-12-21 · PC Usuario-PC (Windows) · v0.17.0: Propor partes por sulco (segment.js, op `segment`, contador −/+, juntar, subdividir, travar, cortar pelo Dividir cor com tudo em blocos). 106 testes.
 - 2026-12-19 · PC Usuario-PC (Windows) · v0.16.0: conectores como no Orca (tipo preso/solto/pressão, formato, estilo reto/cônico/chanfrado, pôr/arrastar/botão direito na seção), no Corte, Ajustar, Pinos e Contorno. 104 testes.

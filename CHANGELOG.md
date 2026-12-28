@@ -4,6 +4,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.19.0] - 2026-12-27
+### Adicionado
+- Deitar na melhor face mostra o critério: área que encosta na mesa, altura final e área que pede suporte. Com uma peça selecionada, o painel Tamanho lista as outras faces para trocar com um clique. Peça côncava ou com ponta (pouco contato com a mesa) ganha aviso de pouco apoio. "Deitar na face clicada" também mostra essas medidas.
+- Tamanho real: escalar pela altura ou pelo maior lado, digitando a medida em mm, com antes/depois (X × Y × Z) e aviso se passar da mesa.
+- Aviso de peça maior que a mesa ao escalar, deitar e organizar, dizendo se cabe virando de lado ou na diagonal ou se não cabe em posição nenhuma.
+### Mudado
+- A melhor face agora é a com mais contato real com a mesa e menos suporte (antes era só a maior face da casca). Também vale ao deitar as peças depois de dividir.
+- Organizar usa a margem da borda da impressora, separada do espaço entre peças.
+### Corrigido
+- 3MF exportado abria no Flash Studio (Orca-Flashforge) com erro pedindo para zerar a extrusora (G92 E0) antes de cada camada.
+
 ## [0.18.0] - 2026-12-22
 ### Adicionado
 - Corte por contorno: "Seguir o sulco, até N mm" (ligado por padrão). Ao fechar o traço, ele é puxado para o vinco mais perto, sem se afastar mais que essa distância; a prévia mostra o traço novo em verde e o seu apagado, com quanto dele caiu no sulco e o tempo. Sem sulco perto, fica o seu traço, com aviso. Mudar a distância com a prévia aberta procura de novo.

@@ -129,9 +129,10 @@ export function plateOf(part, bed) {
 /**
  * Organiza peças em fileiras na mesa `firstPlate` (a 0 é centrada na origem). Peças que não cabem vão
  * para as mesas seguintes da grade (plateCenter). Gira 90° em Z as peças mais compridas em Y, para as fileiras
- * ficarem baixas e caber mais por mesa. Devolve { parts: [dados novos], plates }.
+ * ficarem baixas e caber mais por mesa. `gap` = espaço entre peças; `margin` = distância da borda da mesa.
+ * Devolve { parts: [dados novos], plates }.
  */
-export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true, firstPlate = 0) {
+export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true, firstPlate = 0, margin = gap) {
   const prepared = parts.map((p) => {
     let data = p;
     let b = bbox(p.positions);
@@ -143,12 +144,12 @@ export function arrangeOnBed(parts, bed, gap = 5, allowRotate = true, firstPlate
   });
   const order = prepared.map((_, i) => i).sort((i, j) => prepared[j].b.size[1] - prepared[i].b.size[1]);
   const out = new Array(parts.length);
-  let plate = 0, x = gap, y = gap, rowH = 0;
+  let plate = 0, x = margin, y = margin, rowH = 0;
   for (const i of order) {
     const { data, b } = prepared[i];
     const w = b.size[0], d = b.size[1];
-    if (x + w + gap > bed[0] && x > gap) { x = gap; y += rowH + gap; rowH = 0; }
-    if (y + d + gap > bed[1] && y > gap) { plate++; x = gap; y = gap; rowH = 0; }
+    if (x + w + margin > bed[0] && x > margin) { x = margin; y += rowH + gap; rowH = 0; }
+    if (y + d + margin > bed[1] && y > margin) { plate++; x = margin; y = margin; rowH = 0; }
     const [cx, cy] = plateCenter(firstPlate + plate, bed);
     out[i] = movePart(data, cx + x - bed[0] / 2 - b.min[0], cy + y - bed[1] / 2 - b.min[1], -b.min[2]);
     x += w + gap;
@@ -172,7 +173,7 @@ export function platesUsed(parts, bed) {
  * filamento, a partir da mesa `firstPlate`. Cada peça precisa de `filament`.
  * Devolve { parts: [dados novos, na mesma ordem], plates, byFilament: [{ filament, plates }] }.
  */
-export function arrangeByFilament(parts, bed, gap = 5, firstPlate = 0) {
+export function arrangeByFilament(parts, bed, gap = 5, firstPlate = 0, margin = gap) {
   const groups = new Map();
   parts.forEach((p, i) => {
     const f = p.filament ?? 1;
@@ -184,7 +185,7 @@ export function arrangeByFilament(parts, bed, gap = 5, firstPlate = 0) {
   let plate = firstPlate;
   for (const f of [...groups.keys()].sort((a, b) => a - b)) {
     const idx = groups.get(f);
-    const r = arrangeOnBed(idx.map((i) => parts[i]), bed, gap, true, plate);
+    const r = arrangeOnBed(idx.map((i) => parts[i]), bed, gap, true, plate, margin);
     idx.forEach((i, k) => { out[i] = r.parts[k]; });
     byFilament.push({ filament: f, plates: r.plates });
     plate += r.plates;

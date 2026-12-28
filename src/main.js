@@ -7,13 +7,14 @@ import { export3MF, exportBambu3MF, exportSTLZip } from './io/export.js';
 import { run, geom, cancelAll } from './geo/client.js';
 import { isClosedTrace, isTraceSlip, traceGap } from './geo/contour.js';
 import { bbox, translatePoints, transformPoints, meshReport, meshVolume, weightOf, maxFilament } from './geo/mesh.js';
+import { measureFace, weakSupport } from './geo/layflat.js';
 import { scaleMatrix, rotationMatrix, alignDownMatrix, applyAroundCenter, rotateGroup, plateIndexAt, movePart, arrangeOnBed, arrangeByFilament, platesUsed, snapDelta, plateCenter, plateOf } from './geo/transform.js';
 import { PaintEditor, paintFromMesh } from './geo/painttools.js';
 import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift, projectToPlane } from './geo/cutplane.js';
 
-export const VERSION = '0.18.0';
+export const VERSION = '0.19.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -47,6 +48,8 @@ function status(msg, isError = false) {
 }
 
 /** "1 peça" / "3 peças": plural de verdade nas mensagens (nada de "peça(s)"). */
+/** Opções de face da última peça deitada: { id (peça como está agora), orig (peça antes), options, cur }. */
+let layPick = null;
 const pl = (n, one, many) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
 /** Concordância simples do verbo/adjetivo: pv(1, 'ficou', 'ficaram'). */
 const pv = (n, one, many) => (n === 1 ? one : many);
@@ -572,11 +575,50 @@ $('btn-example').addEventListener('click', async () => {
 
 // --- Lista de peças ---------------------------------------------------------------
 
-function fits(part) {
-  const s = bbox(part.positions).size;
-  const m = (printer.margin ?? 5) * 2;
-  const [bx, by, bz] = printer.bed.map((v) => v - m);
-  return s[2] <= bz && ((s[0] <= bx && s[1] <= by) || (s[0] <= by && s[1] <= bx));
+/** Área útil da mesa (mesa menos a margem dos dois lados). */
+const usableBed = () => printer.bed.map((v) => Math.max(0, v - (printer.margin ?? 5) * 2));
+const bedText = () => `${usableBed().map((v) => fmtMm(v)).join(' × ')} mm (mesa menos a margem)`;
+const fmtMm = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+const sizeText = (s) => `${s.map(fmtMm).join(' × ')} mm`;
+
+/**
+ * Cabe na mesa (com margem)? 'ok' = do jeito que está (girando 90° em Z, se precisar); 'turn' = só virando de lado
+ * (outra face para baixo) ou na diagonal da mesa; 'no' = em nenhuma posição (aí só cortando em blocos ou diminuindo).
+ * A caixa da peça é a medida: uma peça redonda pode caber um pouco melhor do que isso.
+ */
+function fitOf(size) {
+  const [bx, by, bz] = usableBed();
+  const e = 1e-6;
+  const square = (s) => s[2] <= bz + e && ((s[0] <= bx + e && s[1] <= by + e) || (s[0] <= by + e && s[1] <= bx + e));
+  // Girada em Z por um ângulo qualquer (de 1 em 1°): peça comprida e fina cabe na diagonal
+  const diagonal = (s) => {
+    if (s[2] > bz + e) return false;
+    for (let g = 1; g < 90; g++) {
+      const c = Math.cos((g * Math.PI) / 180), n = Math.sin((g * Math.PI) / 180);
+      if (s[0] * c + s[1] * n <= bx + e && s[0] * n + s[1] * c <= by + e) return true;
+    }
+    return false;
+  };
+  if (square(size)) return 'ok';
+  const [a, b, c] = size;
+  const sides = [size, [a, c, b], [b, c, a]];
+  return sides.slice(1).some(square) || sides.some(diagonal) ? 'turn' : 'no';
+}
+const fits = (part) => fitOf(bbox(part.positions).size) === 'ok';
+const nameOf = (p) => displayName(p, state.parts.indexOf(p) + 1);
+
+/** Aviso das peças que não cabem na mesa (vazio se todas cabem). */
+function fitWarning(parts) {
+  const no = [], turn = [];
+  for (const p of parts) {
+    const f = fitOf(bbox(p.positions).size);
+    if (f === 'no') no.push(p); else if (f === 'turn') turn.push(p);
+  }
+  const names = (list) => list.slice(0, 3).map((p) => `${nameOf(p)} (${sizeText(bbox(p.positions).size)})`).join(', ') + (list.length > 3 ? ` e mais ${list.length - 3}` : '');
+  let t = '';
+  if (no.length) t += ` Maior que a mesa ${bedText()} em qualquer posição: ${names(no)}. Use "Ajustar à impressora" (corta em blocos) ou diminua a escala.`;
+  if (turn.length) t += ` Não cabe assim, só virando de lado ou na diagonal da mesa: ${names(turn)}. Use "Deitar na face clicada", os botões ↻ ou o Girar.`;
+  return t;
 }
 
 // Volume de cada peça (as peças são imutáveis: calcula uma vez por objeto)
@@ -674,7 +716,7 @@ function renderParts() {
     li.innerHTML = `
       <span class="swatch" style="background:${swatch}" title="Cor do filamento ${filTag} (painel Filamentos)"></span>
       <span class="name" title="${escapeHtml(part.name)} · ${s} mm · ${fmtCm3(vol)} cm³ · ${g} g (maciço)"><span class="num">${k + 1}</span>${part.group != null ? `<span class="grp" title="Grupo ${part.group}">G${part.group}</span>` : ''}${escapeHtml(displayName(part, k + 1))}<span class="fil" title="Filamento">${filTag}</span> <small style="color:var(--muted)">${s} · ${g} g</small></span>
-      <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : 'Não cabe na mesa'}">${ok ? '✔' : '✖'}</span>
+      <span class="fit ${ok ? 'ok' : 'bad'}" title="${ok ? 'Cabe na mesa' : fitOf(bbox(part.positions).size) === 'turn' ? 'Não cabe assim; cabe virando de lado ou na diagonal' : 'Maior que a mesa em qualquer posição'}">${ok ? '✔' : '✖'}</span>
       <span><button class="eye" data-act="repair" title="Reparar malha">⚕</button><button class="eye" data-act="eye" title="Mostrar/ocultar">${part.hidden ? '◌' : '●'}</button></span>`;
     li.addEventListener('click', (e) => {
       const act = e.target.dataset.act;
@@ -776,7 +818,9 @@ function setGizmo(mode) {
       if (!part || !hit.normal) return;
       state.selected.clear();
       state.selected.add(part.id);
-      transformSelected((p) => applyAroundCenter(p, alignDownMatrix(hit.normal)), 'Peça apoiada na face clicada (Ctrl+Z desfaz). Clique em outra face ou M para mover.');
+      const f = measureFace(part.positions, part.indices, hit.normal);
+      const [np] = transformSelected((p) => applyAroundCenter(p, alignDownMatrix(hit.normal)));
+      status(`Peça apoiada na face clicada: ${faceText(f)}.${weakText(f)}${fitWarning([np])} Ctrl+Z desfaz; clique em outra face ou M para mover.`);
     });
     status('Deitar na face: clique numa face da peça; ela vira para baixo e apoia na mesa.');
   } else if (mode === 'rotate') {
@@ -1052,11 +1096,16 @@ function selectionBox() {
   return { min, max, size: max.map((v, k) => v - min[k]) };
 }
 
-function showSelectionSize() {
+function showSelectionSize(keepPreview = false) {
   const b = selectionBox();
   ['size-x', 'size-y', 'size-z'].forEach((id, k) => {
     if (document.activeElement !== $(id)) $(id).value = b ? b.size[k].toFixed(1) : '';
   });
+  if (document.activeElement !== $('size-target')) {
+    $('size-target').value = b ? ($('size-by').value === 'z' ? b.size[2] : Math.max(...b.size)).toFixed(1) : '';
+  }
+  if (!keepPreview) $('size-preview').hidden = true;
+  renderLayReport();
 }
 
 // Manter proporção: mudar uma medida ajusta as outras e a porcentagem
@@ -1066,31 +1115,79 @@ function showSelectionSize() {
   const f = +$(id).value / b.size[k];
   $('size-pct').value = +(f * 100).toFixed(2);
   if ($('size-lock').checked) ['size-x', 'size-y', 'size-z'].forEach((o, j) => { if (j !== k) $(o).value = (b.size[j] * f).toFixed(1); });
+  showScalePreview(['size-x', 'size-y', 'size-z'].map((o, j) => (+$(o).value > 0 ? +$(o).value / b.size[j] : 1)));
 }));
 $('size-pct').addEventListener('input', () => {
   const b = selectionBox();
   if (!b) return;
   const f = (+$('size-pct').value || 100) / 100;
   ['size-x', 'size-y', 'size-z'].forEach((o, j) => { $(o).value = (b.size[j] * f).toFixed(1); });
+  showScalePreview([f, f, f]);
 });
 
-$('btn-size').addEventListener('click', () => {
+/** Fator (igual nos 3 eixos) para a altura ou o maior lado da seleção ficar com o valor pedido. */
+function targetFactor() {
+  const b = selectionBox();
+  const want = +$('size-target').value;
+  if (!b || !(want > 0)) return null;
+  const cur = $('size-by').value === 'z' ? b.size[2] : Math.max(...b.size);
+  return cur > 0 ? want / cur : null;
+}
+['size-target', 'size-by'].forEach((id) => $(id).addEventListener('input', () => {
+  if (id === 'size-by') {
+    const b = selectionBox();
+    if (b) $('size-target').value = ($('size-by').value === 'z' ? b.size[2] : Math.max(...b.size)).toFixed(1);
+  }
+  const f = targetFactor();
+  showScalePreview(f ? [f, f, f] : null);
+}));
+
+/** Antes/depois da escala (X × Y × Z) e aviso se o resultado passar da mesa. */
+function showScalePreview(f) {
+  const el = $('size-preview');
+  const b = selectionBox();
+  if (!b || !f || f.every((v) => Math.abs(v - 1) < 1e-6)) { el.hidden = true; return; }
+  const after = b.size.map((v, k) => v * f[k]);
+  const fit = fitOf(after);
+  el.hidden = false;
+  el.classList.toggle('warn', fit !== 'ok');
+  el.textContent = `Antes ${sizeText(b.size)} → depois ${sizeText(after)}.`
+    + (fit === 'no' ? ` Passa da mesa ${bedText()} em qualquer posição.` : fit === 'turn' ? ` Não cabe assim na mesa ${bedText()}; só virando de lado ou na diagonal.` : '');
+}
+
+/** Escala a seleção (fatores X, Y, Z) em torno do centro do conjunto, mantendo a base na mesa. */
+function scaleSelection(f) {
   const b = selectionBox();
   if (!b) return status('Selecione uma peça.', true);
-  const f = ['size-x', 'size-y', 'size-z'].map((id, k) => (+$(id).value > 0 ? +$(id).value / b.size[k] : 1));
   if (f.every((v) => Math.abs(v - 1) < 1e-6)) return status('O tamanho já é esse.');
   const m = scaleMatrix(...f);
   // Escala em torno do centro do conjunto: as peças continuam montadas entre si
   const c = b.min.map((v, k) => (v + b.max[k]) / 2);
-  transformSelected((p) => {
+  const news = transformSelected((p) => {
     const moved = movePart(p, -c[0], -c[1], -c[2]);
     const scaled = { ...moved, positions: transformPoints(moved.positions, m), paint: moved.paint ? { tris: transformPoints(moved.paint.tris, m), fil: moved.paint.fil } : null };
     // Mantém a base onde estava (normalmente na mesa, Z = 0)
     const bottom = b.min[2] - (b.min[2] - c[2]) * f[2];
     // Peça com outro tamanho não volta mais para o lugar de montagem antigo
     return { ...movePart(scaled, c[0], c[1], bottom), home: null };
-  }, `Escala aplicada: ${f.map((v) => (v * 100).toFixed(1) + '%').join(' × ')}.`);
+  });
+  const nb = selectionBox();
+  status(`Escala aplicada: ${f.map((v) => (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%').join(' × ')}. `
+    + `Antes ${sizeText(b.size)}, agora ${sizeText(nb.size)}.` + fitWarning(news));
   $('size-pct').value = 100;
+  $('size-preview').hidden = true;
+}
+
+$('btn-size').addEventListener('click', () => {
+  const b = selectionBox();
+  if (!b) return status('Selecione uma peça.', true);
+  scaleSelection(['size-x', 'size-y', 'size-z'].map((id, k) => (+$(id).value > 0 ? +$(id).value / b.size[k] : 1)));
+});
+$('btn-size-target').addEventListener('click', () => {
+  if (!selectionBox()) return status('Selecione uma peça.', true);
+  const f = targetFactor();
+  if (!f) return status('Digite a medida em mm.', true);
+  scaleSelection([f, f, f]);
 });
 
 document.querySelectorAll('[data-rot]').forEach((btn) => btn.addEventListener('click', () => {
@@ -1098,13 +1195,61 @@ document.querySelectorAll('[data-rot]').forEach((btn) => btn.addEventListener('c
   transformSelected((p) => applyAroundCenter(p, rotationMatrix(axis, 90)), `Girado 90° em ${'XYZ'[axis]}.`);
 }));
 
+// --- Deitar na melhor face, com o critério à vista -----------------------------------------
+const cm2 = (mm2) => (mm2 / 100).toLocaleString('pt-BR', { maximumFractionDigits: mm2 < 1000 ? 1 : 0 });
+/** Critério de uma face: contato com a mesa, altura final e área que pede suporte. */
+const faceText = (f) => `contato ${cm2(f.contact)} cm², altura ${fmtMm(f.height)} mm, suporte ${cm2(f.overhang)} cm²`;
+const weakText = (f) => (weakSupport(f)
+  ? ` Pouco apoio: só ${cm2(f.contact)} cm² tocam a mesa${f.hull ? ` (a base ocupa ${cm2(f.hull)} cm²)` : ''}; use borda (brim) ou suporte, ou escolha outra face.`
+  : '');
+
+function renderLayReport() {
+  const box = $('lay-report');
+  const sel = selectedParts();
+  if (!layPick || sel.length !== 1 || sel[0].id !== layPick.id) { layPick = null; box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '<p class="hint">Outras faces para apoiar (clique para trocar):</p>' + layPick.options.map((f, i) =>
+    `<button type="button" class="lay-opt${i === layPick.cur ? ' on' : ''}" data-i="${i}">${i + 1}. ${faceText(f)}`
+    + `${weakSupport(f) ? ' <b class="warn">pouco apoio</b>' : ''}</button>`).join('');
+}
+$('lay-report').addEventListener('click', (e) => {
+  const i = e.target.closest('[data-i]')?.dataset.i;
+  if (i != null && layPick) applyLayOption(+i);
+});
+
+/** Apoia a peça (a do layPick) na opção `i`, sempre a partir da peça de antes de deitar. */
+function applyLayOption(i, extra = '') {
+  const cur = state.parts.find((p) => p.id === layPick.id) || layPick.orig;
+  const f = layPick.options[i];
+  const np = makePart({ ...cur, ...applyAroundCenter(layPick.orig, alignDownMatrix(f.normal)), name: cur.name, filament: cur.filament });
+  layPick = { ...layPick, id: np.id, cur: i };
+  state.selected.clear();
+  state.selected.add(np.id);
+  commit({ parts: state.parts.map((p) => (p.id === cur.id ? np : p)) });
+  status(`${i === 0 ? 'Deitada na melhor face' : `Deitada na face ${i + 1}`}${extra}: ${faceText(f)}.${weakText(f)}${fitWarning([np])}`
+    + (layPick.options.length > 1 ? ' As outras faces estão no painel Tamanho.' : '') + ' Ctrl+Z desfaz.');
+}
+
 $('btn-layflat').addEventListener('click', () => {
   const parts = needSelection();
   if (!parts) return;
   busy('Procurando a melhor face', async () => {
-    const normals = new Map();
-    for (const p of parts) normals.set(p.id, (await run('layflat', { part: geom(p) })).normal);
-    transformSelected((p) => applyAroundCenter(p, alignDownMatrix(normals.get(p.id))), 'Peça apoiada na maior face plana.');
+    const t0 = performance.now();
+    const res = new Map();
+    for (const p of parts) res.set(p.id, await run('layflat', { part: geom(p) }));
+    const t = (performance.now() - t0) / 1000;
+    const secs = t < 0.1 ? ' em menos de 0,1 s' : ` em ${t.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+    if (parts.length === 1) {
+      layPick = { id: parts[0].id, orig: parts[0], options: res.get(parts[0].id).options, cur: 0 };
+      applyLayOption(0, secs);
+      return;
+    }
+    layPick = null;
+    const news = transformSelected((p) => applyAroundCenter(p, alignDownMatrix(res.get(p.id).normal)));
+    const weak = news.filter((p, k) => weakSupport(res.get(parts[k].id).options[0]));
+    status(`${pl(parts.length, 'peça deitada', 'peças deitadas')} na melhor face${secs} (mais contato com a mesa, menos suporte).`
+      + (weak.length ? ` Pouco apoio (côncava ou com ponta): ${weak.slice(0, 4).map(nameOf).join(', ')}${weak.length > 4 ? '…' : ''}; use borda (brim) ou suporte.` : '')
+      + fitWarning(news) + ' Selecione uma peça só para ver as outras faces.');
   });
 });
 
@@ -1125,7 +1270,7 @@ $('btn-fill').addEventListener('click', () => {
   for (let k = 1; k <= 300; k++) {
     const list = [];
     for (let i = 0; i <= k; i++) list.push(...parts);
-    if (arrangeOnBed(list, printer.bed, gap, true, targetPlate()).plates > 1) break;
+    if (arrangeOnBed(list, printer.bed, gap, true, targetPlate(), printer.margin ?? 5).plates > 1) break;
     n = k;
   }
   if (!n) return status('Não cabe nenhuma cópia a mais nesta mesa.', true);
@@ -1139,7 +1284,7 @@ function addCopies(parts, n) {
     for (const p of parts) copies.push(makePart({ ...p, name: `${p.name} (${i + 1})` }));
   }
   const group = [...parts, ...copies];
-  const { parts: placed, plates } = arrangeOnBed(group, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, targetPlate());
+  const { parts: placed, plates } = arrangeOnBed(group, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, targetPlate(), printer.margin ?? 5);
   const byId = new Map(group.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
   const kept = state.parts.map((p) => byId.get(p.id) || p);
   const added = copies.map((c) => byId.get(c.id));
@@ -1154,15 +1299,17 @@ $('btn-arrange').addEventListener('click', () => {
   const parts = selectedParts().length ? selectedParts() : state.parts.filter((p) => !p.hidden);
   if (!parts.length) return status('Nenhuma peça para organizar.', true);
   const first = targetPlate();
-  const { parts: placed, plates } = arrangeOnBed(parts, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, first);
+  const { parts: placed, plates } = arrangeOnBed(parts, printer.bed, Math.max(0, +$('arrange-gap').value || 5), true, first, printer.margin ?? 5);
   const byId = new Map(parts.map((p, i) => [p.id, makePart({ ...p, ...placed[i] })]));
   state.selected.clear();
   [...byId.values()].forEach((p) => state.selected.add(p.id));
   commit({ parts: state.parts.map((p) => byId.get(p.id) || p) });
   viewer.frame(selectedParts());
-  status(plates > 1
+  status((plates > 1
     ? `Organizado nas mesas ${first + 1} a ${first + plates} (use as abas embaixo da vista para ver cada uma).`
-    : `Organizado na mesa ${first + 1}.`);
+    : `Organizado na mesa ${first + 1}.`)
+    + ` Margem da borda ${fmtMm(printer.margin ?? 5)} mm, espaço entre peças ${fmtMm(Math.max(0, +$('arrange-gap').value || 5))} mm.`
+    + fitWarning(selectedParts()));
 });
 
 // --- Malha: verificar, limpar, simplificar ----------------------------------------------
@@ -2537,7 +2684,7 @@ async function layoutSplit(parts, replaced, stay = [], again = []) {
   const gone = new Set([...replaced, ...again].map((p) => p.id));
   const others = [...state.parts.filter((p) => !gone.has(p.id) && !p.hidden), ...stay];
   const first = platesUsed(others, printer.bed);
-  const r = arrangeByFilament(flat, printer.bed, Math.max(0, +$('arrange-gap').value || 5), first);
+  const r = arrangeByFilament(flat, printer.bed, Math.max(0, +$('arrange-gap').value || 5), first, printer.margin ?? 5);
   all.forEach((p, i) => map.set(p.id, makePart({ ...p, ...r.parts[i], name: p.name, filament: p.filament })));
   const list = r.byFilament.map((g) => `F${g.filament}${g.plates > 1 ? ` (${g.plates})` : ''}`).join(', ');
   return { map, note: ` Peças deitadas e organizadas em ${pl(r.plates, 'mesa', 'mesas')} por cor: ${list}.` };
