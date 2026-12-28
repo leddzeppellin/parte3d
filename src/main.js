@@ -17,7 +17,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift } from './geo/cutplane.js';
 
-export const VERSION = '0.21.1';
+export const VERSION = '0.21.2';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));

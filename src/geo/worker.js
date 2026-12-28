@@ -907,12 +907,13 @@ const CAP_GRID = 90; // células da grade da tampa curva, no lado maior
 
 /**
  * Malha fechada da região entre z = H (embaixo, uma altura por vértice da grade) e z = top (em cima), sobre a grade
- * u0 + i·du, v0 + j·dv no sistema fr. Feita à mão: grade embaixo, tampa em cima e quatro paredes.
+ * u0 + i·du, v0 + j·dv, no sistema (u, v, n) da tampa (n = Z). Feita à mão: grade embaixo, tampa em cima e quatro
+ * paredes.
  */
-function heightSolid(fr, Hgrid, u0, du, nu, v0, dv, nv, top) {
+function heightSolid(Hgrid, u0, du, nu, v0, dv, nv, top) {
   const NV = nv + 1, nb = (nu + 1) * NV;
   const P = new Float32Array(nb * 6);
-  const put = (k, u, v, z) => { for (let a = 0; a < 3; a++) P[k * 3 + a] = fr.u[a] * u + fr.v[a] * v + fr.n[a] * z; };
+  const put = (k, u, v, z) => { P[k * 3] = u; P[k * 3 + 1] = v; P[k * 3 + 2] = z; };
   for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
     const k = i * NV + j, u = u0 + i * du, v = v0 + j * dv;
     put(k, u, v, Hgrid[k]);
@@ -967,7 +968,8 @@ function lowerEnvelope(vs, hs, v0, v1, bins = 48) {
  * Tampa do corte por contorno, no sistema fr (n = para o lado da protuberância):
  * 'curve' = membrana que passa pelo traço (segue a curva da base, sem aparar), 'flat' = plano no ponto mais baixo do
  * traço (apoia na mesa; apara o que fica entre o plano e o traço), 'ruled' = só sobe e desce ao longo de v (a cauda de
- * andorinha desliza ao longo de u). Devolve o cortador (coluna do traço, de pé sobre a tampa) e a tampa H(u, v).
+ * andorinha desliza ao longo de u). Devolve o cortador (coluna do traço, de pé sobre a tampa;
+ * `cutterL` = o mesmo no sistema da tampa) e a tampa H(u, v).
  */
 function capSurface(pts, fr, mode, grow, diag, ctx = null) {
   let poly = pts.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
@@ -1010,16 +1012,19 @@ function capSurface(pts, fr, mode, grow, diag, ctx = null) {
   let lowH = Infinity;
   for (const h of Hgrid) lowH = Math.min(lowH, h);
   const top = Math.max(...hs) + diag * 2 + 10;
-  const hf = heightSolid(fr, Hgrid, u0, du, nu, v0, dv, nv, top);
-  const column = track(track(track(section.extrude(top - lowH + 2)).translate([0, 0, lowH - 1])).transform(frameMatrix(fr)));
-  const cutter = track(hf.intersect(column));
+  const hf = heightSolid(Hgrid, u0, du, nu, v0, dv, nv, top);
+  // Tudo no sistema da tampa, com as paredes da coluna em pé: são milhares de triângulos finos e muito altos, e
+  // inclinados a caixa de cada um cobriria a peça quase inteira (a booleana testaria tudo contra tudo: 10x mais lenta)
+  const column = track(track(section.extrude(top - lowH + 2)).translate([0, 0, lowH - 1]));
+  const cutterL = track(hf.intersect(column));
+  const cutter = track(cutterL.transform(frameMatrix(fr)));
   const point = (u, v) => { const h = H(u, v); return [0, 1, 2].map((a) => fr.u[a] * u + fr.v[a] * v + fr.n[a] * h); };
   const frame = (u, v) => {
     const e = Math.max(0.05, cell / 2);
     const gu = (H(u + e, v) - H(u - e, v)) / (2 * e), gv = (H(u, v + e) - H(u, v - e)) / (2 * e);
     return basis(norm([0, 1, 2].map((a) => fr.n[a] - gu * fr.u[a] - gv * fr.v[a])));
   };
-  return { fr, mode, section, cutter, H, point, frame, low: lowH, poly, hs };
+  return { fr, mode, section, cutter, cutterL, H, point, frame, low: lowH, poly, hs };
 }
 
 /**
@@ -1060,8 +1065,10 @@ function surfaceAround(ctx, fr, poly, hs, grow, w) {
 }
 
 /** Divide `whole` pelo cortador: resto = maior pedaço de fora; recorte = o de dentro e as sobras grudadas nele. */
-function splitByCutter(whole, cutter, dust) {
-  const [inside, outside] = whole.split(cutter);
+function splitByCutter(whole, surf, dust) {
+  // No sistema da tampa (paredes do cortador em pé), por velocidade: ver capSurface
+  const back = frameMatrix(surf.fr);
+  const [inside, outside] = track(whole.transform(toFrameMatrix(surf.fr))).split(surf.cutterL);
   track(inside); track(outside);
   const comps = outside.decompose().map(track);
   if (!comps.length || inside.isEmpty()) return null;
@@ -1074,7 +1081,7 @@ function splitByCutter(whole, cutter, dust) {
   const real = pieces.filter((c) => c.volume() > dust);
   if (!real.length) return null;
   if (real.length < pieces.length) cut = real.length === 1 ? real[0] : track(M.Manifold.union(real));
-  return { rest, cut, vCut: cut.volume(), pieces: real.length };
+  return { rest: track(rest.transform(back)), cut: track(cut.transform(back)), vCut: cut.volume(), pieces: real.length };
 }
 
 /**
@@ -1162,7 +1169,7 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
     const { fr } = c;
     const surf = capSurface(pts, fr, cap === 'flat' ? 'flat' : 'ruled', grow, diag);
     if (!surf) continue;
-    const sp = splitByCutter(whole, surf.cutter, dust);
+    const sp = splitByCutter(whole, surf, dust);
     if (!sp) continue;
     const cs = capSection(sp.cut, surf);
     if (!cs) continue;
@@ -1285,10 +1292,10 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   // Vértices da peça, para a tampa curva continuar a superfície em volta do traço
   const wm = whole.getMesh();
   const ctx = { vp: wm.vertProperties, np: wm.numProp };
-  const attempt = (n, mode) => {
-    const surf = capSurface(pts, basis(n), mode, grow, diag, ctx);
+  const attempt = (n, mode, made = null) => {
+    const surf = made || capSurface(pts, basis(n), mode, grow, diag, ctx);
     if (!surf) return null;
-    const sp = splitByCutter(whole, surf.cutter, dust);
+    const sp = splitByCutter(whole, surf, dust);
     return sp && { ...sp, surf, n };
   };
   const bad = (r) => !r || r.vCut <= Math.max(1e-3, total * 1e-6) || r.rest.volume() <= 1e-3;
@@ -1323,21 +1330,23 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
     else info.warn = joint.warn;
   }
   if (!chosen && flat) chosen = attempt(n, 'flat');
-  if (!chosen) chosen = curve || attempt(n, 'curve');
+  if (!chosen) chosen = curve || attempt(n, 'curve', curveSurf);
   if (bad(chosen)) throw refuse();
   const capUsed = chosen.surf.mode;
   // Aparo: o que a tampa reta (plana, ou reta para a cauda deslizar) muda em relação à tampa que segue a curva
   let trim = 0, trimMan = null;
   if (capUsed !== 'curve') {
     progress?.(0.5, 'medindo o aparo da tampa');
-    const a = chosen.surf.cutter, b = curveSurf.cutter;
+    // No sistema da tampa usada, com as paredes dos dois cortadores em pé (ver capSurface)
+    const toL = toFrameMatrix(chosen.surf.fr);
+    const a = chosen.surf.cutterL, b = track(curveSurf.cutter.transform(toL));
     // A mais no recorte: dentro do cortador reto e fora do curvo (só olha o recorte, que é pequeno)
-    const more = track(chosen.cut.intersect(track(a.subtract(b))));
+    const more = track(track(chosen.cut.transform(toL)).intersect(track(a.subtract(b))));
     const parts = [more];
     // A menos (o curvo pegaria e o reto não): raro na plana; acontece na tampa reta da cauda
     const less = track(b.subtract(a));
-    if (less.volume() > 1e-3) parts.push(track(chosen.rest.intersect(less)));
-    trimMan = parts.length > 1 ? track(M.Manifold.union(parts)) : more;
+    if (less.volume() > 1e-3) parts.push(track(track(chosen.rest.transform(toL)).intersect(less)));
+    trimMan = track((parts.length > 1 ? track(M.Manifold.union(parts)) : more).transform(frameMatrix(chosen.surf.fr)));
     trim = trimMan.volume();
   }
   const pinPts = [], pinFrames = [], pinDepthsList = [];

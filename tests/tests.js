@@ -1848,6 +1848,31 @@ const moved = (m, d) => {
   return { positions: p, indices: m.indices, paint: null };
 };
 
+test('contorno: a peça girada dá o mesmo corte e o mesmo aparo que a peça reta (conta feita no sistema da tampa)', async () => {
+  const h = await hornOnSphere(14, 16, 70);
+  // Giro fora dos eixos (40° em X, depois 25° em Y)
+  const [a, b] = [40, 25].map((g) => (g * Math.PI) / 180);
+  const turn = ([x, y, z]) => {
+    const y1 = y * Math.cos(a) - z * Math.sin(a), z1 = y * Math.sin(a) + z * Math.cos(a);
+    return [x * Math.cos(b) + z1 * Math.sin(b), y1, -x * Math.sin(b) + z1 * Math.cos(b)];
+  };
+  const P = Float32Array.from(h.part.positions);
+  for (let i = 0; i < P.length; i += 3) P.set(turn(P.subarray(i, i + 3)), i);
+  const straight = { part: h.part, trace: h.trace, normals: h.normals, conn: { kind: 'none' }, cap: 'flat' };
+  const tilted = { ...straight, part: { ...h.part, positions: P }, trace: h.trace.map(turn), normals: h.normals.map(turn) };
+  const got = [];
+  for (const q of [straight, tilted]) {
+    const pv = await run('contourCut', { ...q, preview: true });
+    const r = await run('contourCut', { ...q, normal: pv.normal });
+    got.push([pv.preview.trim, await vol(r.parts[0]), await vol(r.parts[1])]);
+    const t = pv.preview.meshes.find((m) => m.role === 'trim'), tb = bbox(t.positions), pb = bbox(q.part.positions);
+    assert([0, 1, 2].every((k) => tb.min[k] > pb.min[k] - 0.1 && tb.max[k] < pb.max[k] + 0.1), 'aparo no lugar da peça');
+    const all = bbox(Float32Array.from([...r.parts[0].positions, ...r.parts[1].positions]));
+    assert([0, 1, 2].every((k) => near(all.min[k], pb.min[k], 0.01) && near(all.max[k], pb.max[k], 0.01)), 'partes voltam para o lugar');
+  }
+  got[0].forEach((v, k) => assert(Math.abs(v - got[1][k]) < Math.max(1, v * 1e-4), `reta ${got[0]} · girada ${got[1]}`));
+});
+
 test('contorno: base curva (chifre na esfera): tampa segue a curva, sem saia; tampa plana apara e a prévia mostra', async () => {
   const h = await hornOnSphere(14, 16, 70);
   const vt = await vol(h.part);

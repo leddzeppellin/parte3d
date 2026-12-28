@@ -10,11 +10,18 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.21.1)
+## Estado atual (v0.21.2)
 
-**Funciona e está testado** (120 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (121 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Prévia do contorno rápida (v0.21.2).** `capSurface` faz o cortador no sistema da tampa (`cutterL`, n = Z) e `splitByCutter`
+  gira a peça para lá, divide e gira de volta. Antes, inclinado, cada triângulo da parede da coluna (fino e com centenas de mm)
+  tinha uma caixa do tamanho da peça e a booleana testava quase tudo contra tudo. **Regra: booleana com coluna alta de muitas
+  faces se faz com as paredes paralelas a um eixo.** A tampa curva também não é mais calculada duas vezes. Loki, sozinho neste
+  PC: pinos 24,6 → 2,7 s; tampa plana com pinos 7 s; cauda de andorinha 9 a 16 s (o que sobra é o teste de deslizar, `moved`).
+  Conferido contra a v0.21.1: volumes iguais (até 0,004 mm³) e vértices do resto a menos de 0,05 mm; o pino automático caiu
+  2,3 mm ao lado (empate).
 - **"Caminho fora da placa" no Flash Studio (v0.21.1).** Causa: a **saia** (1 volta no padrão genérico do slicer, que
   completa o que o nosso 3MF não diz) ia de X −0,3 a 220,3 na peça de 200 mm. A margem não mudava nada: até 10 mm a peça fica
   no mesmo lugar. Correção: `skirt_loops: '0'` em `projectSettings` (export.js), como nos perfis oficiais da AD5X e da Bambu.
@@ -50,8 +57,7 @@
     peça; cauda de andorinha continua para o corte inteiro (precisa deslizar por um lado aberto; no meio da face não
     monta); pino com problema grave pergunta antes de cortar, não proíbe. Mudar uma opção geral ou o plano refaz os pinos.
   - **Fora desta versão:** Dividir cor e Ajustar à impressora continuam com os pinos automáticos, sem prévia por pino.
-  - **Loki (chifre com o sulco):** 50 a 75 ms por movimento ao arrastar, 0,7 s ao soltar; corte 1,7 s. A prévia leva 25 a
-    35 s neste PC (igual à v0.19.0: é a divisão ao longo do contorno).
+  - **Loki (chifre com o sulco):** 50 a 75 ms por movimento ao arrastar, 0,7 s ao soltar; corte 1,7 s. Prévia: ver a v0.21.2.
   - Corrigido junto: `sectionIslands` contava migalhas de área ~0 (recuo de borda cheia de vértices) como ilhas, e cada
     uma ganhava um pino: o chifre do Loki tinha 8 no automático, agora 1.
 - **Mesa (v0.19.0, item 3 da ordem combinada).** `src/geo/layflat.js` (sem manifold): `measureFace` mede uma face
@@ -565,7 +571,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 0. **O usuário testa** a v0.21.0 (relatório e cena guardada) e as anteriores ainda não testadas: v0.20.0 (pino a pino),
    v0.19.0 (Mesa), v0.18.0 (Seguir o sulco) e v0.17.0 (Propor partes). A ordem combinada em 2026-12-21 terminou. Em
    aberto: edição por pino no
-   Dividir cor; acelerar a divisão do contorno (25 a 35 s no Loki); imprimir um pino de pressão e uma cauda de andorinha.
+   Dividir cor; imprimir um pino de pressão e uma cauda de andorinha.
 0. **v0.19.0 publicada (Mesa):** o Rick testar: selecionar uma peça, Tamanho → Deitar na melhor face, ver o critério
    e trocar de face na lista; escalar pela altura (ex.: 200 mm) e ver o antes/depois; abrir o 3MF no Flash Studio e
    fatiar. (v0.18.0 Seguir o sulco e v0.17.0 Propor partes também esperam o teste.) Depois seguir a ordem combinada:
@@ -609,6 +615,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-28 · PC Usuario-PC (Windows) · v0.21.2: Prévia do contorno ~9x mais rápida no Loki (booleana no sistema da tampa, paredes em pé; tampa calculada uma vez). 121 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Conferência da v0.21.1: o usuário fatiou as 3 mesas do Exemplo no Flash Studio, sem erro.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.21.1: 3MF sem saia (`skirt_loops: '0'`): some o erro "caminho fora da placa" no Flash Studio com peça de 200 mm na AD5X. 120 testes.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.21.0: Relatório da importação e Fechar malha honesto (meshHealth, orientFaces, importreport.js), cena guardada no navegador com cena anterior e Resetar tudo (scenestore.js, scenekeeper.js). 120 testes.

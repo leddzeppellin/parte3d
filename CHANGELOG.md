@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.21.2] - 2026-12-28
+### Mudado
+- Prévia do corte por contorno muito mais rápida em modelo grande: no elmo do Loki, de cerca de 25 s para 3 s. A tampa plana e a cauda de andorinha também ficaram mais rápidas. O corte é o mesmo; o pino automático pode nascer em outro lugar igualmente bom da face.
+
 ## [0.21.1] - 2026-12-27
 ### Corrigido
 - 3MF exportado com peça quase do tamanho da mesa (ex.: 200 mm na AD5X de 220) dava "caminho do G-code ultrapassa os limites da placa": o fatiador punha uma saia (skirt) em volta, fora da mesa. O 3MF agora vai sem saia, como nos perfis da Flashforge e da Bambu Lab.
