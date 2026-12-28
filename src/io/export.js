@@ -325,6 +325,10 @@ function projectSettings(filaments, bed, profile = {}) {
     // O Orca-Flashforge (Flash Studio) completa o que falta com extrusora relativa ligada e, sem "G92 E0"
     // na troca de camada, mostra erro ao abrir. Zerar a extrusora antes de cada camada não muda a impressão.
     before_layer_change_gcode: ';BEFORE_LAYER_CHANGE\nG92 E0',
+    // Sem isto o slicer usa o padrão genérico, com 1 volta de saia a ~10 mm da peça: numa peça quase do tamanho da mesa
+    // ela sai da placa ("caminho do G-code ultrapassa os limites"). Os perfis da Flashforge e da Bambu também usam 0.
+    // A borda (brim) não precisa: o slicer recorta no limite da mesa.
+    skirt_loops: '0',
     from: 'project',
     name: 'project_settings',
   };

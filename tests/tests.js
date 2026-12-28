@@ -827,6 +827,8 @@ test('3MF Bambu/Orca: perfis com nome do Parte3D, material e densidade (Bambu St
   assert(b.printer_settings_id === 'Parte3D' && b.filament_type[0] === 'PLA' && b.filament_density[0] === '1.24', 'padrão ' + JSON.stringify(b).slice(0, 200));
   // O Flash Studio (Orca-Flashforge) abria com erro: extrusora relativa padrão sem "G92 E0" na troca de camada
   assert(/G92 E0/.test(b.before_layer_change_gcode), 'G92 E0 antes de cada camada: ' + b.before_layer_change_gcode);
+  // Saia padrão do slicer (1 volta) saía da mesa com peça de 200 mm na AD5X
+  assert(b.skirt_loops === '0', 'sem saia: ' + b.skirt_loops);
 });
 
 test('3MF Bambu/Orca: id de cada malha é único no projeto (Bambu Studio trocava as malhas)', () => {

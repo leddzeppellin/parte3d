@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.21.1] - 2026-12-27
+### Corrigido
+- 3MF exportado com peça quase do tamanho da mesa (ex.: 200 mm na AD5X de 220) dava "caminho do G-code ultrapassa os limites da placa": o fatiador punha uma saia (skirt) em volta, fora da mesa. O 3MF agora vai sem saia, como nos perfis da Flashforge e da Bambu Lab.
+
 ## [0.21.0] - 2026-12-27
 ### Adicionado
 - Relatório da importação no painel Arquivo: por peça, faces, buracos, arestas com 3 ou mais faces, faces ao contrário, se é fechada e o que o app consertou ao abrir. Peça com defeito nunca entra calada: aviso na vista 3D e botões "Fechar malha" e "Ver os buracos".
