@@ -28,7 +28,7 @@
   - **Testes:** com `?teste=` na URL nada é guardado; `&guardar=<nome>` usa um banco só do teste. Nunca abrir o app num
     teste sem `?teste=`: `/tests/` tem a mesma origem e mexeria na cena de verdade.
   - **Loki (148 mil faces):** guarda em segundo plano (pausa máxima de 15 ms na tela), 3 MB, reabre em menos de 1 s.
-  - **Não guarda:** o histórico do Ctrl+Z nem ferramenta aberta. Duas abas e falta de espaço não foram testadas na tela.
+  - **Não guarda:** o histórico do Ctrl+Z nem ferramenta aberta. Duas abas conferidas no Chrome (a segunda avisa e assume quando a primeira fecha); falta de espaço no navegador não foi testada.
 - **Encaixe individual por pino (v0.20.0, item 4 da ordem combinada).** Vale no Contorno (a prévia já abre com o editor)
   e no corte por plano (botão "Ver e editar os encaixes", no lugar do antigo "Pôr com o mouse").
   - `src/geo/pins.js` (sem dependências, página e worker): a ficha do pino `{ p, kind, shape, style, size, len2, up, down,
