@@ -82,8 +82,12 @@ async function main() {
       const v = await evaluate(expr);
       if (v) res = JSON.parse(v);
     }
+    // Travou: em qual teste? (a página pode nem responder)
+    const where = res ? null : await Promise.race([sleep(5000), evaluate(`window.__running
+      ? 'Parou no teste "' + __running.name + '" há ' + Math.round((Date.now() - __running.since) / 1000) + ' s, depois de ' + __running.done + ' prontos.'
+      : 'Nenhum teste começou.'`)]);
     ws.close();
-    if (!res) throw new Error(`A página de testes não terminou em ${TIMEOUT / 60000} min.`);
+    if (!res) throw new Error(`A página de testes não terminou em ${TIMEOUT / 60000} min. ${where || 'A página não responde.'}`);
     const secs = ((Date.now() - t0) / 1000).toFixed(0);
     if (res.failed) {
       console.log(`✖ ${res.failed} de ${res.total} testes falharam (${secs} s):`);

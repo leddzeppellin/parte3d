@@ -2660,12 +2660,20 @@ const results = [];
 const only = new URLSearchParams(location.search).get('so');
 // ?parte=k/n roda só uma fatia (k de 1 a n), para dividir a suíte entre vários Chromes ao mesmo tempo
 const [slice, slices] = (new URLSearchParams(location.search).get('parte') || '1/1').split('/').map(Number);
+// Teste que não termina: reprova com o nome dele e para por ali (o worker pode ter ficado preso), em vez de travar a página
+const LIMIT = 150000;
+let stuck = false;
 for (const [i, t] of tests.entries()) {
+  if (stuck) break;
   if (only && !t.name.includes(only)) continue;
   if (i % slices !== slice - 1) continue;
   const div = document.createElement('div');
+  window.__running = { name: t.name, done: results.length, since: Date.now() }; // para dizer onde parou, se travar
+  let timer;
   try {
-    await t.fn();
+    await Promise.race([t.fn(), new Promise((_, rej) => {
+      timer = setTimeout(() => { stuck = true; rej(new Error(`não terminou em ${LIMIT / 1000} s; os testes seguintes não rodaram`)); }, LIMIT);
+    })]);
     div.className = 'ok';
     div.textContent = `✔ ${t.name}`;
     results.push({ name: t.name, ok: true });
@@ -2674,6 +2682,7 @@ for (const [i, t] of tests.entries()) {
     div.innerHTML = `✖ ${t.name}<pre>${err.stack || err}</pre>`;
     results.push({ name: t.name, ok: false, error: String(err.message || err) });
   }
+  clearTimeout(timer);
   out.appendChild(div);
 }
 const failed = results.filter((r) => !r.ok).length;

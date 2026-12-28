@@ -41,6 +41,9 @@
     teste sem `?teste=`: `/tests/` tem a mesma origem e mexeria na cena de verdade.
   - **Loki (148 mil faces):** guarda em segundo plano (pausa máxima de 15 ms na tela), 3 MB, reabre em menos de 1 s.
   - **Não guarda:** o histórico do Ctrl+Z nem ferramenta aberta. Duas abas conferidas no Chrome (a segunda avisa e assume quando a primeira fecha); falta de espaço no navegador não foi testada.
+- **CI travou uma vez (2026-12-28, commit 28363e6):** a página de testes não terminou em 10 min; o mesmo commit passou na
+  repetição (226 s) e aqui (244 s, suíte inteira). Causa desconhecida. Agora cada teste tem limite de 150 s e o
+  `tools/run-tests.mjs` diz em qual parou. Se voltar, o nome do teste estará no log.
 - **Encaixe individual por pino (v0.20.0, item 4 da ordem combinada).** Vale no Contorno (a prévia já abre com o editor)
   e no corte por plano (botão "Ver e editar os encaixes", no lugar do antigo "Pôr com o mouse").
   - `src/geo/pins.js` (sem dependências, página e worker): a ficha do pino `{ p, kind, shape, style, size, len2, up, down,
@@ -615,6 +618,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-28 · PC Usuario-PC (Windows) · Testes: limite de 150 s por teste e aviso de onde parou, depois de uma trava intermitente no CI.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.21.2: Prévia do contorno ~9x mais rápida no Loki (booleana no sistema da tampa, paredes em pé; tampa calculada uma vez). 121 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Conferência da v0.21.1: o usuário fatiou as 3 mesas do Exemplo no Flash Studio, sem erro.
 - 2026-12-27 · PC Usuario-PC (Windows) · v0.21.1: 3MF sem saia (`skirt_loops: '0'`): some o erro "caminho fora da placa" no Flash Studio com peça de 200 mm na AD5X. 120 testes.
