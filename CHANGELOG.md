@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.23.1] - 2026-12-29
+### Mudado
+- Dividir cor (Peças para montar) e o corte do Propor partes mais rápidos, principalmente com muitas partes: no elmo do Loki, 8 partes caíram de 43 s para 18 s; 3 partes, de 5,8 para 4,4 s. As peças saem iguais.
+
 ## [0.23.0] - 2026-12-29
 ### Adicionado
 - Ajustar à impressora: "Ver e editar os encaixes" mostra os pinos antes de cortar. Cada divisa entre dois blocos abre no mesmo editor do Corte e do Dividir cor: arrastar, mudar tipo, formato e medidas só daquele pino, pôr, tirar e ver os blocos separados.

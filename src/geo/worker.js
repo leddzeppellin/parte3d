@@ -1541,7 +1541,7 @@ const OPS = {
       pieces: plan.pieces.map((p) => ({ ...mesh(p.solid), fil: p.fil, inlay: p.inlay })),
       joints: plan.joints.map((j) => ({ up: j.up, down: j.down, normal: j.dir, fr: basis(j.dir), area: j.area, face: j.face, specs: j.specs })),
     };
-    contourCache = { key: null, plan: null, color: { id: out.plan, plan }, objs: keepObjs([plan.model, plan.body, ...plan.takes, ...plan.pieces.map((p) => p.solid)]) };
+    contourCache = { key: null, plan: null, color: { id: out.plan, plan }, objs: keepObjs([plan.model, plan.body, ...plan.pieces.map((p) => p.solid)]) };
     return out;
   },
 
@@ -2648,10 +2648,10 @@ function planPieces(part, { depth, gap = 0, conn, minColorArea = 1, region = nul
   const model = toManifold(part);
   const sceneBox = model.boundingBox();
   const pieces = [], joints = [], notes = { tight: 0, noPin: 0 };
-  const takes = []; // o que já saiu do modelo (peças com a folga e furos dos pinos)
   const bores = [];
-  // Tirar do modelo inteiro é caro (o custo é o tamanho do que sobra): cada peça sai direto do original, menos o que
-  // já foi tomado ali perto, e o corpo é recortado uma vez só, no fim
+  // Cada peça sai do que sobrou das anteriores, e o que sobra no fim é o corpo. (Tirar do original e descontar as já
+  // retiradas refazia a união delas a cada peça: com 8 partes era metade do tempo.)
+  let rest = model;
   // Embutidos do mesmo nível não se tocam: saem do modelo juntos. Blocos saem um a um.
   const groups = [];
   for (const id of steps) {
@@ -2697,12 +2697,17 @@ function planPieces(part, { depth, gap = 0, conn, minColorArea = 1, region = nul
       items.push(it);
     }
     const one = items.length === 1;
-    const got = track(model.intersect(one ? items[0].cut : track(M.Manifold.union(items.map((x) => x.cut)))));
-    const taken = takes.slice();
-    for (const it of items) takes.push(it.take);
+    const got = track(rest.intersect(one ? items[0].cut : track(M.Manifold.union(items.map((x) => x.cut)))));
     got.numTri();
-    for (const { id, p, field, cut } of items) {
-      const solid = dropCrumbs(cutNear(one ? got : track(got.intersect(cut)), taken));
+    const left = track(rest.subtract(one ? items[0].take : track(M.Manifold.union(items.map((x) => x.take)))));
+    left.numTri(); // faz a conta agora, para poder liberar o que entrou nela
+    if (rest !== model) free(rest);
+    rest = left;
+    for (const { id, p, field, cut, take } of items) {
+      const solid = dropCrumbs(one ? got : track(got.intersect(cut)));
+      solid.numTri();
+      free(cut);
+      free(take);
       // Embutido passa a valer como parte de quem o recebe; bloco retirado não disputa mais espaço com ninguém
       if (p.inlay) { for (let i = 0; i < cur.length; i++) if (cur[i] === id) cur[i] = p.host; } else done.add(id);
       if (!solid.isEmpty()) pieces.push({ fil: region ? part.paint.fil[region[0]] : p.fil, solid, field, inlay: p.inlay });
@@ -2752,11 +2757,8 @@ function planPieces(part, { depth, gap = 0, conn, minColorArea = 1, region = nul
     }
   });
   for (const p of pieces) p.field = null; // as grades ocupam muito e não servem mais
-  const plan = { pieces, joints, takes, model, sceneBox, body: null, gap, absorbed, notes, baseFil: region ? part.filament : patches[base].fil };
-  if (edit) {
-    progress(0.9, 'Recortando o corpo');
-    plan.body = dropCrumbs(cutNear(model, takes));
-  }
+  const plan = { pieces, joints, model, sceneBox, body: rest, gap, absorbed, notes, baseFil: region ? part.filament : patches[base].fil };
+  if (edit) plan.body = dropCrumbs(rest);
   return plan;
 }
 
@@ -2998,7 +3000,7 @@ function pinPieces(plan, lists, progress) {
     }
   });
   progress(0.9, 'Recortando o corpo');
-  let body = plan.body ? cutNear(plan.body, holes) : cutNear(plan.model, [...plan.takes, ...holes]);
+  let body = cutNear(plan.body, holes);
   if (adds.length) body = track(M.Manifold.union([body, ...adds]));
   return {
     pieces: plan.pieces.map((p, i) => ({ ...p, solid: solids[i] })), body: dropCrumbs(body), baseFil: plan.baseFil,

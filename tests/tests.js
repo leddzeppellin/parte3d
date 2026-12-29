@@ -1492,6 +1492,24 @@ test('produção: pinos soltos entre blocos, furos nas duas peças e nenhuma pe�
   assert(near(u.volume, v.reduce((a, b) => a + b, 0), 0.05), 'as peças se invadem');
 });
 
+test('produção: várias partes em sequência somam o modelo, sem invadir umas às outras (sem e com folga)', async () => {
+  const part = bandedCylinder(10, 60, [[10, 22, 2], [22, 36, 3], [36, 48, 4]]);
+  const total = await vol(part), A = total / 60;
+  for (const gap of [0, 0.3]) {
+    const r = await run('colorsplit', { part, depth: 1.5, gap, method: 'producao', blocks: true });
+    const v = await Promise.all(r.parts.map(vol)), sum = v.reduce((a, b) => a + b, 0);
+    assert(r.parts.length === 5, `peças ${r.parts.length}`);
+    // 4 divisas: cada uma perde uma fatia da espessura da folga
+    assert(near(total - sum, 4 * gap * A, gap ? 4 * gap * A * 0.1 : 0.5), `folga ${gap}: sobrou ${total - sum} (esperado ≈ ${4 * gap * A})`);
+    const u = await run('union', { parts: r.parts.map((p) => ({ ...p, paint: null })) });
+    assert(near(u.volume, sum, 0.05), `folga ${gap}: as peças se invadem`);
+    for (const [f, h] of [[2, 12], [3, 14], [4, 12]]) {
+      const p = r.parts.find((x) => x.filament === f);
+      assert(near(sizeOf(p)[2], h, 0.35 + gap), `parte ${f}: altura ${sizeOf(p)[2]}`);
+    }
+  }
+});
+
 test('produção: só a região clicada, e o resto continua pintado', async () => {
   const part = bandedCylinder(10, 60, [[10, 20, 2], [40, 50, 2]]);
   const ed = new PaintEditor(part.paint);

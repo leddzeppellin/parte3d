@@ -10,11 +10,18 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.23.0)
+## Estado atual (v0.23.1)
 
-**Funciona e está testado** (125 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (126 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Dividir cor mais rápido (v0.23.1).** `planPieces` tira cada peça do que sobrou das anteriores (`rest`), e o resto final é o
+  corpo; antes refazia a união das já retiradas a cada peça (metade do tempo com 8 partes). `separationField` percorre só os
+  nós em uso (`L`) e descarta pela caixa do triângulo; `isoMesh` guarda só duas fatias. As contas da grade são as mesmas:
+  saída idêntica bit a bit à v0.23.0; com o `rest`, mudam só alguns triângulos (menos de 0,2%) e os volumes ficam iguais (0,01 mm³).
+  - Medido sozinho neste PC, com folga e pinos: Loki 3 partes 5,8 → 4,4 s; 5 partes 13,7 → 10,9 s; 8 partes 43 → 18 s;
+    Exemplo 8,5 → 6,2 s. O que sobra está espalhado (grade, malha, booleanas); o próximo ganho seria achar o tamanho
+    da grade sem até 6 rodadas grossas por bloco.
 - **Encaixe pino a pino no Ajustar à impressora (v0.23.0).**
   - Worker: `planBlocks` corta tudo sem pinos e acha as divisas (pares de blocos vizinhos na grade, `cell`), cada uma com a
     seção, a área e as fichas automáticas; `pinBlocks` põe as fichas e grava os números. Op `fitplan` = prévia (guardada em
@@ -596,8 +603,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
-0. **v0.23.0 publicada (pino a pino no Ajustar):** o usuário testar: Exemplo, mesa 120×50×50 → Ajustar → "Ver e editar os encaixes",
-   trocar de divisa, arrastar um pino, "Cortar".
+0. **v0.23.1 publicada (Dividir cor mais rápido):** o usuário testar: Propor partes no Loki com 8 partes → cortar.
+   A v0.23.0 (pino a pino no Ajustar) já foi testada e aprovada pelo usuário (2026-12-29).
 0. **v0.22.0 publicada (pino a pino no Dividir cor):** o usuário testar: Exemplo → Dividir cor → "Ver e editar os encaixes",
    arrastar o pino, mudar para Preso, "Dividir". Depois o mesmo no Propor partes com o Loki.
 0. **O usuário testa** a v0.21.0 (relatório e cena guardada) e as anteriores ainda não testadas: v0.20.0 (pino a pino),
@@ -646,6 +653,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-29 · PC Usuario-PC (Windows) · v0.23.1: Dividir cor e Propor partes mais rápidos (Loki em 8 partes: 43 → 18 s), com as mesmas peças. 126 testes.
 - 2026-12-29 · PC Usuario-PC (Windows) · v0.23.0: Encaixe pino a pino no Ajustar à impressora (op fitplan) e pinos por par de blocos, que nenhum outro corte atravessa. 125 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.22.0: Encaixe pino a pino no Dividir cor, na região clicada e no Propor partes (ops colorplan e jointCheck). 123 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Testes: limite de 150 s por teste e aviso de onde parou, depois de uma trava intermitente no CI.

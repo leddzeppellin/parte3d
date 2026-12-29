@@ -285,11 +285,10 @@ export function triIndex(count, corner, cell = 4) {
 
 /** Normal média de cada triângulo com os vizinhos do mesmo lado (células de `cell` mm), só para os que estão na caixa. */
 function sideNormals(tris, mine, box, cell, near) {
-  const out = new Map();
+  const listed = new Uint8Array(mine.length);
   const cells = [new Map(), new Map()];
   const cellOf = (o, k) => Math.floor((tris[o + k] + tris[o + 3 + k] + tris[o + 6 + k]) / 3 / cell);
   const key = (i, j, k) => (i + 4096) * 67108864 + (j + 4096) * 8192 + k + 4096;
-  const list = [];
   for (const i of near) {
     const o = i * 9;
     let off = false;
@@ -298,7 +297,7 @@ function sideNormals(tris, mine, box, cell, near) {
       if (b < box.min[k] - cell || a > box.max[k] + cell) off = true;
     }
     if (off) continue;
-    list.push(i);
+    listed[i] = 1;
     const ux = tris[o + 3] - tris[o], uy = tris[o + 4] - tris[o + 1], uz = tris[o + 5] - tris[o + 2], vx = tris[o + 6] - tris[o], vy = tris[o + 7] - tris[o + 1], vz = tris[o + 8] - tris[o + 2];
     const m = cells[mine[i] ? 1 : 0], id = key(cellOf(o, 0), cellOf(o, 1), cellOf(o, 2));
     let c = m.get(id);
@@ -306,7 +305,9 @@ function sideNormals(tris, mine, box, cell, near) {
     c[0] += uy * vz - uz * vy; c[1] += uz * vx - ux * vz; c[2] += ux * vy - uy * vx;
   }
   const sums = [new Map(), new Map()];
-  for (const i of list) {
+  // A média é feita só quando alguém pergunta (poucos pontos precisam dela)
+  const get = (i) => {
+    if (!(i >= 0) || !listed[i]) return undefined;
     const o = i * 9, s = mine[i] ? 1 : 0, ci = cellOf(o, 0), cj = cellOf(o, 1), ck = cellOf(o, 2), id = key(ci, cj, ck);
     let r = sums[s].get(id);
     if (!r) {
@@ -319,9 +320,9 @@ function sideNormals(tris, mine, box, cell, near) {
       r = [r[0] / l, r[1] / l, r[2] / l];
       sums[s].set(id, r);
     }
-    out.set(i, r);
-  }
-  return out;
+    return r;
+  };
+  return { get };
 }
 
 /**
@@ -343,6 +344,8 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
   const T1 = new Int32Array(N).fill(-1);
   const T = new Int32Array(N).fill(-1); // triângulo do resto mais próximo (diz com qual peça a divisa encosta)
   const reach = 1.8 * h, reach2 = reach * reach;
+  const SLACK = 1e-4; // folga (mm²) do descarte rápido, bem acima do arredondamento
+  let X0 = 0, X1 = 0, Y0 = 0, Y1 = 0, Z0 = 0, Z1 = 0; // caixa do triângulo inteiro (o splat pode estar num pedaço dele)
   const splat = (o, s, ax, ay, az, bx, by, bz, cx, cy, cz) => {
     // Triângulo grande: visita os nós por pedaços (a caixa de um triângulo comprido teria nós demais)
     const l = Math.max((ax - bx) ** 2 + (ay - by) ** 2 + (az - bz) ** 2, (bx - cx) ** 2 + (by - cy) ** 2 + (bz - cz) ** 2, (cx - ax) ** 2 + (cy - ay) ** 2 + (cz - az) ** 2);
@@ -357,25 +360,41 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
       splat(o, s, rx, ry, rz, qx, qy, qz, cx, cy, cz); splat(o, s, px, py, pz, qx, qy, qz, rx, ry, rz);
       return;
     }
-    const q = Q[s], d = D[s];
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      let a = i * sx + j * sy + k0;
-      for (let k = k0; k <= k1; k++, a++) {
-        const e = closestPoint(min[0] + i * h, min[1] + j * h, min[2] + k * h, tris, o);
-        if (e < d[a] && e <= reach2) { d[a] = e; q[a * 3] = CP[0]; q[a * 3 + 1] = CP[1]; q[a * 3 + 2] = CP[2]; (s ? T1 : T)[a] = o / 9; }
+    const q = Q[s], d = D[s], tn = s ? T1 : T;
+    for (let i = i0; i <= i1; i++) {
+      const x = min[0] + i * h, ex = x < X0 ? X0 - x : x > X1 ? x - X1 : 0;
+      for (let j = j0; j <= j1; j++) {
+        const y = min[1] + j * h, ey = y < Y0 ? Y0 - y : y > Y1 ? y - Y1 : 0, exy = ex * ex + ey * ey - SLACK;
+        if (exy > reach2) continue;
+        let a = i * sx + j * sy + k0;
+        for (let k = k0; k <= k1; k++, a++) {
+          // A caixa do triângulo já está mais longe do que o melhor até agora: não precisa da conta completa
+          const z = min[2] + k * h, ez = z < Z0 ? Z0 - z : z > Z1 ? z - Z1 : 0, far = exy + ez * ez;
+          if (far > reach2 || far > d[a]) continue;
+          const e = closestPoint(x, y, z, tris, o);
+          if (e < d[a] && e <= reach2) { d[a] = e; q[a * 3] = CP[0]; q[a * 3 + 1] = CP[1]; q[a * 3 + 2] = CP[2]; tn[a] = o / 9; }
+        }
       }
     }
   };
   for (const i of near) {
     const o = i * 9;
+    X0 = Math.min(tris[o], tris[o + 3], tris[o + 6]); X1 = Math.max(tris[o], tris[o + 3], tris[o + 6]);
+    Y0 = Math.min(tris[o + 1], tris[o + 4], tris[o + 7]); Y1 = Math.max(tris[o + 1], tris[o + 4], tris[o + 7]);
+    Z0 = Math.min(tris[o + 2], tris[o + 5], tris[o + 8]); Z1 = Math.max(tris[o + 2], tris[o + 5], tris[o + 8]);
     splat(o, mine[i] ? 1 : 0, tris[o], tris[o + 1], tris[o + 2], tris[o + 3], tris[o + 4], tris[o + 5], tris[o + 6], tris[o + 7], tris[o + 8]);
   }
   // Nós que interessam: dentro do modelo ou encostados na superfície (menos a borda da grade)
   const inside = insideNodes(mesh.positions, mesh.indices, { min, dims, h }, columns);
+  // (costumam ser 10 a 30% da grade: a lista deles, em ordem, evita percorrer o resto)
   const use = new Uint8Array(N);
-  for (let i = 1; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) for (let k = 1; k < nz - 1; k++) {
-    const a = i * sx + j * sy + k;
-    if (inside[a] || D[0][a] < 1e11 || D[1][a] < 1e11) use[a] = 1;
+  let count = 0;
+  for (let i = 1; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) for (let k = 1, a = i * sx + j * sy + 1; k < nz - 1; k++, a++) {
+    if (inside[a] || D[0][a] < 1e11 || D[1][a] < 1e11) { use[a] = 1; count++; }
+  }
+  const L = new Int32Array(count), LI = new Uint16Array(count), LJ = new Uint16Array(count);
+  for (let i = 1, n = 0; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) for (let k = 1, a = i * sx + j * sy + 1; k < nz - 1; k++, a++) {
+    if (use[a]) { L[n] = a; LI[n] = i; LJ[n++] = j; }
   }
   // Espalha o ponto mais próximo pela grade (varreduras de ida e volta com os 26 vizinhos)
   const nb = [];
@@ -383,28 +402,21 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
     if (i < 0 || (i === 0 && (j < 0 || (j === 0 && k < 0)))) nb.push(i * sx + j * sy + k);
   }
   for (let s = 0; s < 2; s++) {
-    const q = Q[s], d = D[s];
+    const q = Q[s], d = D[s], t = s ? T1 : T;
     for (let pass = 0; pass < 2; pass++) {
       const g = pass % 2 ? -1 : 1;
-      const off = nb.map((m) => g * m);
-      for (let ii = 1; ii < nx - 1; ii++) {
-        const i = g > 0 ? ii : nx - 1 - ii, x = min[0] + i * h;
-        for (let jj = 1; jj < ny - 1; jj++) {
-          const j = g > 0 ? jj : ny - 1 - jj, y = min[1] + j * h;
-          for (let kk = 1; kk < nz - 1; kk++) {
-            const k = g > 0 ? kk : nz - 1 - kk, z = min[2] + k * h;
-            const a = i * sx + j * sy + k;
-            if (!use[a]) continue;
-            let best = d[a], from = -1;
-            for (let e = 0; e < 13; e++) {
-              const b = a + off[e];
-              if (d[b] > 1e11) continue;
-              const c = (q[b * 3] - x) ** 2 + (q[b * 3 + 1] - y) ** 2 + (q[b * 3 + 2] - z) ** 2;
-              if (c < best - 1e-9) { best = c; from = b; }
-            }
-            if (from >= 0) { d[a] = best; q[a * 3] = q[from * 3]; q[a * 3 + 1] = q[from * 3 + 1]; q[a * 3 + 2] = q[from * 3 + 2]; const t = s ? T1 : T; t[a] = t[from]; }
-          }
+      const off = Int32Array.from(nb, (m) => g * m);
+      for (let u = 0; u < count; u++) {
+        const n = g > 0 ? u : count - 1 - u, a = L[n], i = LI[n], j = LJ[n];
+        const x = min[0] + i * h, y = min[1] + j * h, z = min[2] + (a - i * sx - j * sy) * h;
+        let best = d[a], from = -1;
+        for (let e = 0; e < 13; e++) {
+          const b = a + off[e];
+          if (d[b] > 1e11) continue;
+          const vx = q[b * 3] - x, vy = q[b * 3 + 1] - y, vz = q[b * 3 + 2] - z, c = vx * vx + vy * vy + vz * vz;
+          if (c < best - 1e-9) { best = c; from = b; }
         }
+        if (from >= 0) { d[a] = best; q[a * 3] = q[from * 3]; q[a * 3 + 1] = q[from * 3 + 1]; q[a * 3 + 2] = q[from * 3 + 2]; t[a] = t[from]; }
       }
     }
   }
@@ -412,10 +424,10 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
   // Distância de cada nó ao plano mediador dos dois pontos mais próximos
   // Divisa numa quina para dentro (ex.: pescoço): tudo que fica atrás da quina está à mesma distância dos dois lados.
   // Ali quem decide é a bissetriz do ângulo, pelas normais das duas faces.
-  const G = new Float32Array(N);
+  const G = new Float32Array(N).fill(NaN);
   const [q0, q1] = Q, [d0, d1] = D;
-  for (let a = 0; a < N; a++) {
-    if (!use[a]) { G[a] = NaN; continue; }
+  for (let u = 0; u < count; u++) {
+    const a = L[u];
     if (d1[a] > 1e11) { G[a] = -1e3; continue; }
     if (d0[a] > 1e11) { G[a] = 1e3; continue; }
     const l = Math.hypot(q0[a * 3] - q1[a * 3], q0[a * 3 + 1] - q1[a * 3 + 1], q0[a * 3 + 2] - q1[a * 3 + 2]);
@@ -423,7 +435,7 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
     const dist = Math.sqrt(Math.min(d0[a], d1[a]));
     const tie = 1 - l / (0.4 * dist + 1e-9);
     if (tie > 0) {
-      const m0 = nrm.get(T[a]) || ZERO, m1 = nrm.get(T1[a]) || ZERO, i = (a / sx) | 0, j = ((a % sx) / nz) | 0, k = a % nz;
+      const m0 = nrm.get(T[a]) || ZERO, m1 = nrm.get(T1[a]) || ZERO, i = LI[u], j = LJ[u], k = a - i * sx - j * sy;
       const x = min[0] + i * h - (q0[a * 3] + q1[a * 3]) / 2, y = min[1] + j * h - (q0[a * 3 + 1] + q1[a * 3 + 1]) / 2, z = min[2] + k * h - (q0[a * 3 + 2] + q1[a * 3 + 2]) / 2;
       g += Math.min(1, 2 * tie) * (x * (m0[0] - m1[0]) + y * (m0[1] - m1[1]) + z * (m0[2] - m1[2]));
     }
@@ -431,14 +443,13 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
   }
   if (loops) for (const loop of loops) flatten(G, loop, { min, dims, h, use, inside, d0, d1 });
   const strides = [sx, -sx, sy, -sy, 1, -1];
-  blur(G, use, strides, 3 * h, 4);
-  if (depth === null) { relax(G, { h, use, inside, d0, d1, strides }); blur(G, use, strides, 3 * h, 3); }
+  blur(G, L, strides, 3 * h, 4);
+  if (depth === null) { relax(G, { h, L, inside, d0, d1, strides }); blur(G, L, strides, 3 * h, 3); }
   if (owned) islands(G, { h, inside, use, d0, d1, T, T1, owned, strides: [sx, -sx, sy, -sy, 1, -1] });
   // Normaliza pela inclinação, para valer como distância em mm (a folga usa isso)
-  const F = new Float32Array(N);
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) {
-    const a = i * sx + j * sy + k;
-    if (!use[a]) { F[a] = -1; continue; }
+  const F = new Float32Array(N).fill(-1);
+  for (let u = 0; u < count; u++) {
+    const a = L[u];
     let f = G[a];
     if (Math.abs(f) < 4 * h) {
       // Derivada com os vizinhos que existem (perto da película falta um dos lados)
@@ -462,10 +473,14 @@ export function separationField(tris, mine, box, h, { mesh, depth = null, loops 
  */
 export function isoMesh({ F, min, dims, h }, iso = 0) {
   const [nx, ny, nz] = dims, sx = ny * nz, sy = nz;
-  const border = (i, j, k) => i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || k === nz - 1;
-  const val = (i, j, k) => { const v = border(i, j, k) ? -h : F[i * sx + j * sy + k] - iso; return v === 0 ? -1e-6 : v; };
-  const pos = [], idx = [];
-  const verts = new Int32Array(nx * ny * nz * 8).fill(-1); // vértice em cada aresta (nó × direção)
+  const N = nx * ny * nz;
+  // 1 = nó dentro (a borda da grade fica fora). A conta é em 64 bits, como nas interpolações
+  const inn = new Uint8Array(N);
+  for (let i = 1; i < nx - 1; i++) for (let j = 1; j < ny - 1; j++) for (let k = 1, a = i * sx + j * sy + 1; k < nz - 1; k++, a++) if (F[a] - iso > 0) inn[a] = 1;
+  const val = (i, j, k) => { const v = i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || k === nz - 1 ? -h : F[i * sx + j * sy + k] - iso; return v === 0 ? -1e-6 : v; };
+  let pos = new Float32Array(1 << 16), idx = new Uint32Array(1 << 17), np = 0, ni = 0;
+  // Vértice em cada aresta (nó × direção); só duas fatias da grade por vez: a do cubo e a seguinte
+  let here = new Int32Array(sx * 8).fill(-1), ahead = new Int32Array(sx * 8).fill(-1);
   // Cantos do cubo em ordem binária (x = 4, y = 2, z = 1); cada tetraedro segue um caminho 0 → 7
   const TETS = [[0, 4, 6, 7], [0, 6, 2, 7], [0, 2, 3, 7], [0, 3, 1, 7], [0, 1, 5, 7], [0, 5, 4, 7]];
   // Para cada tetraedro e cada combinação de cantos dentro/fora, as faces já na orientação certa
@@ -487,28 +502,40 @@ export function isoMesh({ F, min, dims, h }, iso = 0) {
   const point = (a, b) => {
     if (a > b) { const t = a; a = b; b = t; }
     const ai = ci + (a >> 2), aj = cj + ((a >> 1) & 1), ak = ck + (a & 1);
-    const key = (ai * sx + aj * sy + ak) * 8 + (b ^ a);
-    let id = verts[key];
+    const slab = a >> 2 ? ahead : here, key = (aj * sy + ak) * 8 + (b ^ a);
+    let id = slab[key];
     if (id < 0) {
       const t = Math.min(0.98, Math.max(0.02, v[a] / (v[a] - v[b])));
       const e = b ^ a;
-      id = pos.length / 3;
-      pos.push(min[0] + (ai + (e >> 2) * t) * h, min[1] + (aj + ((e >> 1) & 1) * t) * h, min[2] + (ak + (e & 1) * t) * h);
-      verts[key] = id;
+      id = np / 3;
+      if (np + 3 > pos.length) { const p = new Float32Array(pos.length * 2); p.set(pos); pos = p; }
+      pos[np++] = min[0] + (ai + (e >> 2) * t) * h; pos[np++] = min[1] + (aj + ((e >> 1) & 1) * t) * h; pos[np++] = min[2] + (ak + (e & 1) * t) * h;
+      slab[key] = id;
     }
     return id;
   };
-  for (ci = 0; ci < nx - 1; ci++) for (cj = 0; cj < ny - 1; cj++) for (ck = 0; ck < nz - 1; ck++) {
-    let c = 0;
-    for (let e = 0; e < 8; e++) { v[e] = val(ci + (e >> 2), cj + ((e >> 1) & 1), ck + (e & 1)); if (v[e] > 0) c++; }
-    if (c === 0 || c === 8) continue;
-    for (let q = 0; q < 6; q++) {
-      const T = TETS[q];
-      const list = CASES[q][(v[T[0]] > 0) | ((v[T[1]] > 0) << 1) | ((v[T[2]] > 0) << 2) | ((v[T[3]] > 0) << 3)];
-      for (let e = 0; e < list.length; e += 2) idx.push(point(list[e], list[e + 1]));
+  for (ci = 0; ci < nx - 1; ci++) {
+    for (cj = 0; cj < ny - 1; cj++) {
+      const n0 = ci * sx + cj * sy, n1 = n0 + sy, n2 = n0 + sx, n3 = n2 + sy;
+      let c = inn[n0] + inn[n1] + inn[n2] + inn[n3];
+      for (ck = 0; ck < nz - 1; ck++) {
+        const next = inn[n0 + ck + 1] + inn[n1 + ck + 1] + inn[n2 + ck + 1] + inn[n3 + ck + 1], sum = c + next;
+        c = next;
+        if (sum === 0 || sum === 8) continue;
+        for (let e = 0; e < 8; e++) v[e] = val(ci + (e >> 2), cj + ((e >> 1) & 1), ck + (e & 1));
+        for (let q = 0; q < 6; q++) {
+          const T = TETS[q];
+          const list = CASES[q][(v[T[0]] > 0) | ((v[T[1]] > 0) << 1) | ((v[T[2]] > 0) << 2) | ((v[T[3]] > 0) << 3)];
+          if (ni + list.length > idx.length) { const p = new Uint32Array(idx.length * 2); p.set(idx); idx = p; }
+          for (let e = 0; e < list.length; e += 2) idx[ni++] = point(list[e], list[e + 1]);
+        }
+      }
     }
+    const old = here;
+    here = ahead;
+    ahead = old.fill(-1);
   }
-  return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+  return { positions: pos.slice(0, np), indices: idx.slice(0, ni) };
 }
 
 /** Quais nós da grade estão dentro da malha (paridade dos cruzamentos de cada coluna em Z). */
@@ -749,15 +776,21 @@ function islands(G, { h, inside, use, d0, d1, T, T1, owned, strides }) {
 }
 
 /** Média com os vizinhos da grade, perto da divisa: tira os degraus dos triângulos e da grade. */
-function blur(G, use, strides, lim, passes) {
-  const list = [];
-  for (let a = 0; a < G.length; a++) if (use[a] && Math.abs(G[a]) < lim * 1.5) list.push(a);
+function blur(G, L, strides, lim, passes) {
+  const [s0, s1, s2, s3, s4, s5] = strides, far = lim * 3;
+  const list = L.filter((a) => Math.abs(G[a]) < lim * 1.5);
   const next = new Float32Array(list.length);
   for (let pass = 0; pass < passes; pass++) {
     for (let q = 0; q < list.length; q++) {
       const a = list[q];
-      let s = 2 * G[a], w = 2;
-      for (const o of strides) { const v = G[a + o]; if (v === v && Math.abs(v) < lim * 3) { s += v; w++; } }
+      let s = 2 * G[a], w = 2, v = G[a + s0];
+      // (nó fora de uso vale NaN: a comparação já o descarta)
+      if (Math.abs(v) < far) { s += v; w++; }
+      v = G[a + s1]; if (Math.abs(v) < far) { s += v; w++; }
+      v = G[a + s2]; if (Math.abs(v) < far) { s += v; w++; }
+      v = G[a + s3]; if (Math.abs(v) < far) { s += v; w++; }
+      v = G[a + s4]; if (Math.abs(v) < far) { s += v; w++; }
+      v = G[a + s5]; if (Math.abs(v) < far) { s += v; w++; }
       next[q] = s / w;
     }
     for (let q = 0; q < list.length; q++) G[list[q]] = next[q];
@@ -768,19 +801,20 @@ function blur(G, use, strides, lim, passes) {
  * Alisa a divisa por dentro, mantendo-a presa no contorno das cores: difusão numa faixa em volta dela (tende à
  * superfície de menor área que passa pelo contorno). Tira ondulações de até uns 2 mm.
  */
-function relax(G, { h, use, inside, d0, d1, strides }, passes = 60) {
-  const lim = 4 * h, skin2 = h * h, band = [];
-  for (let a = 0; a < G.length; a++) {
-    if (!use[a]) continue;
-    if (inside[a] && Math.abs(G[a]) < 2.5 * lim && Math.min(d0[a], d1[a]) > skin2) band.push(a);
-    G[a] = Math.max(-lim, Math.min(lim, G[a]));
-  }
+function relax(G, { h, L, inside, d0, d1, strides }, passes = 60) {
+  const lim = 4 * h, skin2 = h * h;
+  const [s0, s1, s2, s3, s4, s5] = strides;
+  const band = L.filter((a) => inside[a] && Math.abs(G[a]) < 2.5 * lim && Math.min(d0[a], d1[a]) > skin2);
+  for (let u = 0; u < L.length; u++) { const a = L[u]; G[a] = Math.max(-lim, Math.min(lim, G[a])); }
   const next = new Float32Array(band.length);
   for (let pass = 0; pass < passes; pass++) {
     for (let q = 0; q < band.length; q++) {
       const a = band[q];
+      const all = G[a] + G[a + s0] + G[a + s1] + G[a + s2] + G[a + s3] + G[a + s4] + G[a + s5];
+      if (all === all) { next[q] = all / 7; continue; }
+      // Falta algum vizinho (NaN): média só com os que existem
       let s = G[a], w = 1;
-      for (const o of strides) { const v = G[a + o]; if (v === v) { s += v; w++; } }
+      for (let e = 0; e < 6; e++) { const v = G[a + strides[e]]; if (v === v) { s += v; w++; } }
       next[q] = s / w;
     }
     for (let q = 0; q < band.length; q++) G[band[q]] = next[q];
