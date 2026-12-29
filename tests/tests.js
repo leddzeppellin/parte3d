@@ -2429,6 +2429,58 @@ test('contorno: cauda de andorinha trava puxando, desliza de lado, peças fechad
   assert(/cauda/.test(s.preview.joint.warn || ''), 'face pequena: ' + s.preview.joint.warn);
 });
 
+/** Sólido de revolução em volta de Z: perfil [[r, z]] do eixo ao eixo, por fora. */
+const lathe = (profile, segs = 64) => {
+  const pos = [], idx = [], n = profile.length;
+  const id = [];
+  for (const [r, z] of profile) {
+    id.push(pos.length / 3);
+    if (r < 1e-9) { pos.push(0, 0, z); continue; }
+    for (let s = 0; s < segs; s++) { const a = (s / segs) * 2 * Math.PI; pos.push(r * Math.cos(a), r * Math.sin(a), z); }
+  }
+  for (let k = 0; k + 1 < n; k++) for (let s = 0; s < segs; s++) {
+    const t = (s + 1) % segs, A = profile[k][0] < 1e-9, B = profile[k + 1][0] < 1e-9;
+    if (!A) idx.push(id[k] + s, id[k] + t, id[k + 1] + (B ? 0 : s));
+    if (!B) idx.push(id[k] + (A ? 0 : t), id[k + 1] + t, id[k + 1] + s);
+  }
+  return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+};
+
+test('contorno: cauda de andorinha num poste dentro de um copo bate na parede ao sair; sem a parede, desliza', async () => {
+  const ring = Array.from({ length: 240 }, (_, i) => { const a = (i / 240) * 2 * Math.PI; return [14 * Math.cos(a), 14 * Math.sin(a), 14]; });
+  const normals = ring.map((p) => [p[0] / 14, p[1] / 14, 0]); // de lado: não dizem para onde fica o poste
+  const conn = { kind: 'dovetail', dtWidth: 8, dtDepth: 4, dtAngle: 15, tolerance: 0.15 };
+  const post = [[34, 8], [14, 8], [14, 40], [0, 40]];
+  const cup = lathe([[0, -30], [40, -30], [40, 30], [34, 30], ...post]), plate = lathe([[0, -30], [34, -30], ...post]);
+  assert(await vol(cup) > 0 && await vol(plate) > 0, 'peças do teste viradas para fora');
+  const a = await run('contourCut', { part: cup, trace: ring, normals, conn, preview: true });
+  assert(/deslizar/.test(a.preview.joint.warn || ''), 'no copo devia bater: ' + a.preview.joint.warn);
+  const b = await run('contourCut', { part: plate, trace: ring, normals, conn, preview: true });
+  assert(!b.preview.joint.warn && near(b.preview.cutVolume, Math.PI * 14 * 14 * 26, 200), `na placa devia deslizar: ${b.preview.joint.warn}, ${b.preview.cutVolume}`);
+});
+
+test('contorno: trocar de encaixe na prévia aproveita as contas do traço e corta igual a começar do zero', async () => {
+  const h = await hornOnSphere(14, 16, 70), base = { part: h.part, trace: h.trace, normals: h.normals };
+  const dt = (w) => ({ kind: 'dovetail', dtWidth: w, dtDepth: 4, dtAngle: 15, tolerance: 0.15 });
+  const pins = { kind: 'pins', count: 0, diameter: 5, length: 10, tolerance: 0.15, shape: 'cyl' };
+  const steps = [[pins, 'curve'], [dt(8), 'curve'], [dt(6), 'curve'], [pins, 'flat'], [{ kind: 'none' }, 'curve'], [dt(8), 'flat'], [dt(8), 'curve'], [pins, 'curve']];
+  const measure = async (r) => [r.preview.cutVolume, r.preview.trim, r.preview.joint.placed, ...await Promise.all(r.preview.meshes.map(vol))].map((x) => +x.toFixed(3)).join();
+  // Seguidas, no mesmo traço
+  const seq = [];
+  for (const [conn, cap] of steps) seq.push(await measure(await run('contourCut', { ...base, conn, cap, preview: true })));
+  const last = await run('contourCut', { ...base, conn: pins, cap: 'curve' });
+  // Cada uma do zero: um corte de verdade no meio apaga o que estava guardado
+  const cutVols = async (r) => (await Promise.all(r.parts.map(vol))).map((x) => x.toFixed(2)).join();
+  const fresh = await run('contourCut', { ...base, conn: pins, cap: 'curve' });
+  assert(await cutVols(last) === await cutVols(fresh), 'o corte depois das trocas saiu diferente');
+  for (let i = 0; i < steps.length; i++) {
+    const [conn, cap] = steps[i];
+    await run('contourCut', { ...base, conn: { kind: 'none' }, cap: 'curve' });
+    const alone = await measure(await run('contourCut', { ...base, conn, cap, preview: true }));
+    assert(alone === seq[i], `passo ${i + 1}: ${seq[i]} em sequência, ${alone} do zero`);
+  }
+});
+
 test('contorno: volta em torno da torre do exemplo separa recorte e resto, fechados, com tampa plana', async () => {
   const ex = await run('example');
   const r = await run('contourCut', { part: ex, trace: towerRing(40), conn: { enabled: false } });

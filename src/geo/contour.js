@@ -77,46 +77,55 @@ export function closableTrace(points) {
  * da borda. É a tampa do corte por contorno: segue a curva desenhada, sem aparar a base.
  */
 export function membrane(poly, h) {
-  const n = poly.length;
-  return (x, y) => {
+  const f = membranes(poly, [h]), out = [0];
+  return (x, y) => { f(x, y, out); return out[0]; };
+}
+
+/** Várias membranas no mesmo polígono (os pesos, que são o caro, valem para todas): f(x, y, saída) preenche uma altura por lista. */
+function membranes(poly, lists) {
+  const n = poly.length, m = lists.length;
+  const X = Float64Array.from(poly, (p) => p[0]), Y = Float64Array.from(poly, (p) => p[1]);
+  const r = new Float64Array(n), dx = new Float64Array(n), dy = new Float64Array(n), tanHalf = new Float64Array(n);
+  const sh = new Float64Array(m);
+  const all = (out, f) => { for (let q = 0; q < m; q++) out[q] = f(lists[q]); };
+  return (x, y, out) => {
     // Dentro ou fora do polígono (regra par-ímpar)
     let inside = false;
     for (let i = 0, j = n - 1; i < n; j = i++) {
-      const [xi, yi] = poly[i], [xj, yj] = poly[j];
-      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      if ((Y[i] > y) !== (Y[j] > y) && x < ((X[j] - X[i]) * (y - Y[i])) / (Y[j] - Y[i]) + X[i]) inside = !inside;
     }
     if (!inside) {
-      let best = Infinity, hb = h[0];
+      let best = Infinity, bi = 0, bt = 0;
       for (let i = 0; i < n; i++) {
-        const a = poly[i], b = poly[(i + 1) % n];
-        const ex = b[0] - a[0], ey = b[1] - a[1];
+        const k = i + 1 < n ? i + 1 : 0, ex = X[k] - X[i], ey = Y[k] - Y[i];
         const L2 = ex * ex + ey * ey;
-        const t = L2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)) : 0;
-        const dx = a[0] + t * ex - x, dy = a[1] + t * ey - y, dd = dx * dx + dy * dy;
-        if (dd < best) { best = dd; hb = h[i] + t * (h[(i + 1) % n] - h[i]); }
+        const t = L2 > 0 ? Math.max(0, Math.min(1, ((x - X[i]) * ex + (y - Y[i]) * ey) / L2)) : 0;
+        const px = X[i] + t * ex - x, py = Y[i] + t * ey - y, dd = px * px + py * py;
+        if (dd < best) { best = dd; bi = i; bt = t; }
       }
-      return hb;
+      all(out, (h) => h[bi] + bt * (h[(bi + 1) % n] - h[bi]));
+      return;
     }
-    let sw = 0, sh = 0;
-    const r = new Float64Array(n), dx = new Float64Array(n), dy = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      dx[i] = poly[i][0] - x; dy[i] = poly[i][1] - y;
-      r[i] = Math.hypot(dx[i], dy[i]);
-      if (r[i] < 1e-9) return h[i];
+      dx[i] = X[i] - x; dy[i] = Y[i] - y;
+      r[i] = Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]);
+      if (r[i] < 1e-9) { all(out, (h) => h[i]); return; }
     }
     // tan(α/2) do ângulo entre os raios para os pontos i e i+1
-    const tanHalf = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      const k = (i + 1) % n;
+      const k = i + 1 < n ? i + 1 : 0;
       const cr = dx[i] * dy[k] - dy[i] * dx[k], dt = dx[i] * dx[k] + dy[i] * dy[k];
       const den = r[i] * r[k] + dt;
       tanHalf[i] = Math.abs(den) < 1e-12 ? 0 : cr / den;
     }
+    let sw = 0;
+    sh.fill(0);
     for (let i = 0; i < n; i++) {
-      const w = (tanHalf[(i - 1 + n) % n] + tanHalf[i]) / r[i];
-      sw += w; sh += w * h[i];
+      const w = (tanHalf[i ? i - 1 : n - 1] + tanHalf[i]) / r[i];
+      sw += w;
+      for (let q = 0; q < m; q++) sh[q] += w * lists[q][i];
     }
-    return Math.abs(sw) > 1e-12 ? sh / sw : h[0];
+    for (let q = 0; q < m; q++) out[q] = Math.abs(sw) > 1e-12 ? sh[q] / sw : lists[q][0];
   };
 }
 
@@ -188,10 +197,10 @@ export function fitQuadric(samples) {
  * placa e o recorte leva uma lente dela. O bojo é limitado a ±`maxSag`; sem pontos em volta, fica só a membrana.
  */
 export function capContinuation(poly, hs, around, maxSag) {
-  const base = membrane(poly, hs);
-  if (!around || around.length < 12) return base;
+  if (!around || around.length < 12) return membrane(poly, hs);
   const q = fitQuadric([...poly.map((p, i) => [p[0], p[1], hs[i]]), ...around]);
-  if (!q) return base;
-  const harmonic = membrane(poly, poly.map((p) => q(p[0], p[1]))); // a parte da quádrica que o traço já diz
-  return (u, v) => base(u, v) + Math.max(-maxSag, Math.min(maxSag, q(u, v) - harmonic(u, v)));
+  if (!q) return membrane(poly, hs);
+  // [membrana pelo traço, a parte da quádrica que o traço já diz]
+  const both = membranes(poly, [hs, poly.map((p) => q(p[0], p[1]))]), out = [0, 0];
+  return (u, v) => { both(u, v, out); return out[0] + Math.max(-maxSag, Math.min(maxSag, q(u, v) - out[1])); };
 }

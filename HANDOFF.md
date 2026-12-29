@@ -10,11 +10,20 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.23.1)
+## Estado atual (v0.23.2)
 
-**Funciona e está testado** (126 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (128 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Prévia da cauda de andorinha rápida (v0.23.2).** O teste de deslizar roda no sistema da tampa (`cutL`, `restL`): 0,8 → menos de 0,1 s.
+  `traceCache` guarda o que depende só do traço (peça, lado, tampas, divisões; `once(nome, conta)` em `planContour`), até
+  600 mil triângulos; `dropContourCache(true)` preserva, sem argumento apaga os dois. Os objetos dele aparecem também no plano
+  de `contourCache`, mas só `dropTraceCache` os libera. Na dúvida do lado, `startSplit` mede os dois e só termina o menor.
+  - Loki (chifre), já aquecido: primeira prévia 3,6 → 2,6 s; outra largura 3,5 → 0,7 s; outra tampa 2,7 → 1,1 s. Conferidos 9
+    casos (6 traços, tampa curva e plana): volumes, triângulos, direção e avisos iguais à v0.23.1.
+  - **Defeito antigo achado, NÃO corrigido:** `smoothTrace` encolhe o contorno (cerca de passo²/raio: 0,1 mm com pontos a cada
+    1,2 mm em raio 14; 0,3 mm em raio 3 com passo 1). Passando de `grow`, em parede reta (poste, cilindro) sobra no
+    resto uma película em volta do recorte, e a cauda diz que não tem por onde deslizar. O teste do poste usa 240 pontos para fugir disso.
 - **Dividir cor mais rápido (v0.23.1).** `planPieces` tira cada peça do que sobrou das anteriores (`rest`), e o resto final é o
   corpo; antes refazia a união das já retiradas a cada peça (metade do tempo com 8 partes). `separationField` percorre só os
   nós em uso (`L`) e descarta pela caixa do triângulo; `isoMesh` guarda só duas fatias. As contas da grade são as mesmas:
@@ -603,6 +612,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.23.2 publicada (prévia da cauda):** o usuário testar: Contorno no chifre do Loki → cauda de andorinha → mudar a largura.
+   Proposto: corrigir a película que sobra em parede reta quando o traço tem pontos espaçados (ver Estado atual).
 0. **v0.23.1 publicada (Dividir cor mais rápido):** o usuário testar: Propor partes no Loki com 8 partes → cortar.
    A v0.23.0 (pino a pino no Ajustar) já foi testada e aprovada pelo usuário (2026-12-29).
 0. **v0.22.0 publicada (pino a pino no Dividir cor):** o usuário testar: Exemplo → Dividir cor → "Ver e editar os encaixes",
@@ -653,6 +664,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-29 · PC Usuario-PC (Windows) · v0.23.2: Prévia da cauda de andorinha mais rápida e contas do traço guardadas entre prévias. 128 testes.
 - 2026-12-29 · PC Usuario-PC (Windows) · v0.23.1: Dividir cor e Propor partes mais rápidos (Loki em 8 partes: 43 → 18 s), com as mesmas peças. 126 testes.
 - 2026-12-29 · PC Usuario-PC (Windows) · v0.23.0: Encaixe pino a pino no Ajustar à impressora (op fitplan) e pinos por par de blocos, que nenhum outro corte atravessa. 125 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.22.0: Encaixe pino a pino no Dividir cor, na região clicada e no Propor partes (ops colorplan e jointCheck). 123 testes.

@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.23.2] - 2026-12-29
+### Mudado
+- Prévia do corte por contorno mais rápida com cauda de andorinha. No elmo do Loki, a primeira cai de 3,6 para 2,6 s. Mudar a largura, o tipo de encaixe ou a tampa no mesmo traço aproveita as contas já feitas: de 3,5 para 0,7 s na largura. O corte sai igual.
+
 ## [0.23.1] - 2026-12-29
 ### Mudado
 - Dividir cor (Peças para montar) e o corte do Propor partes mais rápidos, principalmente com muitas partes: no elmo do Loki, 8 partes caíram de 43 s para 18 s; 3 partes, de 5,8 para 4,4 s. As peças saem iguais.

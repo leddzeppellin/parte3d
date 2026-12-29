@@ -1079,8 +1079,14 @@ function surfaceAround(ctx, fr, poly, hs, grow, w) {
   return [...best.values()];
 }
 
-/** Divide `whole` pelo cortador: resto = maior pedaço de fora; recorte = o de dentro e as sobras grudadas nele. */
-function splitByCutter(whole, surf, dust) {
+/**
+ * Divide `whole` pelo cortador: resto = maior pedaço de fora; recorte = o de dentro e as sobras grudadas nele. `restL` e
+ * `cutL` são os mesmos no sistema da tampa.
+ */
+const splitByCutter = (whole, surf, dust) => startSplit(whole, surf, dust)?.finish() || null;
+
+/** A divisão até saber o volume do recorte (`v`); `finish` junta as sobras (metade do tempo) e devolve as peças. */
+function startSplit(whole, surf, dust) {
   // No sistema da tampa (paredes do cortador em pé), por velocidade: ver capSurface
   const back = frameMatrix(surf.fr);
   const [inside, outside] = track(whole.transform(toFrameMatrix(surf.fr))).split(surf.cutterL);
@@ -1091,12 +1097,15 @@ function splitByCutter(whole, surf, dust) {
   for (const c of comps) if (c.volume() > rest.volume()) rest = c;
   // O que se curva para fora da coluna (e não é o resto) vai junto com o recorte; poeira de conta (< dust) sai
   const extra = comps.filter((c) => c !== rest && c.volume() > dust);
-  let cut = extra.length ? track(M.Manifold.union([inside, ...extra])) : inside;
-  const pieces = cut.decompose().map(track);
-  const real = pieces.filter((c) => c.volume() > dust);
-  if (!real.length) return null;
-  if (real.length < pieces.length) cut = real.length === 1 ? real[0] : track(M.Manifold.union(real));
-  return { rest: track(rest.transform(back)), cut: track(cut.transform(back)), vCut: cut.volume(), pieces: real.length };
+  const finish = () => {
+    let cut = extra.length ? track(M.Manifold.union([inside, ...extra])) : inside;
+    const pieces = cut.decompose().map(track);
+    const real = pieces.filter((c) => c.volume() > dust);
+    if (!real.length) return null;
+    if (real.length < pieces.length) cut = real.length === 1 ? real[0] : track(M.Manifold.union(real));
+    return { rest: track(rest.transform(back)), cut: track(cut.transform(back)), restL: rest, cutL: cut, vCut: cut.volume(), pieces: real.length };
+  };
+  return { v: extra.reduce((a, c) => a + c.volume(), inside.volume()), finish };
 }
 
 /**
@@ -1151,7 +1160,7 @@ const fmt1 = (x) => (Math.round(x * 10) / 10).toLocaleString('pt-BR');
  * deslizar ('ruled' ou plana), então procura a direção que menos apara a base, em que o trilho cabe com parede em
  * volta e o recorte sai deslizando sem bater no resto. Devolve { ok, split, surf, male, maleUp, slot } ou { ok: false, warn }.
  */
-function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
+function planDovetail(whole, pts, n, cap, grow, dust, conn, diag, once) {
   const clamp = (x, a, b, d) => Math.min(b, Math.max(a, Number.isFinite(+x) && +x > 0 ? +x : d));
   const wB = clamp(conn.dtWidth, 3, 30, 8), dD = clamp(conn.dtDepth, 1.5, 10, 4);
   const ang = (clamp(conn.dtAngle, 5, 25, 15) * Math.PI) / 180;
@@ -1173,7 +1182,7 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
         score += (hs[i] - g(vs[i])) * Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1], q[2] - pts[i][2]);
       }
     }
-    cands.push({ fr, score });
+    cands.push({ fr, score, k });
   }
   cands.sort((a, b) => a.score - b.score);
   let warn = null;
@@ -1182,12 +1191,15 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
   const trapArea = ((wB + wTop) / 2) * dD;
   for (const c of cands.slice(0, 3)) {
     const { fr } = c;
-    const surf = capSurface(pts, fr, cap === 'flat' ? 'flat' : 'ruled', grow, diag);
-    if (!surf) continue;
-    const sp = splitByCutter(whole, surf, dust);
-    if (!sp) continue;
-    const cs = capSection(sp.cut, surf);
-    if (!cs) continue;
+    // Não depende da medida da cauda: fica guardado para a próxima prévia do mesmo traço
+    const got = once(`cauda ${cap === 'flat' ? 'flat' : 'ruled'} ${c.k}`, () => {
+      const surf = capSurface(pts, fr, cap === 'flat' ? 'flat' : 'ruled', grow, diag);
+      const sp = surf && splitByCutter(whole, surf, dust);
+      const cs = sp && capSection(sp.cut, surf);
+      return cs ? { surf, sp, cs } : null;
+    });
+    if (!got) continue;
+    const { surf, sp, cs } = got;
     const isl = cs.decompose().map(track).sort((a, b) => b.area() - a.area())[0];
     const ib = isl.bounds();
     room = Math.max(room, (ib.max[1] - ib.min[1]) - 2 * (wall + tol) - 2 * spread);
@@ -1235,12 +1247,12 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
       const tv = test.volume();
       if (tv <= 0 || track(test.intersect(whole)).volume() < 0.97 * tv) { warn = warn || 'thin'; continue; }
       // Deslizar: para sair, o recorte anda para o lado do batente (a ponta aberta da canaleta passa pelo trilho)
-      // sem bater no resto
+      // sem bater no resto. No sistema da tampa (deslizar = eixo X): ver capSurface
       let blocked = false;
       for (const k of [0.5, 1.05]) {
         const d = -s * k * (ext + 2);
-        const moved = track(sp.cut.translate([0, 1, 2].map((a) => fr.u[a] * d)));
-        if (track(moved.intersect(sp.rest)).volume() > Math.max(0.5, sp.vCut * 1e-4)) { blocked = true; break; }
+        const moved = track(sp.cutL.translate([d, 0, 0]));
+        if (track(moved.intersect(sp.restL)).volume() > Math.max(0.5, sp.vCut * 1e-4)) { blocked = true; break; }
       }
       if (blocked) { warn = 'blocked'; continue; }
       const male = track(rail.intersect(whole));
@@ -1266,9 +1278,18 @@ let contourCache = null; // { key, plan, objs } (com `color: { id, plan }`, é a
 let planCount = 0;
 let segCache = null; // { key, seg, cache } da última peça analisada no Propor partes
 let edgeCache = null; // { key, ve } contas de vale das arestas da última peça do Seguir sulco
-function dropContourCache() {
+// O que depende só do traço (peça montada, lado, tampas, divisões): mudar o encaixe ou a medida dele não refaz.
+// Os objetos daqui aparecem também no plano de `contourCache`, mas quem os libera é `dropTraceCache`.
+let traceCache = null; // { key, objs: Set, made: Map(nome → resultado) }
+const TRACE_CACHE_TRIS = 6e5; // peça maior que isso não fica guardada (memória)
+function dropTraceCache() {
+  for (const o of traceCache?.objs || []) free(o);
+  traceCache = null;
+}
+function dropContourCache(keepTrace = false) {
   for (const o of contourCache?.objs || []) free(o);
   contourCache = null;
+  if (!keepTrace) dropTraceCache();
 }
 
 /** Chave da prévia: a mesma peça, o mesmo traço e as mesmas opções. */
@@ -1293,7 +1314,26 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
     throw new Error('O contorno está aberto: continue o traço até voltar perto do começo (o ponto inicial acende) para fechar a volta.');
   }
   progress?.(0.05, 'conferindo a peça');
-  const whole = toManifold(part);
+  const key = contourKey({ part, trace });
+  if (traceCache?.key !== key) {
+    dropTraceCache();
+    if (part.indices.length / 3 <= TRACE_CACHE_TRIS) traceCache = { key, objs: new Set(), made: new Map() };
+  }
+  /** Faz a conta uma vez por traço; os objetos do manifold que ela devolve ficam vivos até o traço ou a peça mudar. */
+  const once = (name, make) => {
+    const T = traceCache;
+    if (T?.made.has(name)) return T.made.get(name);
+    const r = make();
+    if (T) {
+      const found = [];
+      const visit = (x, deep) => { if (x?.delete) found.push(x); else if (deep && x && typeof x === 'object') for (const v of Object.values(x)) visit(v, deep - 1); };
+      visit(r, 2);
+      for (const o of keepObjs(found)) T.objs.add(o);
+      T.made.set(name, r);
+    }
+    return r;
+  };
+  const whole = once('peça', () => toManifold(part));
   const total = whole.volume();
   const box = whole.boundingBox();
   const diag = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
@@ -1306,10 +1346,13 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   const kind = conn.kind || (conn.enabled ? 'pins' : 'none');
   const flat = cap === 'flat';
   // Vértices da peça, para a tampa curva continuar a superfície em volta do traço
-  const wm = whole.getMesh();
-  const ctx = { vp: wm.vertProperties, np: wm.numProp };
+  let verts = null;
+  const surfaceOf = (n, mode) => {
+    if (mode === 'curve' && !verts) { const wm = whole.getMesh(); verts = { vp: wm.vertProperties, np: wm.numProp }; }
+    return capSurface(pts, basis(n), mode, grow, diag, verts);
+  };
   const attempt = (n, mode, made = null) => {
-    const surf = made || capSurface(pts, basis(n), mode, grow, diag, ctx);
+    const surf = made || surfaceOf(n, mode);
     if (!surf) return null;
     const sp = splitByCutter(whole, surf, dust);
     return sp && { ...sp, surf, n };
@@ -1327,26 +1370,36 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   }
   let curve = null;
   if (!side) {
-    const up = attempt(n0, 'curve'), down = attempt(n0.map((v) => -v), 'curve');
-    const ok = [up, down].filter((r) => r && r.vCut > 1e-3 && r.vCut < total * 0.999);
-    curve = ok.sort((a, b) => a.vCut - b.vCut)[0] || up;
+    curve = once('lado menor', () => {
+      // Só o lado que recorta menos é terminado; o outro fica de reserva
+      const fine = (v) => v > 1e-3 && v < total * 0.999;
+      const sides = [n0, n0.map((v) => -v)].map((n) => {
+        const surf = surfaceOf(n, 'curve'), half = surf && startSplit(whole, surf, dust);
+        return half && { n, surf, half };
+      }).filter(Boolean).sort((a, b) => fine(b.half.v) - fine(a.half.v) || a.half.v - b.half.v);
+      for (const { n, surf, half } of sides) {
+        const sp = half.finish();
+        if (sp) return { ...sp, surf, n };
+      }
+      return null;
+    });
     if (bad(curve)) throw refuse();
   }
-  const n = curve ? curve.n : side > 0 ? n0 : n0.map((v) => -v);
+  const n = curve ? curve.n : side > 0 ? n0 : n0.map((v) => -v), way = dot(n, n0) > 0 ? 1 : -1;
   // Tampa que segue a curva: a referência do aparo (só o cortador; a divisão só se for ela a usada)
-  const curveSurf = curve ? curve.surf : capSurface(pts, basis(n), 'curve', grow, diag, ctx);
+  const curveSurf = curve ? curve.surf : once(`tampa ${way}`, () => surfaceOf(n, 'curve'));
   if (!curveSurf) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
   let chosen = null;
   let joint = null;
   const info = { kind, placed: 0, wanted: 0, warn: null };
   if (kind === 'dovetail') {
     progress?.(0.35, 'procurando por onde a cauda de andorinha desliza');
-    joint = planDovetail(whole, pts, n, cap, grow, dust, conn, diag);
+    joint = planDovetail(whole, pts, n, cap, grow, dust, conn, diag, (name, make) => once(`${name} ${way}`, make));
     if (joint.ok) chosen = { ...joint.split, surf: joint.surf, n };
     else info.warn = joint.warn;
   }
-  if (!chosen && flat) chosen = attempt(n, 'flat');
-  if (!chosen) chosen = curve || attempt(n, 'curve', curveSurf);
+  if (!chosen && flat) chosen = once(`plana ${way}`, () => attempt(n, 'flat'));
+  if (!chosen) chosen = curve || once(`curva ${way}`, () => attempt(n, 'curve', curveSurf));
   if (bad(chosen)) throw refuse();
   const capUsed = chosen.surf.mode;
   // Aparo: o que a tampa reta (plana, ou reta para a cauda deslizar) muda em relação à tampa que segue a curva
@@ -1357,11 +1410,11 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
     const toL = toFrameMatrix(chosen.surf.fr);
     const a = chosen.surf.cutterL, b = track(curveSurf.cutter.transform(toL));
     // A mais no recorte: dentro do cortador reto e fora do curvo (só olha o recorte, que é pequeno)
-    const more = track(track(chosen.cut.transform(toL)).intersect(track(a.subtract(b))));
+    const more = track(chosen.cutL.intersect(track(a.subtract(b))));
     const parts = [more];
     // A menos (o curvo pegaria e o reto não): raro na plana; acontece na tampa reta da cauda
     const less = track(b.subtract(a));
-    if (less.volume() > 1e-3) parts.push(track(track(chosen.rest.transform(toL)).intersect(less)));
+    if (less.volume() > 1e-3) parts.push(track(chosen.restL.intersect(less)));
     trimMan = track((parts.length > 1 ? track(M.Manifold.union(parts)) : more).transform(frameMatrix(chosen.surf.fr)));
     trim = trimMan.volume();
   }
@@ -1569,7 +1622,7 @@ const OPS = {
     const key = contourKey(args);
     let plan = !preview && contourCache?.key === key ? contourCache.plan : null;
     if (!plan) {
-      dropContourCache();
+      dropContourCache(true);
       plan = planContour(args, progress);
     }
     const { n, capUsed, trim, info, pinPts, pinFrames, pinDepths, pinConn, joint, pieces, box } = plan;
@@ -1595,7 +1648,7 @@ const OPS = {
       // Guarda (fora da limpeza do fim da operação) o que o corte vai usar
       const edit = plan.ctx ? editorData(plan.ctx, pinPts.map((p, i) => autoSpec(p, pinDepths[i], pinConn)), plan.pos, plan.neg, plan.faceTris) : null;
       const apart = edit ? null : { up: fromManifold(plan.pos), down: fromManifold(joint ? track(M.Manifold.union([plan.neg, joint.male])) : plan.neg), normal: n };
-      const objs = keepObjs([plan.pos, plan.neg, ...(joint ? [joint.male, joint.slot] : []), plan.ctx?.whole, plan.ctx?.local, plan.ctx?.cs]);
+      const objs = keepObjs([plan.pos, plan.neg, ...(joint ? [joint.male, joint.slot] : []), plan.ctx?.whole, plan.ctx?.local, plan.ctx?.cs]).filter((o) => !traceCache?.objs.has(o));
       plan.faceTris = null;
       plan.trimMan = null;
       contourCache = { key, plan, objs, ctx: plan.ctx };
