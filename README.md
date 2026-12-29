@@ -10,7 +10,7 @@ Roda **100% no navegador**: nenhum arquivo sai do computador. Não precisa insta
 |---|---|
 | Abrir arquivos | STL, OBJ e 3MF (Bambu Studio, OrcaSlicer, Creality Print, Orca-Flashforge, PrusaSlicer e 3MF padrão) |
 | Perfis de impressora | Bambu Lab, Creality, Flashforge, Prusa e outras, mais tamanho personalizado |
-| Ajustar à impressora | Corta automaticamente em blocos que cabem na mesa (testa girar 90°) |
+| Ajustar à impressora | Corta automaticamente em blocos que cabem na mesa (testa girar 90°); dá para ver e mexer em cada pino antes |
 | Corte manual | Plano em X, Y ou Z, com posição e inclinação, e pré-visualização |
 | Conectores | Pinos soltos (furo nos dois lados) ou pino fixo em um lado, com folga ajustável |
 | Dividir por cor | Lê a pintura multicor do slicer e gera uma peça sólida e fechada por cor |

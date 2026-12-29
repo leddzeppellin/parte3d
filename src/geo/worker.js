@@ -453,7 +453,7 @@ function textSolid(fr, polys, z0, z1) {
  * com o mesmo número se encaixam). Procura um lugar dentro da seção, longe dos pinos, e diminui
  * a letra se não couber. No lado positivo o texto é espelhado para ser lido de fora.
  */
-function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
+function engraveJoint(state, man, fr, offset, text, pins3d, pinR, section = null) {
   if (!FONT || !text) return false;
   const depth = 0.6;
   const pins2d = pins3d.map((p) => [dot(p, fr.u), dot(p, fr.v)]);
@@ -461,7 +461,7 @@ function engraveJoint(state, man, fr, offset, text, pins3d, pinR) {
     const tc = textContours(FONT, text, size);
     if (!tc.polys.length) return false;
     const halfDiag = Math.hypot(tc.width, tc.height) / 2;
-    const islands = sectionIslands(man, fr, offset, halfDiag + 1).sort((a, b) => b.sectionArea - a.sectionArea);
+    const islands = sectionIslands(man, fr, offset, halfDiag + 1, section).sort((a, b) => b.sectionArea - a.sectionArea);
     for (const isl of islands) {
       const c = isl.cands
         .slice()
@@ -595,6 +595,13 @@ function specBody(q, f, p = q.p, back = 0.4) {
   return halfAlong(f, p, q.shape, r, q[side], side === 'up' ? 1 : -1, back, { ...o, tip: q[side] });
 }
 
+/** Lugar do furo de uma ficha (centro, eixo, raio e meio comprimento), para avisar se um corte novo atravessar o pino. */
+function specSite(q, n) {
+  const up = q.kind === 'dowel' || q.male === 'down' ? q.up + 2 * q.tol : 0;
+  const down = q.kind === 'dowel' || q.male === 'up' ? q.down + 2 * q.tol : 0;
+  return { p: q.p.map((v, a) => v + (n[a] * (up - down)) / 2), n, r: specR(q), half: (up + down) / 2 };
+}
+
 /** Aplica as fichas (cada uma com `fr`, o sistema da face no ponto) às duas peças; pinos soltos vão para `pins`. */
 function applyPinSpecs(pos, neg, list, pins) {
   for (const q of list) {
@@ -613,6 +620,12 @@ function applyPinSpecs(pos, neg, list, pins) {
   }
   return { pos, neg };
 }
+
+/** Face plana de um corte, no formato que a conferência dos pinos usa. */
+const planeSurf = (fr, offset) => ({
+  fr, H: () => offset, frame: () => fr,
+  point: (u, v) => [0, 1, 2].map((a) => fr.u[a] * u + fr.v[a] * v + fr.n[a] * offset),
+});
 
 /** Leva o ponto para cima da face do corte e devolve o sistema dela ali. */
 function onCap(surf, p) {
@@ -744,11 +757,7 @@ function splitPlane(man, normal, offset, conn, label) {
     ({ pos, neg } = applyPinSpecs(pos, neg, list, pins));
     placed = list.length;
     pts = list.map((q) => q.p);
-    const sites = list.map((q) => {
-      const up = q.kind === 'dowel' || q.male === 'down' ? q.up + 2 * q.tol : 0;
-      const down = q.kind === 'dowel' || q.male === 'up' ? q.down + 2 * q.tol : 0;
-      return { p: q.p.map((v, a) => v + (n[a] * (up - down)) / 2), n, r: specR(q), half: (up + down) / 2 };
-    });
+    const sites = list.map((q) => specSite(q, n));
     if (conn.labels && label) {
       const st = { pos, neg };
       labeled = engraveJoint(st, man, fr, offset, label, pts, Math.max(0, ...list.map(specR)));
@@ -1253,7 +1262,7 @@ function planDovetail(whole, pts, n, cap, grow, dust, conn, diag) {
 
 
 // O que a prévia do contorno calculou, para o corte logo depois não refazer (as booleanas são o que demora)
-let contourCache = null; // { key, plan, objs } (com `color: { id, plan }`, é a prévia do Dividir cor)
+let contourCache = null; // { key, plan, objs } (com `color: { id, plan }`, é a prévia do Dividir cor ou do Ajustar)
 let planCount = 0;
 let segCache = null; // { key, seg, cache } da última peça analisada no Propor partes
 let edgeCache = null; // { key, ve } contas de vale das arestas da última peça do Seguir sulco
@@ -1492,8 +1501,7 @@ const OPS = {
     const n = norm(normal), fr = basis(n);
     const [pos, neg] = whole.splitByPlane(n, offset).map(track);
     if (pos.isEmpty() || neg.isEmpty()) throw new Error('O plano de corte não atravessa a peça.');
-    const point = (u, v) => [0, 1, 2].map((a) => fr.u[a] * u + fr.v[a] * v + n[a] * offset);
-    const surf = { fr, H: () => offset, point, frame: () => fr };
+    const surf = planeSurf(fr, offset);
     const faceTris = [];
     const cs = capSection(pos, surf, faceTris);
     if (!cs) throw new Error('A face deste corte é fina demais para encaixes: mova o plano.');
@@ -1992,54 +2000,43 @@ const OPS = {
     };
   },
 
-  fit({ part, bed, margin, allowRotate, conn, joint = 1 }, progress) {
-    const man = toManifold(part);
-    const b = man.boundingBox();
-    const size = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
-    const usable = bed.map((v) => Math.max(v - margin * 2, 1));
-    const count = (u) => size.map((s, i) => Math.max(1, Math.ceil((s - 1e-6) / u[i])));
-    let n = count(usable);
-    if (allowRotate) {
-      const nr = count([usable[1], usable[0], usable[2]]);
-      if (nr[0] * nr[1] * nr[2] < n[0] * n[1] * n[2]) n = nr;
-    }
-    if (n[0] * n[1] * n[2] === 1) return { parts: [], counts: n };
-    let pieces = [{ man, paint: part.paint }];
-    const pins = [];
-    const pinSites = [];
-    let placed = 0, cutsWithoutPins = 0, nextJoint = joint, labelMissed = 0;
-    const totalCuts = (n[0] - 1) + (n[1] - 1) + (n[2] - 1);
-    let done = 0;
-    for (let axis = 0; axis < 3; axis++) {
-      for (let k = 1; k < n[axis]; k++) {
-        const at = b.min[axis] + (size[axis] * k) / n[axis];
-        const normal = [0, 0, 0];
-        normal[axis] = 1;
-        const next = [];
-        for (const pc of pieces) {
-          const pb = pc.man.boundingBox();
-          if (pb.min[axis] < at - 1e-4 && pb.max[axis] > at + 1e-4) {
-            const r = splitPlane(pc.man, normal, at, conn, String(nextJoint));
-            if (r.labeled) nextJoint++; else if (conn?.labels) labelMissed++;
-            if (!r.pos.isEmpty()) next.push({ man: r.pos, paint: filterPaint(pc.paint, sideFilter(normal, at, true)) });
-            if (!r.neg.isEmpty()) next.push({ man: r.neg, paint: filterPaint(pc.paint, sideFilter(normal, at, false)) });
-            pins.push(...r.pins);
-            pinSites.push(...r.sites);
-            placed += r.placed;
-            if (conn?.enabled && !r.placed) cutsWithoutPins++;
-            free(pc.man); // o bloco inteiro não serve mais: só as duas metades
-          } else next.push(pc);
-        }
-        pieces = next;
-        progress(++done / totalCuts, `Corte ${done} de ${totalCuts}`);
-      }
-    }
-    // Ordena as peças por posição (Z, Y, X) para numerar de forma previsível
-    const withPos = pieces.map((pc) => ({ pc, c: pc.man.boundingBox().min }));
-    withPos.sort((a, c) => (a.c[2] - c.c[2]) || (a.c[1] - c.c[1]) || (a.c[0] - c.c[0]));
-    const parts = withPos.map(({ pc }, i) => ({ ...fromManifold(pc.man), paint: pc.paint, suffix: String(i + 1) }));
-    parts.push(...pinParts(pins, b));
-    return { parts, counts: n, pins: placed, cutsWithoutPins, joints: nextJoint - joint, labelMissed, pinSites };
+  /**
+   * Corta a peça em blocos que cabem na mesa. Os pinos são postos por divisa (par de blocos vizinhos). `pins` = fichas
+   * editadas na prévia `plan` (op fitplan), uma lista por divisa, no lugar dos automáticos.
+   */
+  fit({ part, bed, margin, allowRotate, conn, joint = 1, pins = null, plan: id = null }, progress) {
+    const cached = id && contourCache?.color?.id === id ? contourCache.color.plan : null;
+    const plan = cached || planBlocks(part, { bed, margin, allowRotate, conn: pins ? null : conn }, progress);
+    if (plan.pieces.length === 1) return { parts: [], counts: plan.counts };
+    if (pins && pins.length !== plan.joints.length) throw new Error('A prévia dos cortes se perdeu: volte e abra a prévia de novo.');
+    const out = pinBlocks(plan, pins || plan.joints.map((j) => j.specs), { labels: conn?.labels, joint, progress });
+    const res = {
+      parts: [...out.solids.map((m, i) => ({ ...fromManifold(m), paint: plan.pieces[i].paint, suffix: String(i + 1) })), ...pinParts(out.pins, plan.sceneBox)],
+      counts: plan.counts, pins: out.count, joints: out.labeled, labelMissed: out.labelMissed, pinSites: out.sites,
+      cutsWithoutPins: conn?.enabled && !pins ? plan.joints.filter((j) => !j.specs.length).length : 0,
+    };
+    if (cached) dropContourCache();
+    return res;
+  },
+
+  /**
+   * Prévia dos encaixes do Ajustar (mesmas opções do `fit`): os blocos sem pinos e as divisas, no formato do `colorplan`.
+   * `jointCheck` e `pinCheck` conferem; o corte é o `fit` com `plan` e `pins`.
+   */
+  fitplan({ part, bed, margin, allowRotate, conn }, progress) {
+    dropContourCache();
+    const plan = planBlocks(part, { bed, margin, allowRotate, conn }, progress);
+    if (plan.pieces.length === 1) return { counts: plan.counts, pieces: [], joints: [] };
+    const out = {
+      plan: ++planCount, counts: plan.counts, pieces: plan.pieces.map((p) => fromManifold(p.solid)),
+      joints: plan.joints.map((j) => {
+        const face = [];
+        capSection(plan.pieces[j.up].solid, planeSurf(j.fr, j.offset), face);
+        return { up: j.up, down: j.down, axis: j.axis, normal: j.fr.n, fr: j.fr, area: j.area, face: new Float32Array(face), specs: j.specs };
+      }),
+    };
+    contourCache = { key: null, plan: null, color: { id: out.plan, plan }, objs: keepObjs([plan.model, ...plan.pieces.map((p) => p.solid), ...plan.joints.map((j) => j.section)]) };
+    return out;
   },
 
   /**
@@ -2763,6 +2760,129 @@ function planPieces(part, { depth, gap = 0, conn, minColorArea = 1, region = nul
   return plan;
 }
 
+// --- Ajustar à impressora: blocos em grade -------------------------------------------
+
+/**
+ * Corta a peça nos planos da grade, sem pinos, e acha as divisas: cada par de blocos vizinhos que se encosta tem a própria
+ * face e os próprios pinos. (Antes os pinos eram postos na face inteira e o corte seguinte podia passar no meio deles.)
+ */
+function planBlocks(part, { bed, margin, allowRotate, conn }, progress) {
+  const model = toManifold(part);
+  const b = model.boundingBox();
+  const size = [0, 1, 2].map((k) => b.max[k] - b.min[k]);
+  const usable = bed.map((v) => Math.max(v - margin * 2, 1));
+  const count = (u) => size.map((s, i) => Math.max(1, Math.ceil((s - 1e-6) / u[i])));
+  let n = count(usable);
+  if (allowRotate) {
+    const nr = count([usable[1], usable[0], usable[2]]);
+    if (nr[0] * nr[1] * nr[2] < n[0] * n[1] * n[2]) n = nr;
+  }
+  const planes = n.map((c, axis) => Array.from({ length: c - 1 }, (_, k) => b.min[axis] + (size[axis] * (k + 1)) / c));
+  const plan = { grid: true, model, sceneBox: b, counts: n, planes, pieces: [{ solid: model, paint: part.paint, cell: [0, 0, 0] }], joints: [] };
+  if (n[0] * n[1] * n[2] === 1) return plan;
+  const total = planes.reduce((s, p) => s + p.length, 0);
+  let done = 0;
+  planes.forEach((list, axis) => list.forEach((at, k) => {
+    const normal = [0, 0, 0], next = [];
+    normal[axis] = 1;
+    for (const pc of plan.pieces) {
+      const pb = pc.solid.boundingBox();
+      if (pb.max[axis] <= at + 1e-4) { next.push(pc); continue; }
+      const cell = pc.cell.slice();
+      cell[axis] = k + 1;
+      if (pb.min[axis] >= at - 1e-4) { next.push({ ...pc, cell }); continue; }
+      const [pos, neg] = pc.solid.splitByPlane(normal, at).map(track);
+      if (!pos.isEmpty()) next.push({ solid: pos, paint: filterPaint(pc.paint, sideFilter(normal, at, true)), cell });
+      if (!neg.isEmpty()) next.push({ solid: neg, paint: filterPaint(pc.paint, sideFilter(normal, at, false)), cell: pc.cell });
+      if (pc.solid !== model) free(pc.solid); // o bloco inteiro não serve mais: só as duas metades
+    }
+    plan.pieces = next;
+    progress((0.4 * ++done) / total, `Corte ${done} de ${total}`);
+  }));
+  // Ordena as peças por posição (Z, Y, X) para numerar de forma previsível
+  plan.pieces = plan.pieces.map((pc) => ({ pc, c: pc.solid.boundingBox().min }))
+    .sort((p, q) => (p.c[2] - q.c[2]) || (p.c[1] - q.c[1]) || (p.c[0] - q.c[0])).map(({ pc }) => pc);
+
+  const index = new Map(plan.pieces.map((pc, i) => [pc.cell.join(), i]));
+  const bores = plan.pieces.map(() => []); // furos já postos em cada bloco: o pino de outra divisa não pode bater neles
+  const pairs = [];
+  planes.forEach((list, axis) => list.forEach((offset, k) => plan.pieces.forEach((pc, up) => {
+    if (pc.cell[axis] !== k + 1) return;
+    const cell = pc.cell.slice();
+    cell[axis] = k;
+    const down = index.get(cell.join());
+    if (down !== undefined) pairs.push({ up, down, axis, k, offset });
+  })));
+  pairs.forEach((j, i) => {
+    progress(0.4 + (0.5 * i) / pairs.length, `Encaixe ${i + 1} de ${pairs.length}`);
+    const normal = [0, 0, 0];
+    normal[j.axis] = 1;
+    j.fr = basis(normal);
+    let pair = pairSolid(plan, j);
+    const turned = pair.transform(toFrameMatrix(j.fr));
+    j.section = track(turned.slice(j.offset));
+    free(turned);
+    j.area = j.section.area();
+    j.specs = [];
+    if (j.area >= 2) {
+      plan.joints.push(j);
+      if (conn?.enabled) {
+        const kind = conn.kind || (conn.mode === 'fixed' ? 'plug' : 'dowel');
+        const c = { ...conn, kind, shape: conn.shape || 'cyl' };
+        const holes = [...bores[j.up], ...bores[j.down]];
+        if (holes.length) { const clean = pair; pair = cutNear(pair, holes); if (pair !== clean) free(clean); }
+        const depths = [];
+        let pts = connectorPoints(pair, j.fr, j.offset, c, j.section);
+        if (pts.length) pts.forEach(() => depths.push({ pos: c.length / 2, neg: c.length / 2 }));
+        else pts = connectorPoints(pair, j.fr, j.offset, c, j.section, planeSurf(j.fr, j.offset), [], depths); // parede fina: entra menos num lado
+        j.specs = pts.map((p, q) => autoSpec(p, depths[q], c));
+        for (const q of j.specs) for (const side of holeSides(q)) bores[side === 'up' ? j.up : j.down].push(specHole(q, j.fr, side, q[side]));
+      }
+    }
+    free(pair);
+  });
+  return plan;
+}
+
+/** Os dois blocos de uma divisa como uma peça só (sem a face entre eles). */
+function pairSolid(plan, j) {
+  const a = plan.pieces[j.down].cell, lo = [], hi = [];
+  for (let k = 0; k < 3; k++) {
+    const p = plan.planes[k];
+    lo[k] = a[k] ? p[a[k] - 1] : plan.sceneBox.min[k] - 1;
+    const end = a[k] + (k === j.axis ? 1 : 0);
+    hi[k] = end < p.length ? p[end] : plan.sceneBox.max[k] + 1;
+  }
+  const box = track(track(M.Manifold.cube([0, 1, 2].map((k) => hi[k] - lo[k]), false)).translate(lo));
+  return track(plan.model.intersect(box));
+}
+
+/** Põe os pinos (`lists` = fichas por divisa) e, com `labels`, o número de cada junta nas duas faces. */
+function pinBlocks(plan, lists, { labels, joint, progress }) {
+  const solids = plan.pieces.map((p) => p.solid), pins = [], sites = [];
+  let count = 0, labeled = 0, labelMissed = 0;
+  lists.forEach((list, i) => {
+    const j = plan.joints[i], fr = j.fr;
+    progress(0.9 + (0.1 * i) / lists.length, `Juntando os pinos ${i + 1} de ${lists.length}`);
+    const specs = list.map((c) => {
+      const q = normPin(c), k = dot(q.p, fr.n) - j.offset;
+      return { ...q, p: q.p.map((v, a) => v - fr.n[a] * k), fr };
+    });
+    let { pos, neg } = applyPinSpecs(solids[j.up], solids[j.down], specs, pins);
+    count += specs.length;
+    sites.push(...specs.map((q) => specSite(q, fr.n)));
+    if (labels) {
+      const st = { pos, neg };
+      if (engraveJoint(st, null, fr, j.offset, String(joint + labeled), specs.map((q) => q.p), Math.max(0, ...specs.map(specR)), j.section)) labeled++;
+      else labelMissed++;
+      ({ pos, neg } = st);
+    }
+    solids[j.up] = pos;
+    solids[j.down] = neg;
+  });
+  return { solids, pins, sites, count, labeled, labelMissed };
+}
+
 /** Tira de `m` só o que chega perto dele (o custo da booleana é o tamanho do que entra). */
 function cutNear(m, list) {
   const a = m.boundingBox();
@@ -2805,6 +2925,13 @@ function jointCtx(k) {
   const plan = contourCache?.color?.plan, j = plan?.joints[k];
   if (!j) return null;
   if (j.ctx) return j.ctx;
+  if (plan.grid) { // Ajustar à impressora: divisa plana entre dois blocos
+    const whole = pairSolid(plan, j), surf = planeSurf(j.fr, j.offset), margin = 26;
+    const local = localAround(whole, j.section, surf, margin);
+    j.ctx = { whole, local, margin, cs: j.section, surf };
+    contourCache.objs.push(...keepObjs([whole, local]));
+    return j.ctx;
+  }
   const fr = basis(j.dir), F = j.face;
   const flat = new Float32Array(F.length);
   const polys = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];

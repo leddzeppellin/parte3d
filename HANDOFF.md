@@ -10,11 +10,22 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.22.0)
+## Estado atual (v0.23.0)
 
-**Funciona e está testado** (123 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (125 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Encaixe pino a pino no Ajustar à impressora (v0.23.0).**
+  - Worker: `planBlocks` corta tudo sem pinos e acha as divisas (pares de blocos vizinhos na grade, `cell`), cada uma com a
+    seção, a área e as fichas automáticas; `pinBlocks` põe as fichas e grava os números. Op `fitplan` = prévia (guardada em
+    `contourCache.color`, com `plan.grid`); `fit` com `plan` + `pins` corta. `jointCtx` monta o par de blocos (`pairSolid`)
+    como a peça a conferir: a parede do corte vizinho conta como parede.
+  - **Defeito que existia até a v0.22.0:** com corte em mais de um eixo, os pinos iam na face inteira e o corte seguinte passava
+    por eles (cubo de 100 em 2×2×2: pino em y 46,2 com o plano em y 50). Agora não acontece; há mais pinos e mais números.
+  - Tela: o mesmo `colorEdit`, com `kind: 'fit'`; o quadro `#color-joints` muda de painel. Mexer nos conectores, na mesa ou em
+    "Testar girar" refaz a prévia. Só as divisas mexidas são conferidas de novo ao cortar.
+  - **Conferido:** corte num eixo só idêntico à v0.22.0 no Exemplo (solto e preso: lugares, volumes e triângulos). Loki em mesa de
+    100 mm: 18 divisas, prévia 7 s, troca de divisa até 0,4 s, corte 1,1 s; 8 divisas sem pino automático (casca fina).
 - **Encaixe pino a pino no Dividir cor (v0.22.0).** Só no método "Peças para montar" (cor, região clicada e Propor partes).
   - Worker: `splitPieces` virou `planPieces` (peças sem pinos + `joints`: divisas entre blocos, com direção de montagem, fichas
     automáticas de `piecePins` e, na prévia, a face) e `pinPieces` (põe as fichas). Automático e editado usam o mesmo caminho.
@@ -28,7 +39,7 @@
   - **Conferido:** automático idêntico à v0.21.2 no Exemplo (solto e preso: volumes e triângulos). Loki (Propor partes, 3 partes):
     prévia 7 s, trocar de divisa 1,5 s, corte 1 s. Um dos chifres fica sem pino automático (parede do elmo fina); à mão cabe um de
     5 mm entrando 1,4 e 1,9 mm.
-  - **Fora:** embutidos e casca fina (sem prévia) e Ajustar à impressora. Na vista separada só aparecem as duas peças da divisa.
+  - **Fora:** embutidos e casca fina (sem prévia). Na vista separada só aparecem as duas peças da divisa.
 - **Prévia do contorno rápida (v0.21.2).** `capSurface` faz o cortador no sistema da tampa (`cutterL`, n = Z) e `splitByCutter`
   gira a peça para lá, divide e gira de volta. Antes, inclinado, cada triângulo da parede da coluna (fino e com centenas de mm)
   tinha uma caixa do tamanho da peça e a booleana testava quase tudo contra tudo. **Regra: booleana com coluna alta de muitas
@@ -585,6 +596,8 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.23.0 publicada (pino a pino no Ajustar):** o usuário testar: Exemplo, mesa 120×50×50 → Ajustar → "Ver e editar os encaixes",
+   trocar de divisa, arrastar um pino, "Cortar".
 0. **v0.22.0 publicada (pino a pino no Dividir cor):** o usuário testar: Exemplo → Dividir cor → "Ver e editar os encaixes",
    arrastar o pino, mudar para Preso, "Dividir". Depois o mesmo no Propor partes com o Loki.
 0. **O usuário testa** a v0.21.0 (relatório e cena guardada) e as anteriores ainda não testadas: v0.20.0 (pino a pino),
@@ -633,6 +646,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-29 · PC Usuario-PC (Windows) · v0.23.0: Encaixe pino a pino no Ajustar à impressora (op fitplan) e pinos por par de blocos, que nenhum outro corte atravessa. 125 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.22.0: Encaixe pino a pino no Dividir cor, na região clicada e no Propor partes (ops colorplan e jointCheck). 123 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Testes: limite de 150 s por teste e aviso de onde parou, depois de uma trava intermitente no CI.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.21.2: Prévia do contorno ~9x mais rápida no Loki (booleana no sistema da tampa, paredes em pé; tampa calculada uma vez). 121 testes.

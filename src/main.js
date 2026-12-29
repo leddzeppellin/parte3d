@@ -18,7 +18,7 @@ import { smoothPath } from './geo/curvecut.js';
 import { rigidFit, planarPatch, faceMatch } from './geo/assemble.js';
 import { pinsCrossed, faceCamera, splitDirections, planeFrom, handlePoints, tiltPlaneNormal, tiltFromHit, mmAfterShift } from './geo/cutplane.js';
 
-export const VERSION = '0.22.0';
+export const VERSION = '0.23.0';
 
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('viewer'));
@@ -162,7 +162,7 @@ const toolPanels = new Map([...document.querySelectorAll('.panel.tool[data-panel
 function openTool(id) {
   if (contour && id !== 'contour') stopContour('Contorno cancelado.');
   if (planEdit && id !== 'cut') closePlanEdit('Prévia do corte fechada: nada foi cortado.');
-  if (colorEdit && id !== 'colors') closeColorEdit('Prévia da divisão fechada: nada foi cortado.');
+  if (colorEdit && id !== (colorEdit.kind === 'fit' ? 'fit' : 'colors')) closeColorEdit('Prévia da divisão fechada: nada foi cortado.');
   if (proposal && id !== 'colors') clearProposal('Proposta de partes descartada: nada foi cortado.');
   for (const [k, p] of toolPanels) {
     const want = k === id;
@@ -1684,7 +1684,7 @@ function syncConnEditor() {
   document.querySelectorAll('#conn-style button').forEach((b) => {
     b.disabled = kind === 'snap' ? b.dataset.style !== 'prism' : kind === 'dowel' && b.dataset.style === 'frustum';
   });
-  const inCut = !!$('conn-editor').closest('[data-slot="cut"]');
+  const inCut = !!$('conn-editor').closest('[data-slot="cut"], [data-slot="fit"]');
   const pick = inCut ? ' O app põe sozinho; para mexer em cada um antes de cortar, "Ver e editar os encaixes".' : '';
   $('conn-hint').textContent = CONN_HINTS[kind] + pick;
 }
@@ -1883,8 +1883,8 @@ function renderModeBar() {
     bar.hidden = false;
   } else if (colorEdit) {
     bar.dataset.mode = 'colorpins';
-    $('mode-text').textContent = 'Prévia da divisão';
-    $('mode-ok').textContent = 'Dividir';
+    $('mode-text').textContent = colorEdit.kind === 'fit' ? 'Prévia dos cortes' : 'Prévia da divisão';
+    $('mode-ok').textContent = colorEdit.kind === 'fit' ? 'Cortar' : 'Dividir';
     $('mode-ok').disabled = false;
     $('mode-undo').hidden = true;
     $('mode-cancel').textContent = 'Voltar';
@@ -2372,21 +2372,24 @@ $('btn-smooth-paint').addEventListener('click', () => {
 
 // --- Ajustar à impressora ---------------------------------------------------------
 
-$('btn-fit').addEventListener('click', () => {
-  const parts = needSelection();
+const fitOptions = () => ({ bed: printer.bed.slice(), margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn: connSettings() });
+
+$('btn-fit').addEventListener('click', () => (colorEdit ? applyColorEdit() : fitSelected()));
+
+/** Corta as peças selecionadas em blocos. `edit` = os pinos editados na prévia (ver colorEdit). */
+function fitSelected(edit = null) {
+  const parts = edit ? [edit.part] : needSelection();
   if (!parts) return;
   busy('Ajustando à impressora', async (onProgress) => {
     const news = [];
-    let changed = 0, noPins = 0, noLabel = 0;
+    let changed = 0, noPins = 0, noLabel = 0, pins = 0;
     let joint = state.nextJoint;
-    const conn = connSettings();
     for (const part of parts) {
-      const r = await run('fit', {
-        part: geom(part), bed: printer.bed, margin: printer.margin ?? 5, allowRotate: $('fit-rotate').checked, conn, joint,
-      }, onProgress);
+      const r = await run('fit', { part: geom(part), ...fitOptions(), joint, ...edit?.sent }, onProgress);
       if (!r.parts.length) { news.push(part); continue; }
       changed++;
       noPins += r.cutsWithoutPins || 0;
+      pins += r.pins || 0;
       noLabel += r.labelMissed || 0;
       joint += r.joints || 0;
       news.push(...r.parts.map((x) => toPart(x, part, r.pinSites)));
@@ -2395,11 +2398,12 @@ $('btn-fit').addEventListener('click', () => {
     const first = state.nextJoint;
     replaceParts(parts, news, { nextJoint: joint });
     status(`Pronto: ${pl(news.length, 'peça', 'peças')}. Use "Vista explodida" para conferir os cortes.`
+      + (edit ? (pins ? ` ${pl(pins, 'pino', 'pinos')} entre os blocos (${edit.summary}), como na prévia.` : ' Sem pinos, como na prévia: os blocos vão colados.') : '')
       + (joint > first ? ` Juntas ${first} a ${joint - 1} gravadas nas faces.` : '')
-      + (noLabel ? ` Em ${pl(noLabel, 'corte', 'cortes')} não coube o número.` : '')
-      + (noPins ? ` Atenção: em ${pl(noPins, 'corte', 'cortes')} nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
+      + (noLabel ? ` Em ${pl(noLabel, 'divisa', 'divisas')} não coube o número.` : '')
+      + (noPins ? ` Atenção: em ${pl(noPins, 'divisa', 'divisas')} nenhum pino coube (parede fina ou curva).` : ''), noPins > 0);
   });
-});
+}
 
 // --- Dividir por cor --------------------------------------------------------------
 
@@ -2441,15 +2445,16 @@ function splitSelected(edit = null) {
   });
 }
 
-// --- Dividir cor: ver e editar os encaixes antes -----------------------------------
-// O worker faz as peças sem pinos (op colorplan) e diz as divisas: onde duas peças se encostam. Cada divisa abre no mesmo
+// --- Dividir cor e Ajustar à impressora: ver e editar os encaixes antes --------------
+// O worker faz as peças sem pinos (op colorplan ou fitplan) e diz as divisas: onde duas peças se encostam. Cada divisa abre no mesmo
 // editor do corte, uma por vez; as mudanças das outras ficam guardadas. O corte usa as peças já feitas.
 
-// { kind: 'color' | 'region' | 'propose', part, pick (região), r (resposta do worker), k (divisa aberta), saved: [estado do
+// { kind: 'color' | 'region' | 'propose' | 'fit', part, pick (região), r (resposta do worker), k (divisa aberta), saved: [estado do
 //   editor, por divisa], opts (opções, para refazer se mudarem) }
 let colorEdit = null;
 const COLOR_BACK = 'De volta: os encaixes editados foram descartados e nada foi cortado.';
-const colorOptsKey = () => JSON.stringify(colorSplitOptions());
+/** Opções que mudam a prévia (o número gravado nas juntas não muda). */
+const colorOptsKey = (kind) => JSON.stringify(kind === 'fit' ? { ...fitOptions(), conn: { ...connSettings(), labels: false } } : colorSplitOptions());
 
 function openColorEdit(kind) {
   let part, extra = {}, pick = null;
@@ -2459,6 +2464,11 @@ function openColorEdit(kind) {
     const paint = proposalPaint();
     if (!paint) return;
     extra = { part: { ...geom(part), paint }, method: 'producao', blocks: true };
+  } else if (kind === 'fit') {
+    const parts = needSelection();
+    if (!parts) return;
+    if (parts.length > 1) return status('Escolha uma peça só para ver os encaixes (as outras podem ser ajustadas depois).', true);
+    part = parts[0];
   } else {
     if ($('color-method').value !== 'producao') return status('Os encaixes um a um valem no método "Peças para montar": troque o método ou divida direto.', true);
     if (regionPick || kind === 'region') {
@@ -2478,11 +2488,14 @@ function openColorEdit(kind) {
   const redo = colorEdit?.saved.some((q) => q?.edited) || joints.edited;
   closeColorEdit();
   if (contour) stopContour();
-  busy('Preparando a prévia da divisão', async (onProgress) => {
+  const fit = kind === 'fit';
+  busy(fit ? 'Preparando a prévia dos cortes' : 'Preparando a prévia da divisão', async (onProgress) => {
     const t0 = performance.now();
-    const sent = { ...colorSplitOptions(), ...extra }, conn0 = sent.conn.enabled;
-    const r = await run('colorplan', sent, onProgress);
+    const sent = fit ? { part: geom(part), ...fitOptions() } : { ...colorSplitOptions(), ...extra }, conn0 = sent.conn.enabled;
+    const r = await run(fit ? 'fitplan' : 'colorplan', sent, onProgress);
     if (!state.parts.includes(part)) return;
+    if (fit && !r.pieces.length) return status('A peça selecionada já cabe na mesa: não há o que cortar.');
+    if (fit && !r.joints.length) return status('Os blocos não se encostam: não há onde pôr pino. Use o botão de ajustar.', true);
     if (!r.joints.length) return status('Nesta divisão nenhuma divisa leva pino (só embutidos ou divisas pequenas demais): use o botão de dividir.', true);
     // A peça da prévia fica sendo a única selecionada (é dela que se trata)
     if (state.selected.size !== 1 || !state.selected.has(part.id)) { state.selected.clear(); state.selected.add(part.id); touch(); }
@@ -2490,26 +2503,28 @@ function openColorEdit(kind) {
     $('region-on').checked = false;
     if ($('prop-pick').checked) $('prop-pick').click();
     updatePaintMode();
-    colorEdit = { kind, part, pick, r, k: 0, saved: r.joints.map(() => null), opts: colorOptsKey() };
+    colorEdit = { kind, part, pick, r, k: 0, saved: r.joints.map(() => null), opts: colorOptsKey(kind) };
     updateGizmo();
     await showColorJoint(0);
     const n = r.joints.reduce((s, j) => s + j.specs.length, 0);
     const bare = conn0 ? r.joints.flatMap((j, i) => (j.specs.length ? [] : [i + 1])) : [];
     const miss = bare.length ? ` ${pl(bare.length, 'divisa ficou', 'divisas ficaram')} sem pino automático (${bare.join(', ')}): tente "+ Pôr pino" nela${bare.length > 1 ? 's' : ''}.` : '';
-    status(`${redo ? 'As opções mudaram: os pinos voltaram ao automático. ' : ''}Prévia em ${fmtSecs(t0)}: ${pl(r.joints.length, 'divisa', 'divisas')} com ${n ? pl(n, 'pino', 'pinos') : 'nenhum pino'}. Escolha a divisa no painel, arraste o pino ou mude só o escolhido.${miss} "Dividir" confirma.`);
+    status(`${redo ? 'As opções mudaram: os pinos voltaram ao automático. ' : ''}Prévia em ${fmtSecs(t0)}: ${pl(r.joints.length, 'divisa', 'divisas')} com ${n ? pl(n, 'pino', 'pinos') : 'nenhum pino'}. Escolha a divisa no painel, arraste o pino ou mude só o escolhido.${miss} "${fit ? 'Cortar' : 'Dividir'}" confirma.`);
   }, { cancel: true });
 }
 
 const pieceName = (i) => {
   const { r, kind } = colorEdit;
+  if (kind === 'fit') return `bloco ${i + 1}`;
   const f = i < 0 ? r.baseFil : r.pieces[i].fil;
   if (kind === 'propose') return `parte ${f}`;
   if (i < 0) return kind === 'region' ? 'resto' : `corpo (cor ${f})`;
   return kind === 'region' ? 'região' : `cor ${f}`;
 };
-const inPiece = (i) => { const n = pieceName(i); return `${/^(resto|corpo)/.test(n) ? 'no' : 'na'} ${n}`; };
+const inPiece = (i) => { const n = pieceName(i); return `${/^(resto|corpo|bloco)/.test(n) ? 'no' : 'na'} ${n}`; };
 const pieceColor = (i) => {
   const { r, kind, part } = colorEdit;
+  if (kind === 'fit') return partColor(part);
   const f = i < 0 ? r.baseFil : r.pieces[i].fil;
   return kind === 'propose' ? propColor(f - 1) : state.filaments[f - 1]?.color || partColor(part);
 };
@@ -2518,6 +2533,9 @@ const pieceMesh = (i) => (i < 0 ? colorEdit.r.body : colorEdit.r.pieces[i]);
 const jointSpecs = (k) => (k === colorEdit.k && joints.editing ? joints.pins() : colorEdit.saved[k]?.items.map((q) => q.spec) || colorEdit.r.joints[k].specs);
 /** Pinos das outras divisas (com o sistema de cada um): um furo não pode bater no outro por dentro da peça. */
 const foreignPins = (k) => colorEdit.r.joints.flatMap((j, i) => (i === k ? [] : jointSpecs(i).map((q) => ({ ...q, fr: j.fr, joint: i + 1 }))));
+
+/** De que lado fica o outro bloco, no Ajustar: ajuda a achar a divisa na tela. */
+const jointSide = (j) => ['lado a lado', 'frente e trás', 'em cima e embaixo'][j.axis];
 
 /** Abre a divisa `k` no editor, guardando a que estava aberta. */
 async function showColorJoint(k) {
@@ -2529,6 +2547,7 @@ async function showColorJoint(k) {
   const checked = resume ? null : await run('jointCheck', { joint: k, pins: j.specs, foreign });
   if (colorEdit !== E || E.k !== k) return;
   const conn = connSettings();
+  $(E.kind === 'fit' ? 'btn-fit' : 'btn-colorsplit').before($('color-joints')); // o quadro vai para o painel da ferramenta
   $('color-joints').hidden = false; // antes de abrir: o editor rola a lista lateral até ele
   joints.open({
     partId: E.part.id, joint: k, frame: j.fr, foreign, resume,
@@ -2548,13 +2567,18 @@ function renderColorJoints() {
   $('btn-color-pins').textContent = E ? 'Voltar sem dividir' : 'Ver e editar os encaixes';
   $('prop-pins').textContent = E?.kind === 'propose' ? 'Voltar sem cortar' : 'Ver e editar os encaixes';
   $('btn-colorsplit').textContent = E ? 'Dividir com estes encaixes' : 'Dividir peças selecionadas';
+  $('btn-fit-pins').textContent = E?.kind === 'fit' ? 'Voltar sem cortar' : 'Ver e editar os encaixes';
+  $('btn-fit').textContent = E?.kind === 'fit' ? 'Cortar com estes encaixes' : 'Ajustar peças selecionadas';
   if (!E) return;
   const pick = $('cj-pick');
   pick.textContent = '';
   E.r.joints.forEach((j, i) => {
     const o = document.createElement('option'), n = jointSpecs(i).length;
     o.value = i;
-    o.textContent = `${i + 1} de ${E.r.joints.length}: ${pieceName(j.up)} com ${pieceName(j.down)} (${n ? pl(n, 'pino', 'pinos') : 'sem pino'})`;
+    const count = n ? pl(n, 'pino', 'pinos') : 'sem pino';
+    o.textContent = E.kind === 'fit' // curto: a lista é estreita
+      ? `${i + 1}/${E.r.joints.length}: blocos ${j.up + 1} e ${j.down + 1}, ${count}, ${jointSide(j)}`
+      : `${i + 1} de ${E.r.joints.length}: ${pieceName(j.up)} com ${pieceName(j.down)} (${count})`;
     pick.append(o);
   });
   pick.value = E.k;
@@ -2582,6 +2606,8 @@ async function applyColorEdit() {
     const list = [];
     if (!joints.edited && !E.saved.some((q) => q?.edited)) return list; // só os automáticos, já conferidos
     for (let k = 0; k < pins.length; k++) {
+      // No Ajustar podem ser dezenas de divisas: só as mexidas (cada uma já confere contra os pinos das outras)
+      if (E.kind === 'fit' && !(k === E.k ? joints.edited : E.saved[k]?.edited)) continue;
       const j = E.r.joints[k], foreign = foreignPins(k), names = { up: inPiece(j.up), down: inPiece(j.down) };
       const { pins: got } = await run('jointCheck', { joint: k, pins: pins[k], foreign, full: false });
       got.forEach((q, i) => { if (pinLevel(q.issues) === 'bad') list.push(`Divisa ${k + 1}, pino ${i + 1}: ${pinIssueText(q.issues, names, null, foreign, pins[k].length)}`); });
@@ -2594,7 +2620,8 @@ async function applyColorEdit() {
   const names = { dowel: ['solto', 'soltos'], plug: ['preso', 'presos'], snap: ['de pressão', 'de pressão'] };
   const edit = { part: E.part, pick: E.pick, sent: { plan: E.r.plan, pins }, summary: Object.entries(count).map(([k, c]) => `${c} ${names[k][c > 1 ? 1 : 0]}`).join(' + ') };
   closeColorEdit();
-  if (E.kind === 'propose') applyProposal(edit);
+  if (E.kind === 'fit') fitSelected(edit);
+  else if (E.kind === 'propose') applyProposal(edit);
   else if (E.kind === 'region') {
     $('region-on').checked = true; // segue escolhendo regiões, como sem a prévia
     updatePaintMode();
@@ -2604,6 +2631,7 @@ async function applyColorEdit() {
 }
 
 $('btn-color-pins').addEventListener('click', () => (colorEdit ? closeColorEdit(COLOR_BACK) : openColorEdit('color')));
+$('btn-fit-pins').addEventListener('click', () => (colorEdit ? closeColorEdit(COLOR_BACK) : openColorEdit('fit')));
 $('prop-pins').addEventListener('click', () => (colorEdit?.kind === 'propose' ? closeColorEdit(COLOR_BACK) : openColorEdit('propose')));
 const stepJoint = (d) => { const n = colorEdit?.r.joints.length; if (n) showColorJoint((colorEdit.k + d + n) % n).catch((e) => status(e.message, true)); };
 $('cj-prev').addEventListener('click', () => stepJoint(-1));
@@ -2611,10 +2639,14 @@ $('cj-next').addEventListener('click', () => stepJoint(1));
 $('cj-pick').addEventListener('change', () => { if (colorEdit) showColorJoint(+$('cj-pick').value).catch((e) => status(e.message, true)); });
 // Mudar uma opção da divisão refaz a prévia (as divisas podem ser outras)
 for (const id of ['color-method', 'color-depth', 'color-gap', 'color-min', 'color-pins']) $(id).addEventListener('change', () => {
-  if (!colorEdit || colorOptsKey() === colorEdit.opts) return;
+  if (!colorEdit || colorEdit.kind === 'fit' || colorOptsKey() === colorEdit.opts) return;
   if (colorEdit.kind !== 'propose' && $('color-method').value !== 'producao') closeColorEdit('O método casca fina não tem prévia dos encaixes: a prévia foi fechada.');
   else openColorEdit(colorEdit.kind);
 });
+// No Ajustar: o quadro de conectores, girar na mesa e a impressora (ouvidos aqui, depois de cada um guardar o valor)
+const refreshFitEdit = () => { if (colorEdit?.kind === 'fit' && colorOptsKey('fit') !== colorEdit.opts) openColorEdit('fit'); };
+for (const id of ['conn-editor', 'fit-rotate', 'printer-select', 'bed-x', 'bed-y', 'bed-z', 'bed-margin']) $(id).addEventListener('change', refreshFitEdit);
+$('conn-editor').addEventListener('click', refreshFitEdit);
 
 // --- Propor partes (modelo de uma cor) --------------------------------------------
 // O worker acha os sulcos e divide a peça em "bacias"; aqui cada parte é uma lista de bacias.
@@ -3763,6 +3795,7 @@ onChange(() => {
   // Trocar de peça (ou ela mudar) fecha a prévia da divisão: as divisas eram daquela peça
   if (colorEdit && (!state.parts.includes(colorEdit.part) || info.length !== 1 || info[0] !== colorEdit.part)) closeColorEdit('A peça ou a seleção mudou: abra "Ver e editar os encaixes" de novo.');
   $('btn-color-pins').disabled = !info.length && !regionPick;
+  $('btn-fit-pins').disabled = !info.length;
   $('btn-colorsplit').disabled = !info.length;
   $('btn-colorsplit').title = info.length ? '' : 'Selecione uma peça (clique nela ou na lista)';
   $('colorsplit-hint').hidden = info.length > 0 || !state.parts.length;

@@ -4,6 +4,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.23.0] - 2026-12-29
+### Adicionado
+- Ajustar à impressora: "Ver e editar os encaixes" mostra os pinos antes de cortar. Cada divisa entre dois blocos abre no mesmo editor do Corte e do Dividir cor: arrastar, mudar tipo, formato e medidas só daquele pino, pôr, tirar e ver os blocos separados.
+### Corrigido
+- Peça cortada em mais de um sentido (ex.: na largura e na altura): um pino podia ficar no caminho do corte seguinte e sair partido entre os blocos. Agora cada par de blocos vizinhos tem os próprios pinos, longe dos outros cortes.
+### Mudado
+- No Ajustar, o número da junta agora é um por par de blocos vizinhos. Antes, um corte que atravessava vários blocos levava um número só, gravado em apenas dois deles.
+- Onde o pino não cabe metade para cada lado, o Ajustar tenta entrar menos no lado fino e mais no outro, como já fazia a prévia do Corte.
+
 ## [0.22.0] - 2026-12-28
 ### Adicionado
 - Dividir cor: "Ver e editar os encaixes" mostra os pinos antes de dividir. Cada divisa (onde duas peças se encostam) abre no mesmo editor do Corte e do Contorno: arrastar o pino, mudar tipo, formato e medidas só dele, pôr, tirar, inverter macho e fêmea, ver as peças separadas. Vale também para a região clicada e para o Propor partes.

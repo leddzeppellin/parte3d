@@ -307,6 +307,35 @@ test('worker: ajustar 100 mm numa mesa de 40 mm gera 3×3×3 blocos', async () =
   assert(r.parts.length === 27, 'peças ' + r.parts.length);
 });
 
+test('worker: ajustar em blocos: nenhum pino é atravessado por outro corte, e os pinos editados na prévia valem', async () => {
+  const args = { part: cube(100), bed: [60, 60, 60], margin: 0, allowRotate: false, conn: { enabled: true, kind: 'dowel', shape: 'cyl', style: 'prism', diameter: 5, length: 12, tolerance: 0.15, wall: 2, perArea: 0 } };
+  const vol = async (r) => { let v = 0; for (const p of r.parts) if (!p.pin) { const c = await run('validate', { mesh: p }); assert(!c.repair, 'bloco fechado'); v += c.volume; } return v; };
+  const auto = await run('fit', args);
+  assert(auto.parts.filter((p) => !p.pin).length === 8 && auto.cutsWithoutPins === 0, 'blocos');
+  // Eixo do pino = eixo do próprio corte (x, y ou z = 50); nos outros dois, longe de 50
+  for (const s of auto.pinSites) s.p.forEach((v, k) => assert(Math.abs(s.n[k]) > 0.5 ? near(v, 50, 0.01) : Math.abs(v - 50) > s.r + 1, `pino no meio de outro corte: ${s.p}`));
+  const plan = await run('fitplan', args);
+  assert(plan.pieces.length === 8 && plan.joints.length === 12 && plan.joints.every((j) => j.specs.length && j.face.length), `divisas ${plan.joints.length}`);
+  const lists = plan.joints.map((j) => j.specs);
+  const j = plan.joints[0], mid = [j.face, j.face, j.face].map((f, k) => { let s = 0; for (let i = k; i < f.length; i += 3) s += f[i]; return s / (f.length / 3); });
+  const ok = await run('jointCheck', { joint: 0, pins: lists[0] });
+  assert(ok.pins.every((q) => !q.issues.length), 'automáticos sem problema: ' + JSON.stringify(ok.pins.map((q) => q.issues)));
+  // Encostado no canto: a parede do bloco é a do corte vizinho, não a da peça inteira
+  const edge = await run('pinCheck', { joint: 0, pin: { ...lists[0][0], p: [50, 49, 25] } });
+  assert(edge.issues.some((q) => q.type === 'face'), 'pino em cima do corte vizinho: ' + JSON.stringify(edge.issues));
+  const same = await vol(auto);
+  const cut = await run('fit', { ...args, plan: plan.plan, pins: lists });
+  assert(cut.pins === auto.pins && near(await vol(cut), same, 0.5), 'prévia sem mexer = automático');
+  // Um pino preso de 8 mm no meio da primeira divisa e nenhum nas outras; a prévia já foi usada: refaz as contas
+  const pins = lists.map((_, i) => (i ? [] : [{ ...lists[0][0], p: mid, kind: 'plug', male: 'up', size: 8, up: 5, down: 5 }]));
+  const one = await run('fit', { ...args, plan: plan.plan, pins });
+  assert(one.pins === 1 && one.parts.length === 8 && one.cutsWithoutPins === 0, `pinos ${one.pins}, peças ${one.parts.length}`);
+  const c = Math.PI, want = 1e6 + c * 16 * 5 - c * 4.15 ** 2 * 5.3;
+  assert(near(await vol(one), want, 6), `volume ${await vol(one)} (esperado ${want})`);
+  // Cabe na mesa: não há divisa
+  assert((await run('fitplan', { ...args, bed: [200, 200, 200] })).joints.length === 0, 'cabe');
+});
+
 test('worker: pinos soltos geram furos e peças de pino', async () => {
   const conn = { enabled: true, mode: 'separate', diameter: 5, length: 10, tolerance: 0.2, wall: 2 };
   const { parts: r } = await run('cut', { part: cube(40), normal: [1, 0, 0], offset: 20, conn });
@@ -1370,7 +1399,8 @@ test('Ajustar à impressora com número gravado numa malha densa (359 mil triân
   assert(sph.indices.length / 3 === 2 * 600 * 299, 'triângulos ' + sph.indices.length / 3);
   const v0 = (await run('validate', { mesh: sph })).volume;
   const r = await run('fit', { part: { ...sph, paint: null }, bed: [40, 40, 40], margin: 0, allowRotate: false, conn: { enabled: false, labels: true } });
-  assert(r.parts.length === 8 && r.joints === 7, `blocos ${r.parts.length}, juntas ${r.joints}`);
+  // 12 divisas: 4 pares de blocos vizinhos em cada eixo, cada um com o próprio número
+  assert(r.parts.length === 8 && r.joints === 12, `blocos ${r.parts.length}, juntas ${r.joints}`);
   let sum = 0;
   for (const p of r.parts) sum += (await run('validate', { mesh: p })).volume;
   assert(Math.abs(sum - v0) / v0 < 0.01, `volume ${sum.toFixed(0)} de ${v0.toFixed(0)}`);
@@ -2280,6 +2310,67 @@ test('app: ver e editar os encaixes do Dividir cor (duas divisas, desfazer, tira
   } finally {
     frame.remove();
     if (old != null) localStorage.setItem('parte3d.colorPins', old);
+  }
+});
+
+test('app: ver e editar os encaixes do Ajustar à impressora (divisas, opção, desfazer e cortar)', async () => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=encaixeajuste';
+  const keep = ['parte3d.conn', 'parte3d.printer'].map((k) => [k, localStorage.getItem(k)]);
+  keep.forEach(([k]) => localStorage.removeItem(k));
+  document.body.appendChild(frame);
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, what = '', ms = 25000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error(`tempo esgotado ${what}: ${win.document.getElementById('status').textContent}`); await new Promise((r) => setTimeout(r, 30)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'), 'abrir');
+    const $ = (id) => win.document.getElementById(id);
+    const { state: S, joints: J } = win.__parte3d;
+    const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new win.Event('change', { bubbles: true })); };
+    const settle = async () => { await new Promise((r) => setTimeout(r, 30)); await J.settle(); };
+    const dt = new win.DataTransfer();
+    dt.items.add(new win.File([toSTL(cube(90))], 'cubo.stl'));
+    $('file-input').files = dt.files;
+    $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+    await wait(() => S.parts.length === 1 && $('busy').hidden, 'importar');
+    if (!S.selected.size) win.document.querySelector('#part-list li').click();
+    // Abre pela grade de ferramentas (leva o quadro de conectores para este painel)
+    const tool = [...win.document.querySelectorAll('#tool-grid button')].find((b) => /Ajustar/.test(b.textContent));
+    tool.click();
+    win.document.querySelector('#conn-kind [data-kind="dowel"]').click();
+    set('bed-x', 60); set('bed-y', 60); set('bed-margin', 0);
+    $('btn-fit-pins').click();
+    await wait(() => J.active && $('busy').hidden, 'prévia');
+    assert($('cj-pick').options.length === 4 && S.parts.length === 1, `divisas ${$('cj-pick').options.length}`);
+    assert($('color-joints').closest('[data-panel="fit"]') && !$('color-joints').hidden && $('mode-ok').textContent === 'Cortar', 'quadro no painel do Ajustar');
+    assert(/blocos \d e \d, \d pino/.test($('cj-pick').options[0].textContent), $('cj-pick').options[0].textContent);
+    const total = [...$('cj-pick').options].reduce((n, o) => n + +(/(\d+) pino/.exec(o.textContent)?.[1] || 0), 0);
+    // Mudar o tipo no quadro refaz a prévia com os pinos novos
+    win.document.querySelector('#conn-kind [data-kind="plug"]').click();
+    await new Promise((r) => setTimeout(r, 50));
+    await wait(() => J.active && $('busy').hidden, 'refazer');
+    await settle();
+    assert(J.items.length && J.items.every((q) => q.spec.kind === 'plug'), 'presos');
+    set('je-size', 8);
+    await settle();
+    $('je-undo').click();
+    await settle();
+    assert(J.items[0].spec.size === 5, 'desfazer');
+    set('je-kind', 'dowel');
+    await settle();
+    $('cj-next').click();
+    await wait(() => $('cj-pick').value === '1' && J.active, 'segunda divisa');
+    await settle();
+    while (J.items.length) { $('je-remove').click(); await settle(); }
+    $('mode-ok').click();
+    await wait(() => S.parts.length > 1 && $('busy').hidden, 'cortar');
+    assert(!J.active && $('color-joints').hidden && $('btn-fit').textContent === 'Ajustar peças selecionadas', 'prévia fechada');
+    assert(S.parts.filter((p) => !p.pin).length === 4 && S.parts.filter((p) => p.pin).length === 1 && /1 solto/.test($('status').textContent) && /como na prévia/.test($('status').textContent), `de ${total}: ${$('status').textContent}`);
+    $('btn-undo').click();
+    assert(S.parts.length === 1, 'desfazer o corte');
+  } finally {
+    frame.remove();
+    keep.forEach(([k, v]) => (v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v)));
   }
 });
 
