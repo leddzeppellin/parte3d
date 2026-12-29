@@ -24,6 +24,36 @@ export function smoothTrace(points, w = 2, step = 0.3) {
   return out;
 }
 
+/**
+ * Traz de volta para a superfície o que a suavização (e a reta entre dois pontos espaçados) fez passar por dentro da
+ * peça. Sem isso, numa parede reta em curva o contorno fica menor que ela e sobra uma película em volta do recorte.
+ * `near(p, alcance)` = { p, inside } do ponto da superfície mais próximo (null se não há). O que está fora da peça ou a
+ * menos de `tol` fica como está; um trecho só ganha pontos novos onde afunda mais que isso.
+ */
+export function hugSurface(pts, near, tol) {
+  const n = pts.length;
+  const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const lift = (p, reach) => {
+    const q = near(p, reach);
+    if (!q || !q.inside) return null;
+    const d = len(p, q.p);
+    return d > tol && d <= reach ? q.p : null;
+  };
+  const base = pts.map((p, i) => lift(p, Math.max(len(p, pts[(i + 1) % n]), len(p, pts[(i + n - 1) % n]))) || p);
+  const out = [];
+  const between = (a, b, depth) => {
+    const l = len(a, b);
+    if (depth > 5 || l < 4 * tol) return;
+    const m = lift(a.map((v, k) => (v + b[k]) / 2), l * 0.3); // mais fundo que isso não é a curva da parede: é outra coisa
+    if (!m) return;
+    between(a, m, depth + 1);
+    out.push(m);
+    between(m, b, depth + 1);
+  };
+  base.forEach((p, i) => { out.push(p); between(p, base[(i + 1) % n], 0); });
+  return out;
+}
+
 /** Comprimento do traço aberto e distância entre o fim e o começo. */
 export function traceGap(points) {
   let len = 0;

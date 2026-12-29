@@ -6,9 +6,9 @@ import { filterPaint, paintAreas, weld, toFlat, bbox, repairTopology, unionPaint
 import { loadFont, textContours } from './font.js';
 import { curveRegion } from './curvecut.js';
 import { closestDist2, PaintEditor } from './painttools.js';
-import { smoothTrace, closableTrace, traceNormal, capContinuation } from './contour.js';
+import { smoothTrace, hugSurface, closableTrace, traceNormal, capContinuation } from './contour.js';
 import { buildSegmenter, propose, bisect, valleyEdges, snapToGroove } from './segment.js';
-import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits } from './colorparts.js';
+import { findPatches, separationField, isoMesh, touchesBorder, interfaces, borderLoops, triIndex, holeFits, nearestOnTri } from './colorparts.js';
 import { rankFaces } from './layflat.js';
 import { normPin, holeSides } from './pins.js';
 
@@ -1304,6 +1304,35 @@ function contourKey({ part, trace, cap = 'curve', conn = {}, normal = null }) {
   return `${h}|${cap}|${JSON.stringify(c)}|${(trace || []).length}`;
 }
 
+/** Ponto da superfície mais próximo, só com os triângulos em volta do traço: ver hugSurface. */
+function nearSurface({ positions: P, indices: I }, pts) {
+  const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k])) - 6), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])) + 6);
+  const ids = [];
+  for (let t = 0; t < I.length; t += 3) {
+    let off = false;
+    for (let k = 0; k < 3 && !off; k++) {
+      const a = P[I[t] * 3 + k], b = P[I[t + 1] * 3 + k], c = P[I[t + 2] * 3 + k];
+      off = Math.min(a, b, c) > hi[k] || Math.max(a, b, c) < lo[k];
+    }
+    if (!off) ids.push(t);
+  }
+  if (!ids.length) return () => null;
+  const tris = new Float32Array(ids.length * 9);
+  ids.forEach((t, i) => { for (let v = 0; v < 3; v++) for (let k = 0; k < 3; k++) tris[i * 9 + v * 3 + k] = P[I[t + v] * 3 + k]; });
+  const index = triIndex(ids.length, (i, v, k) => tris[i * 9 + v * 3 + k]);
+  return (p, reach) => {
+    let best = Infinity, at = -1, q = null;
+    for (const i of index.query({ min: p.map((v) => v - reach), max: p.map((v) => v + reach) })) {
+      const r = nearestOnTri(p, tris, i * 9);
+      if (r.d2 < best) { best = r.d2; at = i * 9; q = r.p; }
+    }
+    if (!q) return null;
+    const e = (a, k) => tris[at + a * 3 + k] - tris[at + k];
+    const n = cross([e(1, 0), e(1, 1), e(1, 2)], [e(2, 0), e(2, 1), e(2, 2)]);
+    return { p: q, inside: dot([p[0] - q[0], p[1] - q[1], p[2] - q[2]], n) < 0 };
+  };
+}
+
 /**
  * Contas do corte por contorno (sem aplicar os encaixes): lado, tampa, divisão, aparo e onde os encaixes nascem.
  * Ver OPS.contourCut.
@@ -1337,11 +1366,14 @@ function planContour({ part, trace, normals, conn = {}, cap = 'curve', preview =
   const total = whole.volume();
   const box = whole.boundingBox();
   const diag = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]);
-  const pts = smoothTrace(closed, 2, Math.max(0.05, diag / 2000));
-  const n0 = traceNormal(pts);
-  if (!n0) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
   // Folga para fora do traço: a parede da coluna fica logo além da superfície (sem lascas finas no resto)
   const grow = Math.max(0.05, Math.min(0.3, diag / 1500));
+  const pts = once('traço', () => {
+    const s = smoothTrace(closed, 2, Math.max(0.05, diag / 2000));
+    return hugSurface(s, nearSurface(part, s), grow * 0.6);
+  });
+  const n0 = traceNormal(pts);
+  if (!n0) throw new Error('O contorno não dá a volta em nada: trace em volta da parte que quer separar.');
   const dust = Math.max(0.2, total * 1e-7);
   const kind = conn.kind || (conn.enabled ? 'pins' : 'none');
   const flat = cap === 'flat';

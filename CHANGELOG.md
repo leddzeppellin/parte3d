@@ -4,6 +4,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.23.3] - 2026-12-29
+### Corrigido
+- Corte por contorno em parede reta e curva (poste, cilindro, pino): com o traço feito rápido, sobrava uma película fina em volta do recorte, e a cauda de andorinha dizia que não tinha por onde deslizar. O contorno agora volta para a superfície onde afundava na peça.
+
 ## [0.23.2] - 2026-12-29
 ### Mudado
 - Prévia do corte por contorno mais rápida com cauda de andorinha. No elmo do Loki, a primeira cai de 3,6 para 2,6 s. Mudar a largura, o tipo de encaixe ou a tampa no mesmo traço aproveita as contas já feitas: de 3,5 para 0,7 s na largura. O corte sai igual.

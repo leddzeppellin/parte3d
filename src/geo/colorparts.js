@@ -244,6 +244,12 @@ function closestPoint(px, py, pz, t, o) {
   return (px - CP[0]) ** 2 + (py - CP[1]) ** 2 + (pz - CP[2]) ** 2;
 }
 
+/** Ponto do triângulo `tris[o..o+8]` mais próximo de `p`: { p, d2 }. */
+export function nearestOnTri(p, tris, o) {
+  const d2 = closestPoint(p[0], p[1], p[2], tris, o);
+  return { p: [CP[0], CP[1], CP[2]], d2 };
+}
+
 /**
  * Índice dos triângulos por região (células de `cell` mm pelo centro; os grandes ficam numa lista à parte).
  * `query(box, colunas)` devolve os que podem tocar a caixa; com `colunas`, ignora a altura.

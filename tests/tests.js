@@ -13,7 +13,7 @@ import { createSceneStore } from '../src/io/scenestore.js';
 import { judge, closeText } from '../src/importreport.js';
 import { rigidFit, planarPatch, faceMatch } from '../src/geo/assemble.js';
 import { transformPoints } from '../src/geo/mesh.js';
-import { smoothTrace, isClosedTrace, closableTrace, isTraceSlip, traceNormal, membrane } from '../src/geo/contour.js';
+import { smoothTrace, hugSurface, isClosedTrace, closableTrace, isTraceSlip, traceNormal, membrane } from '../src/geo/contour.js';
 import { curveRegion, smoothPath, signedArea } from '../src/geo/curvecut.js';
 import { planeFrom, handlePoints, tiltFromHit, mmAfterShift, projectToPlane, splitDirections, faceCamera, pinsCrossed } from '../src/geo/cutplane.js';
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
@@ -2447,7 +2447,7 @@ const lathe = (profile, segs = 64) => {
 };
 
 test('contorno: cauda de andorinha num poste dentro de um copo bate na parede ao sair; sem a parede, desliza', async () => {
-  const ring = Array.from({ length: 240 }, (_, i) => { const a = (i / 240) * 2 * Math.PI; return [14 * Math.cos(a), 14 * Math.sin(a), 14]; });
+  const ring = Array.from({ length: 72 }, (_, i) => { const a = (i / 72) * 2 * Math.PI; return [14 * Math.cos(a), 14 * Math.sin(a), 14]; });
   const normals = ring.map((p) => [p[0] / 14, p[1] / 14, 0]); // de lado: não dizem para onde fica o poste
   const conn = { kind: 'dovetail', dtWidth: 8, dtDepth: 4, dtAngle: 15, tolerance: 0.15 };
   const post = [[34, 8], [14, 8], [14, 40], [0, 40]];
@@ -2457,6 +2457,31 @@ test('contorno: cauda de andorinha num poste dentro de um copo bate na parede ao
   assert(/deslizar/.test(a.preview.joint.warn || ''), 'no copo devia bater: ' + a.preview.joint.warn);
   const b = await run('contourCut', { part: plate, trace: ring, normals, conn, preview: true });
   assert(!b.preview.joint.warn && near(b.preview.cutVolume, Math.PI * 14 * 14 * 26, 200), `na placa devia deslizar: ${b.preview.joint.warn}, ${b.preview.cutVolume}`);
+});
+
+test('contorno: num poste de parede reta não sobra película em volta do recorte, mesmo com o traço espaçado', async () => {
+  for (const [r, step] of [[3, 0.6], [3, 1.2], [5, 2.4], [14, 1.2], [14, 4]]) {
+    const n = Math.round((2 * Math.PI * r) / step);
+    const part = lathe([[0, -40], [40, -40], [40, 8], [r, 8], [r, 40], [0, 40]]);
+    const face = r * Math.cos(Math.PI / 64); // a parede é um prisma de 64 lados: o ponto fica na face, não no círculo
+    const trace = Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI; return [face * Math.cos(a), face * Math.sin(a), 12]; });
+    const q = await run('contourCut', { part, trace, normals: trace.map((p) => [p[0] / face, p[1] / face, 0]), conn: { kind: 'none' }, cap: 'flat' });
+    const [cut, rest] = q.parts;
+    assert(bbox(rest.positions).max[2] < 12.1, `raio ${r}, pontos a cada ${step} mm: sobrou película até z ${bbox(rest.positions).max[2].toFixed(1)}`);
+    assert(near(await vol(cut) + await vol(rest), await vol(part), 0.5), 'a soma dos volumes não bate');
+  }
+});
+
+test('contorno: só o que afunda na peça volta para a superfície; o resto do traço não muda', () => {
+  // Cilindro de raio 10 deitado em Z
+  const near10 = (p) => { const l = Math.hypot(p[0], p[1]); return { p: [(p[0] / l) * 10, (p[1] / l) * 10, p[2]], inside: l < 10 }; };
+  const ring = (R, n) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI; return [R * Math.cos(a), R * Math.sin(a), 5]; });
+  const depth = (pts) => Math.max(...pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return 10 - Math.hypot((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); }));
+  const deep = ring(9.7, 24), fixed = hugSurface(deep, near10, 0.05);
+  assert(depth(deep) > 0.3 && depth(fixed) <= 0.051, `fundo ${depth(deep).toFixed(2)} → ${depth(fixed).toFixed(2)}`);
+  const out = ring(10.2, 60), same = hugSurface(out, near10, 0.05);
+  assert(same.length === 60 && same.every((p, i) => p === out[i]), 'traço por fora não devia mudar');
+  assert(hugSurface(deep, () => null, 0.05).length === 24, 'sem superfície por perto fica como está');
 });
 
 test('contorno: trocar de encaixe na prévia aproveita as contas do traço e corta igual a começar do zero', async () => {
