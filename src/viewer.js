@@ -870,7 +870,7 @@ export class Viewer {
   /**
    * Abre a edição dos encaixes sobre a peça: `face` = triângulos da face do corte (Float32Array, sistema da peça),
    * `up` / `down` = as duas peças já separadas (para a vista separada), `normal` = para onde `up` se afasta,
-   * `color` = cor das peças. null fecha. `face` pode faltar (só a vista separada).
+   * `color` = cor das peças (`colorDown`: a de baixo, se for outra). null fecha. `face` pode faltar (só a vista separada).
    */
   setJoints(j) {
     if (this.joint) {
@@ -884,19 +884,19 @@ export class Viewer {
     if (!entry) return;
     const group = new THREE.Group();
     const n = new THREE.Vector3(...j.normal).normalize();
-    const solid = (m) => {
+    const solid = (m, color) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
       g.setIndex(new THREE.BufferAttribute(m.indices, 1));
       const flat = g.toNonIndexed();
       flat.computeVertexNormals();
       g.dispose();
-      const mesh = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: j.color || '#cccccc', roughness: 0.6, metalness: 0.05 }));
+      const mesh = new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: color || '#cccccc', roughness: 0.6, metalness: 0.05 }));
       mesh.visible = false;
       group.add(mesh);
       return mesh;
     };
-    const up = solid(j.up), down = solid(j.down);
+    const up = solid(j.up, j.color), down = solid(j.down, j.colorDown || j.color);
     let face = null;
     if (j.face?.length) {
       const g = new THREE.BufferGeometry();

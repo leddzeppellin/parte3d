@@ -10,11 +10,25 @@
 - Testes online: <https://leddzeppellin.github.io/parte3d/tests/>
 - Repositório: <https://github.com/leddzeppellin/parte3d>
 
-## Estado atual (v0.21.2)
+## Estado atual (v0.22.0)
 
-**Funciona e está testado** (121 testes automáticos em `tests/`, todos passando):
+**Funciona e está testado** (123 testes automáticos em `tests/`, todos passando):
 - **Suíte em paralelo:** `/tests/?parte=k/n` roda uma fatia dos testes; abrir 4 `node tools/run-tests.mjs "<url>/tests/?parte=1/4"`
   (até 4/4) ao mesmo tempo cobre tudo em bem menos tempo.
+- **Encaixe pino a pino no Dividir cor (v0.22.0).** Só no método "Peças para montar" (cor, região clicada e Propor partes).
+  - Worker: `splitPieces` virou `planPieces` (peças sem pinos + `joints`: divisas entre blocos, com direção de montagem, fichas
+    automáticas de `piecePins` e, na prévia, a face) e `pinPieces` (põe as fichas). Automático e editado usam o mesmo caminho.
+    Op `colorplan` = prévia, guardada em `contourCache.color` (id `plan`); `colorsplit` com `plan` + `pins` (uma lista por
+    divisa) só põe os pinos; sem a prévia guardada, refaz as contas. `jointCtx` (montado ao abrir a divisa) = modelo menos
+    as outras peças; `jointCheck` confere uma divisa, `pinCheck` com `joint` confere um pino.
+  - Todos os pinos de uma divisa são paralelos à direção de montagem (senão não monta), não perpendiculares à face.
+    `jointBack`: numa divisa curva, a base do pino preso entra mais fundo na peça.
+  - Tela: `colorEdit` em main.js; o editor abre uma divisa por vez e `joints.close()` / `resume` guardam as outras com o Desfazer
+    de cada uma. Mudar opção refaz a prévia; trocar de peça fecha.
+  - **Conferido:** automático idêntico à v0.21.2 no Exemplo (solto e preso: volumes e triângulos). Loki (Propor partes, 3 partes):
+    prévia 7 s, trocar de divisa 1,5 s, corte 1 s. Um dos chifres fica sem pino automático (parede do elmo fina); à mão cabe um de
+    5 mm entrando 1,4 e 1,9 mm.
+  - **Fora:** embutidos e casca fina (sem prévia) e Ajustar à impressora. Na vista separada só aparecem as duas peças da divisa.
 - **Prévia do contorno rápida (v0.21.2).** `capSurface` faz o cortador no sistema da tampa (`cutterL`, n = Z) e `splitByCutter`
   gira a peça para lá, divide e gira de volta. Antes, inclinado, cada triângulo da parede da coluna (fino e com centenas de mm)
   tinha uma caixa do tamanho da peça e a booleana testava quase tudo contra tudo. **Regra: booleana com coluna alta de muitas
@@ -59,7 +73,7 @@
   - Formato D novo; quadrado vira retângulo com "Comprimento". **Decisões:** "afundamento" virou quanto entra em cada
     peça; cauda de andorinha continua para o corte inteiro (precisa deslizar por um lado aberto; no meio da face não
     monta); pino com problema grave pergunta antes de cortar, não proíbe. Mudar uma opção geral ou o plano refaz os pinos.
-  - **Fora desta versão:** Dividir cor e Ajustar à impressora continuam com os pinos automáticos, sem prévia por pino.
+  - **Fora desta versão:** Ajustar à impressora continua com os pinos automáticos (Dividir cor: ver a v0.22.0).
   - **Loki (chifre com o sulco):** 50 a 75 ms por movimento ao arrastar, 0,7 s ao soltar; corte 1,7 s. Prévia: ver a v0.21.2.
   - Corrigido junto: `sectionIslands` contava migalhas de área ~0 (recuo de borda cheia de vértices) como ilhas, e cada
     uma ganhava um pino: o chifre do Loki tinha 8 no automático, agora 1.
@@ -571,10 +585,11 @@ Fases A (oficina, v0.3.0), B (cores, v0.4.0) e C (edição, v0.5.0) feitas, com 
 A v0.7.0 trouxe a infraestrutura (I1–I4) e o visual novo (U1–U3, aprovado pelo usuário); a v0.7.1 corrige o estouro de
 memória do "Ajustar" com número gravado em modelos de milhões de triângulos; a v0.7.2 põe as mesas do "+" no desfazer. a v0.7.3 corrige a
 abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produção; a v0.8.1 corrige a leitura de 3MF do Flash Studio (Orca-Flashforge) e recorta as peças negativas; a v0.8.2 corrige a troca de malhas do 3MF exportado no Bambu Studio; a v0.9.0 fecha a sprint "robustez e primeira impressão" (importação sem falha silenciosa, porta de entrada, celular); a v0.10.0 traz a identidade CapiMaker (2A) e o trabalho protegido com pinos opcionais (2B); a v0.11.0 deixa o app usável pelo toque; a v0.12.0 traz o corte por contorno; a v0.13.0 faz a tampa dele seguir a curva e traz a prévia e os encaixes (pinos e cauda de andorinha). Próximo:
+0. **v0.22.0 publicada (pino a pino no Dividir cor):** o usuário testar: Exemplo → Dividir cor → "Ver e editar os encaixes",
+   arrastar o pino, mudar para Preso, "Dividir". Depois o mesmo no Propor partes com o Loki.
 0. **O usuário testa** a v0.21.0 (relatório e cena guardada) e as anteriores ainda não testadas: v0.20.0 (pino a pino),
    v0.19.0 (Mesa), v0.18.0 (Seguir o sulco) e v0.17.0 (Propor partes). A ordem combinada em 2026-12-21 terminou. Em
-   aberto: edição por pino no
-   Dividir cor; imprimir um pino de pressão e uma cauda de andorinha.
+   aberto: imprimir um pino de pressão e uma cauda de andorinha.
 0. **v0.19.0 publicada (Mesa):** o Rick testar: selecionar uma peça, Tamanho → Deitar na melhor face, ver o critério
    e trocar de face na lista; escalar pela altura (ex.: 200 mm) e ver o antes/depois; abrir o 3MF no Flash Studio e
    fatiar. (v0.18.0 Seguir o sulco e v0.17.0 Propor partes também esperam o teste.) Depois seguir a ordem combinada:
@@ -618,6 +633,7 @@ abertura de 3MF com muita pintura; a v0.8.0 refaz o dividir por cor para produç
 
 ## Histórico de sessões
 <!-- Mais recente primeiro. Uma linha por commit: data · máquina · o que mudou -->
+- 2026-12-28 · PC Usuario-PC (Windows) · v0.22.0: Encaixe pino a pino no Dividir cor, na região clicada e no Propor partes (ops colorplan e jointCheck). 123 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Testes: limite de 150 s por teste e aviso de onde parou, depois de uma trava intermitente no CI.
 - 2026-12-28 · PC Usuario-PC (Windows) · v0.21.2: Prévia do contorno ~9x mais rápida no Loki (booleana no sistema da tampa, paredes em pé; tampa calculada uma vez). 121 testes.
 - 2026-12-28 · PC Usuario-PC (Windows) · Conferência da v0.21.1: o usuário fatiou as 3 mesas do Exemplo no Flash Studio, sem erro.

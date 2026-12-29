@@ -4,6 +4,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões: 
 
 ## [Não lançado]
 
+## [0.22.0] - 2026-12-28
+### Adicionado
+- Dividir cor: "Ver e editar os encaixes" mostra os pinos antes de dividir. Cada divisa (onde duas peças se encostam) abre no mesmo editor do Corte e do Contorno: arrastar o pino, mudar tipo, formato e medidas só dele, pôr, tirar, inverter macho e fêmea, ver as peças separadas. Vale também para a região clicada e para o Propor partes.
+- A conferência avisa quando um pino bate no pino de outra divisa ou passa para a outra peça numa divisa curva.
+### Mudado
+- No Dividir cor, os pinos automáticos agora respeitam o tipo "Pressão" e o estilo (chanfrado, cônico) escolhidos no painel Pinos; antes saíam sempre retos.
+
 ## [0.21.2] - 2026-12-28
 ### Mudado
 - Prévia do corte por contorno muito mais rápida em modelo grande: no elmo do Loki, de cerca de 25 s para 3 s. A tampa plana e a cauda de andorinha também ficaram mais rápidas. O corte é o mesmo; o pino automático pode nascer em outro lugar igualmente bom da face.

@@ -14,7 +14,8 @@ export function createJointEditor({ viewer, status, onChange }) {
 
   const index = (id) => S.items.findIndex((q) => q.id === id);
   const current = () => (S && S.items[index(S.sel)]) || null;
-  const others = (i) => S.items.map((q, k) => (k === i ? null : q.spec));
+  const others = (i) => [...S.items.map((q, k) => (k === i ? null : q.spec)), ...S.foreign];
+  const issueText = (q) => pinIssueText(q.issues, S.names, q.room, S.foreign, S.items.length);
   const snapshot = () => ({ sel: S.sel, items: S.items.map((q) => ({ ...q, spec: { ...q.spec } })) });
 
   /** Guarda o estado para o Desfazer. Mudanças seguidas do mesmo tipo (arrastar, roda) contam como uma. */
@@ -58,7 +59,7 @@ export function createJointEditor({ viewer, status, onChange }) {
         const keep = S, item = S.items[i], sent = { ...item.spec };
         let r;
         try {
-          r = await run('pinCheck', { pin: sent, others: others(i), full });
+          r = await run('pinCheck', { pin: sent, others: others(i), full, joint: S.joint });
         } catch (err) {
           if (S === keep) status(err.message, true);
           continue;
@@ -121,7 +122,7 @@ export function createJointEditor({ viewer, status, onChange }) {
       const level = pinLevel(q.issues);
       b.className = `je-chip ${level}${q.id === S.sel ? ' on' : ''}`;
       b.textContent = `${level === 'ok' ? '' : '⚠ '}Pino ${i + 1}`;
-      b.title = level === 'ok' ? 'Cabe com parede em volta' : pinIssueText(q.issues, S.names, q.room);
+      b.title = level === 'ok' ? 'Cabe com parede em volta' : issueText(q);
       b.addEventListener('click', () => { S.sel = q.id; S.tag = null; draw(); render(); });
       list.append(b);
     });
@@ -161,7 +162,7 @@ export function createJointEditor({ viewer, status, onChange }) {
     const fit = level === 'ok' ? null : fitPinDepth(s, q.room);
     $('je-fit').hidden = !fit || !sides.some((k) => fit[k] < s[k]);
     $('je-warn').hidden = level === 'ok';
-    $('je-warn').textContent = pinIssueText(q.issues, S.names, q.room);
+    $('je-warn').textContent = issueText(q);
     $('je-ok').hidden = level !== 'ok';
     $('je-ok').textContent = q.room ? `Cabe. Fundo máximo aqui: ${sides.map((k) => `${n1(q.room[k])} mm ${S.names[k]}`).join(', ')}.` : 'Cabe.';
     $('je-all').disabled = S.items.length < 2;
@@ -273,36 +274,43 @@ export function createJointEditor({ viewer, status, onChange }) {
 
   return {
     /** Abre com o pacote `edit` do worker. `names` = nome das peças { up, down }; `base` = ficha de um pino novo; `slot` = onde o painel fica. */
-    open({ partId, edit, names, base, slot, color }) {
+    // `joint` = número da divisa (Dividir cor), com `frame` (todos os pinos paralelos) e `foreign` (pinos das outras divisas,
+    // já no lugar); `resume` = o que `close()` devolveu, para voltar a uma divisa com as mudanças e o Desfazer dela.
+    open({ partId, edit, names, base, slot, color, colorDown, joint = null, frame = null, foreign = [], resume = null }) {
       this.close();
       slot.append($('joint-editor'));
-      viewer.setJoints({ partId, face: edit.face, up: edit.up, down: edit.down, normal: edit.normal, color });
-      S = {
+      viewer.setJoints({ partId, face: edit.face, up: edit.up, down: edit.down, normal: edit.normal, color, colorDown });
+      const extra = { joint, foreign };
+      S = resume ? { ...resume, ...extra, adding: false } : {
+        ...extra,
         viewOnly: !edit.pins,
         items: (edit.pins || []).map((q) => ({ id: ++ids, spec: q.spec, fr: q.fr, mesh: q.mesh, issues: q.issues, room: q.room })),
-        sel: null, names, base: normPin({ p: [0, 0, 0], ...base }), undo: [], edited: false, adding: false, tag: null, frameOf,
+        sel: null, names, base: normPin({ p: [0, 0, 0], ...base }), undo: [], edited: false, adding: false, tag: null, frameOf: frame ? () => frame : frameOf,
       };
-      S.sel = S.items[0]?.id ?? null;
+      if (!resume) S.sel = S.items[0]?.id ?? null;
       draw();
       spread();
       render();
+      if (resume) checkAll(); // os pinos das outras divisas podem ter mudado
       // O quadro abre no alto do painel: rola a lista lateral até ele (sem rolar a página)
       const side = slot.closest('.sidebar');
       side?.scrollTo({ top: side.scrollTop + slot.getBoundingClientRect().top - side.getBoundingClientRect().top - 8, behavior: 'smooth' });
     },
     close() {
-      if (!S) return;
+      if (!S) return null;
+      const was = S;
       S = null;
       queue.clear();
       viewer.setJoints(null);
       render();
+      return was;
     },
     /** Fichas para o corte (cópias), ou null se a edição está fechada. */
     pins: () => (S && !S.viewOnly ? S.items.map((q) => ({ ...q.spec, p: [...q.spec.p] })) : null),
     /** Espera as conferências pendentes (antes de cortar). */
     async settle() { while (S && (running || queue.size)) await new Promise((r) => setTimeout(r, 20)); },
     /** Problemas graves, um texto por pino (parede furada, fora da face, um no outro). */
-    problems: () => (S ? S.items.flatMap((q, i) => (pinLevel(q.issues) === 'bad' ? [`Pino ${i + 1}: ${pinIssueText(q.issues, S.names, q.room)}`] : [])) : []),
+    problems: () => (S ? S.items.flatMap((q, i) => (pinLevel(q.issues) === 'bad' ? [`Pino ${i + 1}: ${issueText(q)}`] : [])) : []),
     summary: () => {
       if (!S) return '';
       const count = {};

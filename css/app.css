@@ -400,6 +400,8 @@ button:disabled, button.primary:disabled, button.ghost:disabled, button.danger:d
 .conn-editor button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Encaixes editados um a um na prévia do corte */
+#color-joints:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+#cj-pick { min-width: 0; max-width: 100%; flex: 1; }
 .joint-editor, #je-edit, #je-one { display: flex; flex-direction: column; gap: 8px; }
 .joint-editor [hidden], .joint-editor[hidden] { display: none !important; }
 .joint-editor { border: 1px solid var(--accent); border-radius: 8px; padding: 8px; }

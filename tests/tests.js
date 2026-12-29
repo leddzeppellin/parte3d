@@ -2183,6 +2183,106 @@ test('app: editar os encaixes na prévia do corte (arrastar, mudar um só, inver
   }
 });
 
+test('dividir cor: pinos editados um a um em cada divisa (prévia, conferência e corte)', async () => {
+  const part = bandedCylinder(10, 60, [[20, 40, 2]]);
+  const conn = { enabled: true, kind: 'dowel', mode: 'separate', shape: 'cyl', style: 'prism', diameter: 5, length: 12, tolerance: 0.2, wall: 2, perArea: 0 };
+  const args = { part, depth: 1.5, gap: 0.2, conn, method: 'producao' };
+  const auto = await run('colorsplit', args);
+  const plan = await run('colorplan', args);
+  assert(plan.joints.length === 2 && plan.joints.every((j) => j.specs.length >= 1 && j.face.length > 90), 'divisas: ' + plan.joints.map((j) => j.specs.length));
+  // Sem mexer em nada, a prévia corta igual ao automático
+  const same = await run('colorsplit', { ...args, plan: plan.plan, pins: plan.joints.map((j) => j.specs) });
+  assert(same.parts.length === auto.parts.length && same.pins === auto.pins, `peças ${same.parts.length} / ${auto.parts.length}`);
+  for (let k = 0; k < same.parts.length; k++) assert(near(await vol(same.parts[k]), await vol(auto.parts[k]), 0.5), 'volume da peça ' + k);
+  // A prévia já foi usada: o número antigo refaz as contas e dá certo do mesmo jeito
+  const p2 = await run('colorplan', args);
+  const J = p2.joints, spec = (k, o) => ({ ...J[k].specs[0], ...o });
+  const ok = await run('jointCheck', { joint: 0, pins: J[0].specs });
+  assert(ok.pins.every((q) => !q.issues.length), 'automático sem aviso: ' + JSON.stringify(ok.pins.map((q) => q.issues)));
+  const types = async (k, pin, extra = {}) => (await run('pinCheck', { joint: k, pin, ...extra })).issues.map((i) => i.type).join();
+  assert(/face/.test(await types(0, spec(0, { size: 24 }))), 'grande demais passa da face');
+  assert(/through|side/.test(await types(0, spec(0, { up: 30 }))), 'fundo demais atravessa a faixa');
+  assert(/thin/.test(await types(0, spec(0, { size: 18.4 }))), 'parede fina: ' + await types(0, spec(0, { size: 18.4 })));
+  // Dois pinos de divisas diferentes que se batem dentro da faixa de 20 mm
+  const deep = [spec(0, { up: 13, down: 13 }), spec(1, { up: 13, down: 13 })];
+  const foreign = [{ ...deep[1], fr: J[1].fr, joint: 2 }];
+  assert(/near/.test(await types(0, deep[0], { others: [null, ...foreign] })), 'pino da outra divisa');
+  // Uma divisa com pino preso quadrado, a outra sem nada
+  const piece = J[0].up, mine = spec(0, { kind: 'plug', shape: 'sq', size: 6, up: 5, down: 5, male: 'up' });
+  const r = await run('colorsplit', { ...args, plan: p2.plan, pins: [[mine], []] });
+  assert(r.pins === 1 && r.notFlat === 0 && !r.parts.some((x) => x.pin), `pinos ${r.pins}`);
+  const none = await run('colorsplit', { ...args, conn: { ...conn, enabled: false } });
+  const fil = p2.pieces[piece].fil;
+  const sum = async (q, f) => (await Promise.all(q.parts.filter((x) => x.filament === f).map(vol))).reduce((a, b) => a + b, 0);
+  assert(near(await sum(r, fil) - await sum(none, fil), 36 * 5, 12), `macho de ${await sum(r, fil) - await sum(none, fil)} mm³`);
+  const down = J[0].down < 0 ? p2.baseFil : p2.pieces[J[0].down].fil;
+  if (down !== fil) assert(near(await sum(none, down) - await sum(r, down), 6.4 ** 2 * 5.2, 14), `furo de ${await sum(none, down) - await sum(r, down)} mm³`);
+  for (const x of r.parts) { const h = meshReport(x.positions, x.indices); assert(!h.openEdges && !h.nonManifoldEdges, 'malha aberta'); }
+});
+
+test('app: ver e editar os encaixes do Dividir cor (duas divisas, desfazer, tirar e dividir)', async () => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1100px;height:760px;border:0;position:absolute;left:-3000px;top:0';
+  frame.src = '../index.html?teste=encaixecor';
+  document.body.appendChild(frame);
+  const old = localStorage.getItem('parte3d.colorPins');
+  localStorage.removeItem('parte3d.colorPins');
+  try {
+    const win = frame.contentWindow;
+    const wait = async (f, what = '', ms = 25000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error(`tempo esgotado ${what}: ${win.document.getElementById('status').textContent}`); await new Promise((r) => setTimeout(r, 30)); } };
+    await wait(() => win.__parte3d && win.document.getElementById('btn-example'), 'abrir');
+    const $ = (id) => win.document.getElementById(id);
+    const { state: S, joints: J } = win.__parte3d;
+    const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new win.Event('change', { bubbles: true })); };
+    const settle = async () => { await new Promise((r) => setTimeout(r, 30)); await J.settle(); };
+    // Cilindro com uma faixa de outra cor no meio: duas divisas
+    const dt = new win.DataTransfer();
+    dt.items.add(new win.File([toSTL(bandedCylinder(10, 60, [[20, 40, 2]]))], 'cilindro.stl'));
+    $('file-input').files = dt.files;
+    $('file-input').dispatchEvent(new win.Event('change', { bubbles: true }));
+    await wait(() => S.parts.length === 1 && $('busy').hidden, 'importar');
+    const p = S.parts[0];
+    p.paint = paintFromMesh(p.positions, p.indices, 1);
+    for (let i = 0; i < p.paint.fil.length; i++) {
+      const z = (p.paint.tris[i * 9 + 2] + p.paint.tris[i * 9 + 5] + p.paint.tris[i * 9 + 8]) / 3;
+      if (z > 20 && z < 40) p.paint.fil[i] = 2;
+    }
+    if (!S.selected.size) win.document.querySelector('#part-list li').click();
+    $('btn-color-pins').click();
+    await wait(() => J.active && $('busy').hidden, 'prévia');
+    const n = $('cj-pick').options.length;
+    assert(n === 2 && S.parts.length === 1 && !$('color-joints').hidden && J.items.length >= 1, `divisas ${n}, pinos ${J.items.length}: ${$('status').textContent}`);
+    const total = J.items.length;
+    set('je-size', 7);
+    await settle();
+    $('cj-next').click();
+    await wait(() => $('cj-pick').value === '1' && J.active, 'segunda divisa');
+    await settle();
+    assert(J.items.length && J.items.every((q) => q.spec.size === 5), 'a outra divisa não mudou');
+    while (J.items.length) { $('je-remove').click(); await settle(); }
+    assert(/sem pino/.test($('cj-pick').options[1].textContent), $('cj-pick').options[1].textContent);
+    $('cj-prev').click();
+    await wait(() => $('cj-pick').value === '0' && J.active, 'voltar');
+    await settle();
+    assert(J.items[0].spec.size === 7, 'a mudança ficou guardada');
+    $('je-undo').click();
+    await settle();
+    assert(J.items[0].spec.size === 5, 'desfazer da divisa continua valendo');
+    set('je-kind', 'plug');
+    await settle();
+    $('mode-ok').click();
+    await wait(() => S.parts.length > 1 && $('busy').hidden, 'dividir');
+    assert(!J.active && $('color-joints').hidden && $('btn-colorsplit').textContent === 'Dividir peças selecionadas', 'prévia fechada');
+    assert(S.parts.filter((p) => p.pin).length === total - 1 && /como na prévia/.test($('status').textContent) && /1 preso/.test($('status').textContent), 'status: ' + $('status').textContent);
+    // Um desfazer só traz a peça de volta
+    $('btn-undo').click();
+    assert(S.parts.length === 1, 'desfazer');
+  } finally {
+    frame.remove();
+    if (old != null) localStorage.setItem('parte3d.colorPins', old);
+  }
+});
+
 test('girar em conjunto: duas peças empilhadas giram juntas em torno do centro e o conjunto desce até a mesa', async () => {
   // Cubo de 10 na mesa e outro de 10 em cima dele (z 10 a 20)
   const a = cube(10), b = cube(10);

@@ -53,12 +53,13 @@ const n1 = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 export const pinLevel = (issues) => (!issues?.length ? 'ok' : issues.some((i) => i.type !== 'thin') ? 'bad' : 'warn');
 
 /** Texto simples do que há de errado com um pino. `names` = { up, down } (nome das duas peças); `room` do worker. */
-export function pinIssueText(issues, names, room = null) {
+export function pinIssueText(issues, names, room = null, foreign = [], own = Infinity) {
   const cabe = (side) => (room ? (room[side] >= 1 ? ` Ali cabem até ${n1(room[side])} mm.` : ' Ali não cabe pino: mude de lugar ou diminua.') : '');
   return (issues || []).map((i) => ({
     face: 'Passa da borda da face do corte: puxe para dentro ou diminua.',
     through: `Fura a parede (${names[i.side]}).${cabe(i.side)}`,
     thin: `Parede fina em volta do furo, menos de 1 mm (${names[i.side]}).${cabe(i.side)}`,
-    near: `Encosta no pino ${(i.other ?? 0) + 1}: afaste os dois.`,
+    side: `O furo passa para a outra peça, porque a divisa é curva ali (${names[i.side]}): puxe para o meio da face ou encurte.`,
+    near: i.other >= own ? `Encosta num pino da divisa ${foreign[i.other - own]?.joint ?? ''}: afaste os dois.` : `Encosta no pino ${(i.other ?? 0) + 1}: afaste os dois.`,
   }[i.type] || '')).filter(Boolean).join(' ');
 }
